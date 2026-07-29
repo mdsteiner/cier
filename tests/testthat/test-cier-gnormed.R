@@ -8,13 +8,14 @@
 # max-plus-knapsack denominator, never calling the kernel) at 1e-12. The PerFit
 # cross-package parity confirms our EXACT score rounds to PerFit::Gnormed.poly's 4-dp
 # output (round(got, 4) == PerFit, bytewise) and reduces to the dichotomous
-# PerFit::Gnormed at Ncat = 2. The cutoff is the in-package Monte-Carlo null: its
-# MECHANISM is tested directly (sum-score-conditional generation, bootstrap tail
-# logic, seeded reproducibility), and its value is checked to AGREE with
-# PerFit::cutoff to Monte-Carlo tolerance (not exact equality -- different RNG
-# streams). Because Gnormed no longer needs a backend, the oracle-parity and edge
-# tests run with or without PerFit; only the cross-package parity and the
-# Monte-Carlo-agreement checks skip when PerFit is absent.
+# PerFit::Gnormed at Ncat = 2. The cutoff is the in-package Monte-Carlo null, which
+# DELIBERATELY does not follow PerFit::cutoff's resample (that construction flags ~3x
+# its nominal rate on careless-free data -- see dev/calibrate-personfit.R); its
+# MECHANISM is tested directly (model-conforming generation, bootstrap tail logic,
+# seeded reproducibility), and the two constructions are checked to coincide only in
+# the structureless limit where they must. Because Gnormed no longer needs a backend,
+# the oracle-parity and edge tests run with or without PerFit; only the cross-package
+# parity and that limit check skip when PerFit is absent.
 
 source(test_path("..", "reference", "ref-personfit-niessen-2016.R"))
 
@@ -107,13 +108,16 @@ test_that("cier_gnormed reduces to the dichotomous PerFit::Gnormed at Ncat = 2",
 
 # ---- Cutoff: in-package Monte-Carlo null -------------------------------------
 
-test_that("the default cutoff agrees with PerFit::cutoff to Monte-Carlo tolerance", {
-  # The engine reproduces PerFit::cutoff's NonParametric default mechanism. The two
-  # draw from different RNG streams, so individual cutoffs are NOT equal; their MEANS
-  # over several seeds agree within Monte-Carlo error (the per-call sd is ~0.01). A
-  # wrong tail shifts the mean far beyond tolerance; the sum-score conditioning is
-  # pinned separately by the mechanism test below (an unconditional resample drifts
-  # the mean only ~0.01 here, within tolerance, so this test does not guard it).
+test_that("on a structureless block the null matches PerFit::cutoff's resample", {
+  # The two constructions differ by design, and coincide in exactly one limit: an
+  # uncorrelated block leaves the model fit with no factor to draw, so it degenerates
+  # to independent draws from the item marginals -- which is where PerFit's resample
+  # already sits. poly_matrix() is uniform noise, so this is that limit, and the check
+  # is an external pin on the degeneration (a fit that invented a factor here would
+  # tighten the null and shift the cutoff out of tolerance). The two draw from
+  # different RNG streams, so individual cutoffs are NOT equal; their MEANS over
+  # several seeds agree within Monte-Carlo error (the per-call sd is ~0.01). A wrong
+  # tail shifts the mean far beyond tolerance.
   skip_if_not_installed("PerFit")
   m <- poly_matrix(n = 60L, p = 12L, seed = 5L)
   items <- poly_items(12L)
@@ -175,40 +179,97 @@ test_that("a NULL seed draws from (and advances) the ambient stream", {
 
 # ---- Monte-Carlo null engine (mechanism) ------------------------------------
 # The cutoff value is stochastic, so the mechanism is pinned directly: the
-# sum-score-conditional generator, the bootstrap tail logic, and the composer's
-# determinism. These reuse the SHARED engine (personfit_null_matrix /
-# bootstrap_tail_cutoff / personfit_null_cutoff) that a future Ht null also reuses.
+# model-conforming generator (marginals and inter-item association), the bootstrap tail
+# logic, and the composer's determinism. These reuse the SHARED engine
+# (personfit_model_fit / personfit_model_null_matrix / bootstrap_tail_cutoff /
+# personfit_null_cutoff) that the Ht null also reuses.
 
-test_that("the null generator conditions on the sum score (not independent columns)", {
-  # All-min and all-max rows: at sum-score level 0 every item is 0, at the top level
-  # every item is its max. A SUM-SCORE-CONDITIONAL draw can then only produce constant
-  # rows (all 0 or all p). An unconditional column resample (the trap the design
-  # warns against) would mix categories within a row and destroy the inter-item
-  # covariance the statistic measures.
-  p <- 6L
-  z <- rbind(matrix(0L, 50L, p), matrix(1L, 50L, p))   # 0-based levels 0 and p
-  null <- with_local_seed(1L,
-                          function() personfit_null_matrix(z, ncat = 2L, nreps = 500L))
-  expect_identical(dim(null), c(500L, p))
-  rs <- rowSums(null)
-  expect_true(all(rs %in% c(0L, p)))                   # every null row is constant
-  expect_true(any(rs == 0L) && any(rs == p))           # both observed levels drawn
-})
+# A two-block latent fixture: items 1-3 load one factor, items 4-6 an independent second
+# one, so the block carries a known association structure to reproduce.
+two_factor_block <- function(n = 400L, load = 0.9) {
+  withr::with_seed(4L, {
+    f <- stats::rnorm(n)
+    g <- stats::rnorm(n)
+    common <- cbind(f, f, f, g, g, g) * load
+    y <- common + matrix(stats::rnorm(n * 6L), n, 6L) * sqrt(1 - load^2)
+  })
+  matrix(findInterval(as.vector(y), stats::qnorm(c(0.2, 0.4, 0.6, 0.8))), n, 6L)
+}
 
-test_that("the null generator draws each item from its per-level category frequencies", {
-  # One sum-score level (every row sums to 1) with a known per-item category mix: item
-  # 1 is 0 for 80 rows and 1 for 20, balanced by item 2 so the row sum is constant.
-  # The generated null's item-1 proportion must track the empirical 0.2 (a uniform
-  # mutant would give ~0.5).
-  n0 <- 80L
-  n1 <- 20L
-  z <- rbind(cbind(rep(0L, n0), rep(1L, n0)),          # item1=0, item2=1 (sum 1)
-             cbind(rep(1L, n1), rep(0L, n1)))          # item1=1, item2=0 (sum 1)
-  expect_identical(length(unique(rowSums(z))), 1L)     # a single sum-score level
-  null <- with_local_seed(2L,
-                          function() personfit_null_matrix(z, ncat = 2L, nreps = 4000L))
+test_that("the fitted null reproduces the block's item marginals", {
+  # Two items with deliberately lopsided category mixes: the null's per-item category
+  # proportions must track them (a uniform-draw mutant gives 0.5 / 0.5).
+  z <- rbind(matrix(c(0L, 1L), 80L, 2L, byrow = TRUE),
+             matrix(c(1L, 0L), 20L, 2L, byrow = TRUE))
+  fit <- personfit_model_fit(z, ncat = 2L)
+  null <- with_local_seed(2L, function() personfit_model_null_matrix(fit, 4000L))
+  expect_identical(dim(null), c(4000L, 2L))
   expect_equal(mean(null[, 1L]), 0.2, tolerance = 0.05)
   expect_equal(mean(null[, 2L]), 0.8, tolerance = 0.05)
+})
+
+test_that("the fitted null carries the block's inter-item association", {
+  # THE property the sum-score-conditional resample it replaced could not deliver: two
+  # respondents with the same total differ systematically, because the items are
+  # associated. The null must reproduce that -- within-block correlations high, across
+  # the two independent factors near zero. A generator drawing each item independently
+  # (the mutant) gives ~0 everywhere and under-disperses the person-fit statistic.
+  z <- two_factor_block()
+  fit <- personfit_model_fit(z, ncat = 5L)
+  null <- with_local_seed(5L, function() personfit_model_null_matrix(fit, 4000L))
+  r <- stats::cor(null)
+  within <- c(r[1L, 2L], r[1L, 3L], r[2L, 3L], r[4L, 5L], r[4L, 6L], r[5L, 6L])
+  between <- as.vector(r[1:3, 4:6])
+  expect_gt(min(within), 0.5)
+  expect_lt(max(abs(between)), 0.15)
+  # And the observed block's own association is what is being reproduced, not invented.
+  expect_gt(min(stats::cor(z)[1:3, 1:3][lower.tri(diag(3L))]), 0.5)
+})
+
+test_that("a wide response scale fits without leaking an untyped condition", {
+  # Regression: accumulating counts / n across many categories can land a partial
+  # cumulative proportion a few ulps ABOVE 1, and qnorm() past 1 is NaN -- which
+  # findInterval() then rejects as an unsorted breakpoint vector with an untyped base-R
+  # error, after an untyped "NaNs produced" warning has already escaped. Separately, an
+  # empty TOP category divides a tiny density difference by zero, and an Inf left in
+  # `means` reaches `probs * means^2` as 0 * Inf = NaN, making `kappa > 0` an NA that
+  # aborts with "missing value where TRUE/FALSE needed". Ht documents wide scales as
+  # supported, so both paths are reachable from the public API; the seeds below are
+  # measured hits for each.
+  items <- data.frame(reverse_keyed = rep(FALSE, 6L), max = 11L)
+  for (seed in c(270L, 20L)) {
+    m <- withr::with_seed(seed, {
+      matrix(sample.int(11L, 40L * 6L, replace = TRUE), 40L, 6L)
+    })
+    expect_no_warning(ht <- cier_ht(m, items, method = "mc_null", seed = 1L))
+    expect_no_warning(gn <- cier_gnormed(m, items, seed = 1L))
+    expect_true(is.finite(ht$cutoff) && ht$cutoff >= -1 && ht$cutoff <= 1)
+    expect_true(is.finite(gn$cutoff) && gn$cutoff >= 0 && gn$cutoff <= 1)
+  }
+  # The fitted parameters themselves stay finite on a 101-point scale, where most
+  # categories are unused and most thresholds are infinite.
+  wide <- withr::with_seed(9L, {
+    matrix(sample.int(101L, 80L * 8L, replace = TRUE) - 1L, 80L, 8L)
+  })
+  fit <- personfit_model_fit(wide, 101L)
+  expect_false(anyNA(fit$loadings))
+  expect_false(anyNA(fit$uniqueness))
+  expect_true(all(fit$uniqueness > 0))
+  expect_true(all(!is.na(fit$tau)))            # +-Inf is fine here, NaN is not
+})
+
+test_that("the fit invents no structure from sampling noise", {
+  # Independent items: no eigenvalue clears the Marchenko-Pastur edge, so the fit keeps
+  # zero factors and the null draws each item on its own. A mutant that always retains
+  # k >= 1 would resimulate noise as a common factor and tighten the null.
+  z <- withr::with_seed(6L, {
+    matrix(sample.int(5L, 400L * 8L, replace = TRUE) - 1L, 400L, 8L)
+  })
+  fit <- personfit_model_fit(z, ncat = 5L)
+  expect_identical(ncol(fit$loadings), 0L)
+  null <- with_local_seed(7L, function() personfit_model_null_matrix(fit, 4000L))
+  r <- stats::cor(null)
+  expect_lt(max(abs(r[lower.tri(r)])), 0.1)
 })
 
 test_that("the bootstrap tail cutoff flips with the tail direction", {

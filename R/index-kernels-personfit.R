@@ -5,11 +5,12 @@
 # cutoff (the exception to the value-only resolve_cutoff() path); Ht defaults to the
 # percentile path but can opt in to the same Monte-Carlo null (method = "mc_null").
 #
-# The Monte-Carlo null engine (personfit_null_matrix / bootstrap_tail_cutoff /
-# personfit_null_cutoff) is shared by both indices via resolve_personfit_null_cutoff,
-# parameterised by scoring kernel, tail direction, and perfect-vector rule: Ht (ht_scores,
-# lower tail, perfect vectors excluded) and Gnormed (gnormed_scores, upper tail, perfect
-# vectors allowed) draw from the same sum-score-conditional generator.
+# The Monte-Carlo null engine (personfit_model_fit / personfit_model_null_matrix /
+# bootstrap_tail_cutoff / personfit_null_cutoff) is shared by both indices via
+# resolve_personfit_null_cutoff, parameterised by scoring kernel, tail direction, and
+# perfect-vector rule: Ht (ht_scores, lower tail, perfect vectors excluded) and Gnormed
+# (gnormed_scores, upper tail, perfect vectors allowed) draw from the same
+# model-conforming generator.
 
 # Assert that a (reverse-keyed) response matrix carries whole-number category codes. The
 # kernels cast to integer before scoring, so a fractional cell (an averaged or imputed
@@ -173,35 +174,116 @@ kernel_gnormed <- function(responses, ncat, mins, call) {
   list(value = value, z = z, ncat = ncat, abstain = NULL)
 }
 
-# ---- Shared nonparametric Monte-Carlo null engine ---------------------------
+# ---- Shared Monte-Carlo null engine -----------------------------------------
 #
-# A sum-score-conditional resample scored by a person-fit kernel, summarised by a bootstrap
-# tail quantile; parameterised by scoring kernel, tail direction, and perfect-vector rule so
-# it serves both Gnormed and Ht's opt-in null.
+# A model-conforming null scored by a person-fit kernel, summarised by a bootstrap tail
+# quantile; parameterised by scoring kernel, tail direction, and perfect-vector rule so it
+# serves both Gnormed and Ht's opt-in null.
+#
+# The null must reproduce the person-to-person heterogeneity real data carries, not just its
+# item marginals: two respondents with the same total differ systematically in how well their
+# pattern follows the sample's item ordering, and a null that draws each item independently
+# concentrates far too tightly around the centre (its tail quantile then lands mid-
+# distribution and flags roughly three times the nominal rate). Drawing from a fitted latent
+# structure restores that spread. See dev/calibrate-personfit.R for the measured grid.
 
-# Generate an `nreps` x p null matrix conditional on the sum score. `z` is the zero-based
-# complete block (codes 0..(ncat - 1)). Resample `nreps` sum-score levels from the observed
-# row sums; for each drawn level, build the per-item category-frequency table among observed
-# persons at that level and draw each item from it (a category never shown at that level has
-# zero frequency, so it is never drawn). Conditioning on the sum score preserves the
-# inter-item covariance the person-fit statistics measure, which an unconditional column
-# resample would destroy. Each draw is a direct categorical sample.int rather than
-# rmultinom + which: distribution-identical but cheaper.
-personfit_null_matrix <- function(z, ncat, nreps = 1000L) {
+# Fit an underlying-normal graded model to the zero-based block `z`: per-item-step
+# thresholds from the observed category marginals, and a latent correlation structure
+# among the items. Returns list(tau, loadings, uniqueness) -- the parameters
+# personfit_model_null_matrix() draws from.
+personfit_model_fit <- function(z, ncat) {
+  n <- nrow(z)
   p <- ncol(z)
-  nc <- rowSums(z)
-  nc_gen <- sample(nc, size = nreps, replace = TRUE)
-  null <- matrix(NA_integer_, nrow = nreps, ncol = p)
-  for (lvl in sort(unique(nc_gen))) {
-    rows <- which(nc_gen == lvl)
-    obs <- z[nc == lvl, , drop = FALSE]
-    for (j in seq_len(p)) {
-      freq <- tabulate(obs[, j] + 1L, nbins = ncat)
-      null[rows, j] <- sample.int(ncat, length(rows), replace = TRUE,
-                                  prob = freq) - 1L
-    }
+  zi <- z
+  storage.mode(zi) <- "integer"
+  probs <- matrixStats::colTabulates(zi, values = seq_len(ncat) - 1L) / n
+  # pmin(., 1): accumulating counts/n can land a few ulps above 1 once the remaining
+  # categories are empty (measured on wide scales: excess up to 4 ulps), and qnorm() of
+  # anything past 1 is NaN -- which dnorm turns into NaN means, and findInterval() then
+  # rejects as an unsorted breakpoint vector with an untyped error.
+  cum <- pmin(matrixStats::rowCumsums(probs), 1)
+  # Thresholds on the standard-normal latent scale; +-Inf marks a category the sample
+  # never used, which findInterval() then never assigns.
+  tau <- stats::qnorm(cum[, -ncat, drop = FALSE])
+  edges <- cbind(-Inf, tau, Inf)
+  dens <- stats::dnorm(edges)                        # 0 at both infinite ends
+  # E[latent | category], the optimal recode of the observed codes. An unused category
+  # divides by zero, and both non-finite outcomes are real: 0/0 -> NaN in the interior,
+  # and (tiny)/0 -> Inf on an empty TOP category, whose left edge is a finite-but-huge
+  # threshold while its right edge is the literal Inf. The fill must stay `!is.finite`:
+  # an Inf left in place reaches `probs * means^2` as 0 * Inf = NaN, which propagates
+  # into kappa and turns `kappa > 0` into NA. Unused categories are never drawn, so 0 is
+  # the right value for both.
+  means <- (dens[, -(ncat + 1L), drop = FALSE] - dens[, -1L, drop = FALSE]) / probs
+  means[!is.finite(means)] <- 0
+  # kappa_j = SD of the recode = corr(recode, latent): how much of the latent variance
+  # survives categorisation.
+  kappa <- sqrt(rowSums(probs * means^2))
+  w <- matrix(means[cbind(rep(seq_len(p), each = n), as.vector(zi) + 1L)],
+              nrow = n, ncol = p)
+  c(list(tau = tau),
+    personfit_factor_structure(personfit_latent_cor(w, kappa), n))
+}
+
+# Latent correlation among the items from their recodes `w`: cor(w_j, w_k) equals
+# kappa_j kappa_k rho_jk to first order, so dividing out the kappas de-attenuates the
+# categorisation. Constant items (kappa = 0) carry no information and are left
+# uncorrelated. Clipped off +-1 so the eigen step stays well conditioned.
+personfit_latent_cor <- function(w, kappa) {
+  p <- length(kappa)
+  r <- diag(p)
+  ok <- kappa > 0
+  if (sum(ok) > 1L) {
+    rr <- stats::cor(w[, ok, drop = FALSE]) / outer(kappa[ok], kappa[ok])
+    rr[] <- pmax(pmin(rr, 0.99), -0.99)
+    diag(rr) <- 1
+    r[ok, ok] <- rr
   }
-  null
+  r
+}
+
+# Reduce the latent correlation to a factor structure: keep the eigenvalues above the
+# Marchenko-Pastur edge for a structureless p x p correlation estimated from n rows, so
+# sampling noise is not resimulated as signal, and give each item the residual variance
+# that returns it to unit scale. With no eigenvalue above the edge the null has no
+# common structure and the items are drawn independently.
+personfit_factor_structure <- function(r, n) {
+  p <- ncol(r)
+  e <- eigen(r, symmetric = TRUE)
+  k <- sum(e$values > (1 + sqrt(p / n))^2)
+  loadings <- if (k == 0L) {
+    matrix(0, nrow = p, ncol = 0L)
+  } else {
+    e$vectors[, seq_len(k), drop = FALSE] *
+      rep(sqrt(e$values[seq_len(k)]), each = p)
+  }
+  h <- rowSums(loadings^2)
+  # Principal-component loadings absorb some unique variance, so an item's communality
+  # can reach 1; rescale those rows to leave a residual.
+  over <- h > 0.99
+  if (any(over)) {
+    loadings[over, ] <- loadings[over, , drop = FALSE] * sqrt(0.99 / h[over])
+    h[over] <- 0.99
+  }
+  list(loadings = loadings, uniqueness = sqrt(1 - h))
+}
+
+# Draw an `nreps` x p model-conforming null from a personfit_model_fit() fit: a latent
+# normal vector per simulated respondent (common factors plus item-specific residual),
+# categorised at the fitted thresholds.
+personfit_model_null_matrix <- function(fit, nreps) {
+  p <- nrow(fit$tau)
+  k <- ncol(fit$loadings)
+  y <- matrix(stats::rnorm(nreps * p), nrow = nreps) *
+    rep(fit$uniqueness, each = nreps)
+  if (k > 0L) {
+    y <- y + matrix(stats::rnorm(nreps * k), nrow = nreps) %*% t(fit$loadings)
+  }
+  out <- matrix(0L, nrow = nreps, ncol = p)
+  for (j in seq_len(p)) {
+    out[, j] <- findInterval(y[, j], fit$tau[j, ])
+  }
+  out
 }
 
 # Bootstrap tail-quantile cutoff over a null person-fit vector `pfs`. For `breps` resamples
@@ -242,15 +324,15 @@ bootstrap_tail_cutoff <- function(pfs, tail = "upper", fpr = 0.05, breps = 1000L
 personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
                                   perfect = "allowed", fpr = 0.05,
                                   nreps = 1000L, breps = 1000L) {
-  null <- personfit_null_matrix(z, ncat, nreps)
+  null <- personfit_model_null_matrix(personfit_model_fit(z, ncat), nreps)
   if (identical(perfect, "excluded")) {
     null <- null[matrixStats::rowVars(null) > 0, , drop = FALSE]
   }
   # Perfect-vector exclusion (Ht) can drop so many constant null rows that fewer than two
-  # non-constant vectors remain (a straightliner-dominated sample resamples mostly constant
-  # vectors). A whole-sample statistic cannot be scored on such a null (empty matrix errors,
-  # a single row's column totals collapse to NaN), so return NA. perfect = "allowed" (Gnormed)
-  # never prunes, so this guard is inert.
+  # non-constant vectors remain (a sample whose items are each pinned to one category fits
+  # a null that can only draw that category). A whole-sample statistic cannot be scored on
+  # such a null (empty matrix errors, a single row's column totals collapse to NaN), so
+  # return NA. perfect = "allowed" (Gnormed) never prunes, so this guard is inert.
   if (nrow(null) < 2L) {
     return(NA_real_)
   }
@@ -264,8 +346,8 @@ personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
   bootstrap_tail_cutoff(pfs, tail, fpr, breps)
 }
 
-# Resolve a person-fit Monte-Carlo null cutoff: build the sum-score-conditional null from the
-# fitted block `z`, score it with the same closed form the index uses, and take the `tail`
+# Resolve a person-fit Monte-Carlo null cutoff: fit the model-conforming null to the scored
+# block `z`, score its draws with the same closed form the index uses, and take the `tail`
 # bootstrap quantile at level `fpr`. `score`/`tail`/`perfect` are the only per-index choices
 # (Gnormed: gnormed_scores / "upper" / "allowed"; Ht: ht_scores / "lower" / "excluded",
 # constant vectors being unscalable). A non-NULL `seed` is applied locally via
@@ -454,8 +536,8 @@ warn_ht_abstention <- function(abstain, call) {
       "cier_warning_insufficient_items",
       c("Cannot resolve an Ht Monte-Carlo null cutoff: the simulated null \\
          degenerated to fewer than two non-constant response vectors.",
-        "i" = "This arises when the scored sample is dominated by straightliners -- \\
-               the sum-score-conditional resample then draws mostly constant vectors, \\
+        "i" = "This arises when the scored sample pins each item to a single \\
+               category -- the fitted null then draws only constant vectors, \\
                which Ht excludes; returning {.val NA} as the cutoff."),
       data = list(reason = "degenerate Monte-Carlo null"), call = call
     )

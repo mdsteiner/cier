@@ -4,8 +4,8 @@
 #' Molenaar, 1991). Ordering the item-steps by descending popularity, a Guttman error
 #' endorses a less popular step while missing a more popular one; the count is normed
 #' by the maximum possible given the respondent's total step score. Aberrant patterns
-#' score high -- high values flag carelessness. Nonparametric (no item response model
-#' is fitted).
+#' score high -- high values flag carelessness. The score is nonparametric: it fits no
+#' item response model (the default cutoff does -- see Details).
 #'
 #' @details
 #' **Computation.** Item-step popularity positions normed by an n-independent max-plus
@@ -18,13 +18,24 @@
 #' skips Gnormed rather than aborting the battery -- score homogeneous subsets
 #' separately.
 #'
-#' **Cutoff -- a Monte-Carlo null.** The default references a sum-score-conditional
-#' nonparametric resample (resample observed sum scores, then draw each item from its
-#' category frequencies among respondents at that score), scored by the same closed
-#' form and summarised by the upper-tail bootstrap quantile at level `fpr`. Being a
-#' real null, the flag rate is not pinned at `fpr`. With `seed = NULL` the cutoff and
-#' flags can vary run to run; pass an integer `seed` to fix them (applied locally).
-#' Override with one of `fpr` or `cutoff`.
+#' **Cutoff -- a Monte-Carlo null.** A percentile rule always flags the worst `fpr` of
+#' a sample, whether or not anyone in it responded carelessly. This cutoff instead
+#' marks the score that would be surprising for a careful respondent: it fits a
+#' response model to your data -- matching each item's answer distribution and the
+#' correlations between items -- simulates careful respondents from it, scores them the
+#' same way, and cuts at their upper `fpr` tail. The share of your sample flagged is
+#' then a finding about the sample, not a quantity you set. With `seed = NULL` the
+#' cutoff and flags can vary run to run; pass an integer `seed` to fix them. Override
+#' with one of `fpr` or `cutoff`.
+#'
+#' **How closely `fpr` is met.** On simulated samples with no careless respondents,
+#' `fpr = 0.05` flagged 4.4% of them on average (2.4-7.7% across batteries of 20-60
+#' items, 4-7 response options, and samples of 300 or 2000). The simulated careful
+#' respondents are modelled on the sample being screened, so genuine careless answering
+#' makes that model looser and the cutoff more lenient: with 5%, 20% and 40% of a
+#' sample careless, the share of its *careful* respondents flagged fell to 4.1%, 3.2%
+#' and 2.1%. Read `fpr` as the rate to expect on a clean sample, and a conservative one
+#' on a contaminated sample -- not as a guaranteed false-positive rate.
 #'
 #' **The sample must span the declared scale.** Item-step popularities are undefined
 #' when a scale end never occurs, so the complete-case block must attain both the

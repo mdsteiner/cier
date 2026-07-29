@@ -90,7 +90,11 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' [cier_flagged_cases()] counts are unaffected. The per-vote table
 #' (`$agreement$per_vote`) measures `excess` against a null defined only over scored
 #' respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
-#' biased low.
+#' biased low. Only votes cut against a simulated null carry a `null` rate at all
+#' (`informative = TRUE`); the rest are percentile rankings, whose rate is fixed by
+#' construction and so says nothing. Even for those votes the nominal is approximate,
+#' and it errs low on a sample that really does contain careless respondents, so read a
+#' positive `excess` as a lower bound.
 #'
 #' **Interpreting and reporting.** The percentile cutoff is a ranking convention, not a
 #' calibrated false-positive rate: it cuts a tail of the size you choose (`fpr`) and

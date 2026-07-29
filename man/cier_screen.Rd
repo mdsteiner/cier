@@ -122,7 +122,11 @@ evidence, not evidence of attentiveness. \verb{$votes} still carries it (all \co
 \code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The per-vote table
 (\verb{$agreement$per_vote}) measures \code{excess} against a null defined only over scored
 respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
-biased low.
+biased low. Only votes cut against a simulated null carry a \code{null} rate at all
+(\code{informative = TRUE}); the rest are percentile rankings, whose rate is fixed by
+construction and so says nothing. Even for those votes the nominal is approximate,
+and it errs low on a sample that really does contain careless respondents, so read a
+positive \code{excess} as a lower bound.
 
 \strong{Interpreting and reporting.} The percentile cutoff is a ranking convention, not a
 calibrated false-positive rate: it cuts a tail of the size you choose (\code{fpr}) and

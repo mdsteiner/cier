@@ -52,7 +52,8 @@ tidy data frame and \code{print()} for a summary.
 Computes each respondent's person-scalability coefficient Ht (Sijtsma & Meijer,
 1992; Molenaar, 1991) -- Loevinger's scalability coefficient H in the transposed
 (person) space. Aberrant patterns scale poorly against the sample's item ordering,
-so low Ht flags carelessness. Nonparametric (no item response model is fitted).
+so low Ht flags carelessness. The score is nonparametric: it fits no item response
+model (the opt-in \code{mc_null} cutoff does -- see Details).
 }
 \details{
 \strong{Computation.} Ht is a closed form -- the Frechet / rearrangement collapse that
@@ -64,16 +65,27 @@ reverse-keyed items need a \code{max}; heterogeneous category counts are accepte
 no ceiling, so wide scales (11-point, 0-100, mixed-width) score directly.
 
 \strong{Cutoff.} By default the cutoff is the \code{fpr} quantile of the observed scores (5th
-percentile); respondents at or below it are flagged. This ranking convention flags
-at least \code{fpr} of respondents, not a calibrated false-positive rate. Setting
-\code{method = "mc_null"} instead resolves the cutoff against a model-conforming
-simulated null -- the same mechanism \code{\link[=cier_gnormed]{cier_gnormed()}} uses (a sum-score-conditional
-resample of the scored block, excluding constant vectors), scored by the Ht kernel
-and summarised by the lower-tail bootstrap quantile at level \code{fpr}; its flag rate
-is not pinned at \code{fpr}. With \code{seed = NULL} the null cutoff and flags vary run to
-run; pass an integer \code{seed} to fix them (applied locally). \code{fpr} and \code{cutoff} (an
-absolute value in \verb{[-1, 1]}) are mutually exclusive, and a literal \code{cutoff}
-overrides \code{method} (then \code{seed} is unused).
+percentile); respondents at or below it are flagged. That is a ranking convention:
+it flags at least \code{fpr} of the sample whether or not anyone in it responded
+carelessly. Setting \code{method = "mc_null"} instead compares each respondent against
+simulated careful respondents modelled on your data and cuts at their lower \code{fpr}
+tail -- the construction \code{\link[=cier_gnormed]{cier_gnormed()}} uses by default, here dropping simulated
+straightliners because Ht cannot score them. Its flag rate is a finding about the
+sample rather than a quantity you set. With \code{seed = NULL} the null cutoff and flags
+vary run to run; pass an integer \code{seed} to fix them. \code{fpr} and \code{cutoff} (an absolute
+value in \verb{[-1, 1]}) are mutually exclusive, and a literal \code{cutoff} overrides
+\code{method} (then \code{seed} is unused).
+
+\strong{When to use \code{mc_null}.} Person scalability only means something when items differ
+in how readily they are endorsed -- that ordering is what a respondent's pattern is
+scaled against. On simulated careless-free samples whose items differ that way,
+\code{mc_null} at \code{fpr = 0.05} flagged 4.7\% of them (3.2-6.2\% across designs). Where
+every item is endorsed about equally there is no ordering to speak of, Ht sits near
+zero for everyone, and the same cutoff flagged anywhere from 0\% to 19\% -- stay with
+the percentile default there. As in \code{\link[=cier_gnormed]{cier_gnormed()}}, the simulated respondents are
+modelled on the sample being screened, so the more careless answering it contains
+the more lenient the cutoff becomes: the share of careful respondents flagged fell
+from 4.7\% to 3.1\%, 0.7\% and 0.2\% as 5\%, 20\% and 40\% of the sample was made careless.
 
 \strong{Abstention.} Computed on complete cases: any missing cell excludes a respondent
 (\code{value} and \code{flagged} are \code{NA}). A straightliner (fully-answered zero-variance row)

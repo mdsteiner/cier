@@ -239,13 +239,13 @@ test_that("the Ht null engine is reproducible, lower-tailed, and perfect-exclude
 })
 
 test_that("the null engine returns NA (not a crash) when exclusion empties the null", {
-  # perfect = "excluded" drops every constant null row. On a straightliner-dominated
-  # block the sum-score-conditional resample can only produce constant rows, so the
-  # null prunes below two non-constant vectors. The engine must return NA, NOT call
-  # ht_scores on a 0-row matrix -- max(numeric(0)) = -Inf makes personfit_sorted_rows
-  # evaluate 0:-Inf and abort with an untyped 'result would be a too long vector'.
-  # Deterministic: an all-constant z yields an all-constant null for any RNG draw.
-  z <- rbind(matrix(0L, 50L, 2L), matrix(4L, 50L, 2L))   # every row constant
+  # perfect = "excluded" drops every constant null row. When every item is pinned to a
+  # single category the fitted thresholds are all infinite, so the null can only draw
+  # that category and prunes to nothing. The engine must return NA, NOT call ht_scores
+  # on a 0-row matrix -- max(numeric(0)) = -Inf makes personfit_sorted_rows evaluate
+  # 0:-Inf and abort with an untyped 'result would be a too long vector'. Deterministic:
+  # the fit leaves no free variation for any RNG draw.
+  z <- matrix(2L, 100L, 2L)                # every item pinned to one category
   cut <- with_local_seed(1L, function() {
     personfit_null_cutoff(z, ncat = 5L, score = function(null) ht_scores(null),
                           tail = "lower", perfect = "excluded", fpr = 0.05)
@@ -255,10 +255,11 @@ test_that("the null engine returns NA (not a crash) when exclusion empties the n
 
 test_that("resolve_ht_cutoff warns (not silently NA) when the null degenerates", {
   # A SCORED block (res$z non-NULL) whose Monte-Carlo null degenerates must surface the
-  # typed abstention, not a silent NA cutoff that flags no one. A hand-built all-constant
-  # block (kernel_ht would never pass one, but resolve_ht_cutoff trusts its caller)
-  # deterministically prunes the null to empty -> NA -> a degenerate-null warning.
-  z <- rbind(matrix(0L, 50L, 2L), matrix(4L, 50L, 2L))
+  # typed abstention, not a silent NA cutoff that flags no one. A hand-built block whose
+  # items are each pinned to one category (kernel_ht would never pass one, but
+  # resolve_ht_cutoff trusts its caller) deterministically prunes the null to empty ->
+  # NA -> a degenerate-null warning.
+  z <- matrix(2L, 100L, 2L)
   res <- list(value = rep(NA_real_, 100L), z = z, ncat = 5L, abstain = NULL)
   expect_warning(
     cut <- resolve_ht_cutoff(res, fpr = 0.05, seed = 1L),
