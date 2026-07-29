@@ -100,7 +100,7 @@ cier_screen(resp, items,
                  cier_gnormed = list(seed = 1)))
 ```
 
-The `cier_psychsyn` / `cier_psychant` rows read `0 / 0 (--%)`: on the BFI no
+The `cier_psychsyn` / `cier_psychant` rows read `-- / 0`: on the BFI no
 item pairs clear the default pairing threshold, so those indices score no one and
 abstain. The `*` marks the reason, spelled out under **Notes** (lower
 `critical_r`, or see `cier_psychsyn_critval()`, to surface pairs). A battery-wide
@@ -135,16 +135,26 @@ study.
 ## How the flagging works
 
 The detection signal lives in **multi-index agreement**, not any single index.
-Even-odd, PR and RPR measure one construct, so they collapse to **one vote** -- never
-weighted as independent evidence. There is no trained classifier in this release.
+Indices measuring one construct collapse to **one vote**, never weighted as
+independent evidence: even-odd + resampled personal reliability (internal
+consistency), and longstring + IRV (response-range compression -- they flag
+near-identical people, phi = 0.89 on `bfi_careless`). So the ten indices cast eight
+votes, and `cier_screen(vote_group = )` takes your own grouping if you can justify
+one. There is no trained classifier in this release.
 
-Three things to keep in mind:
+Four things to keep in mind:
 
 - The percentile cutoff is a **ranking convention**, not a calibrated false-positive
   rate -- it flags roughly `fpr`% of *this* sample by construction (more when
   coarse-scale responses tie at the cutoff), and is not Goldammer's simulated-null
   Sen95 operating point. (Mahalanobis and Gnormed are the exceptions: they reference
   a calibrated null instead.)
+- **Vote agreement is a description, not a test.** The screen prints the observed
+  share flagged by >= k votes beside a baseline of "same vote rates, unrelated
+  people", but a gap above that baseline is not evidence of careless responding. On
+  a 100%-attentive `cier_simulate()` sample (n = 2000, 40 items, *zero* careless
+  respondents) the battery still flagged 4.5% by two or more votes against a 2.6%
+  baseline. Correlated indices overlap whether or not anyone is careless.
 - The bundled attention-check labels are a **partial, biased** signal, not ground
   truth -- design checks in advance and do not treat them as a key.
 - **Report results before and after exclusion**, and show the flag rate across `fpr`

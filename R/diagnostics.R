@@ -1,13 +1,14 @@
 # Cross-index agreement diagnostic. A per-index empirical percentile flags its target rate
-# by construction, so the per-index rate is tautological; what's informative is whether
-# flags cluster on the same respondents across votes (the signature of a real careless
-# subgroup). flag_agreement() contrasts the observed share flagged by >= k votes with the
-# share expected under independence (exact Poisson-binomial tail of colMeans(flags)). The
-# independence baseline is a null of "no shared signal", not a claim the votes are
-# independent. A vote is `informative` only where a real null nominal is supplied
-# (Mahalanobis chi-square; person-fit Monte-Carlo nulls). `per_vote$excess` = observed -
-# null is descriptive: `observed` is over all respondents but the null applies only to
-# scored ones, so an abstaining null-referenced index biases the excess low.
+# by construction, so the per-index rate is tautological; what is left free is how much
+# the votes overlap. flag_agreement() contrasts the observed share flagged by >= k votes
+# with the share expected under independence (exact Poisson-binomial tail of
+# colMeans(flags)). That baseline is a null of "no cross-index alignment", not a claim the
+# votes are independent -- and NOT a carelessness test: attentive samples overlap above it
+# too (measured on a prevalence = 0 cier_simulate() sample; see ?cier_screen), so the
+# excess is descriptive only. A vote is `informative` only where a real null nominal is
+# supplied (Mahalanobis chi-square; person-fit Monte-Carlo nulls). `per_vote$excess` =
+# observed - null is descriptive: `observed` is over all respondents but the null applies
+# only to scored ones, so an abstaining null-referenced index biases the excess low.
 
 # Exact Poisson-binomial pmf for m independent Bernoulli(p_i), by iterative convolution of
 # the m two-point pmfs. Returns length m + 1; element j is P(count = j - 1), sums to 1.

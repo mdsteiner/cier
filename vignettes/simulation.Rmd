@@ -114,15 +114,18 @@ screen
 ```
 
 Two things to read here. First, even-odd and personal reliability measure one
-construct, so the ten indices collapse to nine votes -- the agreement block and
-the construct count run on the collapsed votes, never the raw per-index flags.
+construct and longstring and IRV another, so the ten indices collapse to eight
+votes -- the agreement block and the construct count run on the collapsed votes,
+never the raw per-index flags.
 Second, `cier_psychsyn` / `cier_psychant` abstain (`0 / 0`): with default
 loadings of 0.7, two items on the same scale correlate about 0.49, below the
 0.60 pairing threshold, so there are no synonym or antonym pairs to score --
 exactly as on a real battery whose scales are not near-redundant.
 
-The signal lives in **agreement**, so extract respondents by how many constructs
-flagged them, then score that against the planted truth. Because the cutoff is a
+Requiring several constructs to **agree** buys precision over any single index, so
+extract respondents by how many constructs flagged them -- then score that against
+the planted truth, which is the only thing that can tell you whether the agreement
+is carelessness rather than index correlation. Because the cutoff is a
 ranking convention, treating *every* non-attentive pattern as "should exclude"
 makes the sensitivity below a lower bound -- a `speeder` has attentive content
 and is invisible to this battery on purpose (the next section catches it):

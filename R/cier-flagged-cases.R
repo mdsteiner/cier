@@ -9,8 +9,10 @@
 #' cutoff; abstaining respondents (value `NA`) are never flagged.
 #'
 #' For a screen the threshold counts collapsed votes, not raw per-index flags:
-#' correlated indices sharing a construct (even-odd and personal reliability fuse
-#' into one `consistency` vote) count once.
+#' correlated indices sharing a construct count once. Two pairs fuse by default --
+#' even-odd + personal reliability into `consistency`, and longstring + IRV into
+#' `straightlining` -- so a straightliner both catch does not reach `min_votes = 2`
+#' on that pair alone. See [cier_screen()] for the grouping and how to override it.
 #'
 #' @param x A `cier_index` (e.g. from [cier_irv()]) or a [cier_screen()].
 #' @param min_votes For a `cier_screen`, the minimum construct-votes a respondent

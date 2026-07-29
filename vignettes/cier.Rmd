@@ -104,25 +104,38 @@ screen <- cier_screen(resp, items,
 screen
 ```
 
-Note that even-odd and personal reliability measure the same construct (internal 
-consistency), so they collapse to one vote. Counting them twice would double-weight 
-one signal. That is why ten indices become nine votes. 
+Note the `[consistency]` and `[straightlining]` tags: even-odd and personal
+reliability measure the same construct (internal consistency), and longstring and
+IRV measure another (response-range compression -- on this dataset every
+IRV-flagged respondent is also longstring-flagged, phi = 0.89). Each pair collapses
+to one vote, because counting them twice would double-weight one signal. That is
+why ten indices become eight votes. If you can justify a different grouping --
+say, treating `cier_gnormed` and `cier_ht` as one person-fit construct -- pass your
+own map: `cier_screen(vote_group = c(cier_gnormed = "personfit", ...))`.
 
 `cier_psychsyn` / `cier_psychant` abstain (`0 / 0`) because the BFI's
 inter-item correlations never exceed the default pairing threshold, so there are no
 synonym or antonym pairs to score. `cier_psychsyn_critval()` and 
 `cier_synonym_pairs()` can be used to investigate the item-pair correlations. 
 
-The agreement block is the real signal: far more respondents are flagged by two or
-more votes than independent indices would produce, and that excess concentration is
-what points to genuine careless responding rather than index-specific noise.
+The agreement block shows how much the votes overlap: the observed share flagged by
+at least *k* votes, beside the share you would see if each vote fired at its
+realised rate but on unrelated people. **Read the gap as description, not as
+evidence.** Because every percentile cutoff pins its vote's rate at `fpr` of this
+sample, the only quantity left free is the overlap -- and correlated indices
+overlap whether or not anyone is careless. On a simulated sample with *zero*
+careless respondents the same battery flags 4.5% by two or more votes against a
+2.6% baseline, so a positive gap here does not establish contamination. To judge
+what the battery actually costs you, score it against known truth
+(`cier_simulate()`) or against labelled data.
 
 `Skipped: 0` here. Both person-fit indices now score in pure R, so neither needs a
 backend: the suggested `PerFit` and `mokken` packages are used only as the package's
 parity oracles in its tests.
 
-Because the signal is in agreement, extract respondents by the number of constructs
-that flagged them, then subset for downstream work:
+Requiring several constructs to agree is still the sensible way to threshold -- it
+buys precision over any single index -- so extract respondents by the number of
+constructs that flagged them, then subset for downstream work:
 
 ```{r}
 flagged <- cier_flagged_cases(screen, min_votes = 2)

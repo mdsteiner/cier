@@ -38,8 +38,10 @@ For a single index, a respondent is flagged when their value falls past the
 cutoff; abstaining respondents (value \code{NA}) are never flagged.
 
 For a screen the threshold counts collapsed votes, not raw per-index flags:
-correlated indices sharing a construct (even-odd and personal reliability fuse
-into one \code{consistency} vote) count once.
+correlated indices sharing a construct count once. Two pairs fuse by default --
+even-odd + personal reliability into \code{consistency}, and longstring + IRV into
+\code{straightlining} -- so a straightliner both catch does not reach \code{min_votes = 2}
+on that pair alone. See \code{\link[=cier_screen]{cier_screen()}} for the grouping and how to override it.
 }
 \examples{
 irv <- cier_irv(bfi_careless[, 1:44])

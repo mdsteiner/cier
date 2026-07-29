@@ -8,9 +8,11 @@
 # cross-package partner: careless/psych/PerFit/mokken lack this combined screen.
 #
 # Headline contract the mutants target: even-odd + personal_reliability are ONE
-# construct (shared method-spec `vote_group` = "consistency"), so they collapse to a
-# single vote -- flagged-by-both counts once, an abstaining (NA) member adds FALSE,
-# and agreement runs on the collapsed votes, not the raw per-index flags.
+# construct (shared method-spec `vote_group` = "consistency"), and longstring + irv
+# likewise ("straightlining"), so each pair collapses to a single vote -- flagged-by-both
+# counts once, an abstaining (NA) member adds FALSE, and agreement runs on the collapsed
+# votes, not the raw per-index flags. The grouping is overridable per call
+# (`vote_group = `), so the collapse must read the resolved map, never the registry.
 
 source(test_path("..", "reference", "ref-screen-combiner.R"))
 
@@ -104,7 +106,7 @@ test_that("as.data.frame.cier_screen returns a tidy long table", {
   irv_rows <- df[df$method == "cier_irv", ]
   expect_identical(irv_rows$value, sc$indices$cier_irv$value)
   expect_identical(irv_rows$flagged, sc$indices$cier_irv$flagged)
-  expect_true(all(irv_rows$vote_group == "cier_irv"))
+  expect_true(all(irv_rows$vote_group == "straightlining"))
   expect_true(all(df$vote_group[df$method == "cier_even_odd"] == "consistency"))
   expect_true(all(df$vote_group[df$method == "cier_personal_reliability"] ==
                     "consistency"))
@@ -167,6 +169,12 @@ test_that("the default selection runs every screenable index", {
   sc <- q(cier_screen(x, it, control = list(cier_gnormed = list(seed = 1))))
   expect_identical(length(sc$indices), 10L)
   expect_identical(nrow(sc$skipped), 0L)
+  # Ten indices, EIGHT votes: two constructs are shared (consistency, straightlining).
+  expect_identical(ncol(sc$votes), 8L)
+  expect_identical(colnames(sc$votes),
+                   c("straightlining", "consistency", "cier_psychsyn",
+                     "cier_psychant", "cier_mahalanobis", "cier_person_total",
+                     "cier_gnormed", "cier_ht"))
   # The v0.2 additions ship screenable = FALSE, so they never enter the run set.
   v02 <- c("cier_autocorrelation", "cier_lazr", "cier_total_time",
            "cier_page_time", "cier_attention")
@@ -287,7 +295,23 @@ test_that("vote columns stay in method-spec order regardless of the methods= ord
   expect_identical(names(sc$indices),
                    c("cier_longstring", "cier_irv", "cier_person_total"))
   expect_identical(colnames(sc$votes),
-                   c("cier_longstring", "cier_irv", "cier_person_total"))
+                   c("straightlining", "cier_person_total"))
+})
+
+test_that("end-to-end, the screen collapses longstring + irv to ONE vote", {
+  # The S3 merge: the two range-compression indices flag near-identical people
+  # (phi = 0.89 on bfi_careless), so counting them as two votes double-weights one
+  # construct -- any straightliner would reach min_votes = 2 on this pair alone.
+  x <- screen_matrix(80L, 20L, 12L)
+  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_irv")))
+  expect_identical(ncol(sc$votes), 1L)                # not two
+  expect_identical(colnames(sc$votes), "straightlining")
+  long <- q(cier_longstring(x))$flagged
+  irv <- q(cier_irv(x))$flagged
+  long[is.na(long)] <- FALSE
+  irv[is.na(irv)] <- FALSE
+  expect_identical(sc$votes$straightlining, long | irv)
+  expect_gt(sum(sc$votes$straightlining), 0L)   # the OR is not vacuously all-FALSE
 })
 
 test_that("end-to-end, the screen collapses even-odd + PR to ONE vote", {
@@ -326,6 +350,74 @@ test_that("the construct count collapses the pair: votes count < raw flag count"
   expect_true(all(votes_count[both] == 1L))         # one construct, not two
   expect_true(all(raw_count[both] == 2L))           # two raw flags
   expect_true(all(votes_count <= raw_count))        # collapse never inflates
+})
+
+# ---- User-settable vote grouping --------------------------------------------
+
+test_that("a vote_group map overrides the registry grouping", {
+  # A researcher who judges the two person-fit statistics to be one construct can say
+  # so; the collapse must read the resolved map, not the registry.
+  x <- screen_matrix(60L, 20L, 51L)
+  vg <- c(cier_longstring = "cier_longstring", cier_irv = "cier_irv",
+          cier_mahalanobis = "outlier", cier_person_total = "outlier")
+  sc <- q(cier_screen(x, methods = names(vg), vote_group = vg))
+  expect_identical(colnames(sc$votes),
+                   c("cier_longstring", "cier_irv", "outlier"))
+  # The map reaches $vote_group and the tidy frame, not only the collapse.
+  expect_identical(unname(sc$vote_group[["cier_mahalanobis"]]), "outlier")
+  df <- as.data.frame(sc)
+  expect_true(all(df$vote_group[df$method == "cier_person_total"] == "outlier"))
+  # The un-collapse is pinned by the colnames above (longstring and irv vote alone
+  # despite the registry fusing them); this pins the other direction -- the map's new
+  # `outlier` group really ORs its two members.
+  mah <- q(cier_mahalanobis(x))$flagged
+  pt <- q(cier_person_total(x))$flagged
+  mah[is.na(mah)] <- FALSE
+  pt[is.na(pt)] <- FALSE
+  expect_identical(sc$votes$outlier, mah | pt)
+})
+
+test_that("print tags each index with its resolved vote group", {
+  x <- screen_matrix(40L, 20L, 52L)
+  vg <- c(cier_longstring = "pattern", cier_irv = "pattern")
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(q(print(cier_screen(x, methods = names(vg),
+                                              vote_group = vg))))
+  })
+  tagged <- out[grepl("cier_longstring|cier_irv", out)]
+  # Count first: a filtered grepl assertion passes vacuously on an empty selection
+  # (all(logical(0)) is TRUE), so a print that dropped the index lines would sail past.
+  expect_identical(length(tagged), 2L)
+  expect_true(all(grepl("[pattern]", tagged, fixed = TRUE)))
+  # A singleton group named after its own method carries no tag (no noise).
+  solo <- withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    capture.output(q(print(cier_screen(x, methods = "cier_mahalanobis"))))
+  })
+  untagged <- solo[grepl("cier_mahalanobis", solo)]
+  expect_identical(length(untagged), 1L)
+  expect_false(any(grepl("[", untagged, fixed = TRUE)))
+})
+
+test_that("an invalid vote_group map is a typed input error", {
+  x <- screen_matrix(30L, 20L, 53L)
+  run <- function(vg) {
+    cier_screen(x, methods = c("cier_irv", "cier_longstring"), vote_group = vg)
+  }
+  # A selected method left out of the map would silently vote alone.
+  expect_error(run(c(cier_irv = "a")), class = "cier_error_input")
+  # A typo'd method id must not be accepted as a new group member.
+  expect_error(run(c(cier_irv = "a", cier_longstring = "a", cier_nope = "a")),
+               class = "cier_error_input")
+  expect_error(run(list(cier_irv = "a", cier_longstring = "a")),
+               class = "cier_error_input")
+  expect_error(run(c(cier_irv = NA_character_, cier_longstring = "a")),
+               class = "cier_error_input")
+  expect_error(run(c(cier_irv = "", cier_longstring = "a")),
+               class = "cier_error_input")
+  expect_error(run(c("a", "b")), class = "cier_error_input")
+  # An entry for a registered method that is not running is harmless.
+  expect_no_error(q(run(c(cier_irv = "a", cier_longstring = "a",
+                          cier_gnormed = "b"))))
 })
 
 # ---- Agreement wiring (collapsed votes + correct null_rate) ------------------
@@ -403,7 +495,7 @@ test_that("only the null-referenced votes are marked informative", {
   # tautological (NA null, not informative).
   expect_false(info[["consistency"]])
   expect_true(is.na(null[["consistency"]]))
-  expect_false(info[["cier_irv"]])
+  expect_false(info[["straightlining"]])
 })
 
 test_that("a literal cutoff override unhooks a vote's calibrated null", {
@@ -579,13 +671,12 @@ test_that("a clean sample flags a modest, sane rate", {
   expect_lt(ag$observed[[2L]], ag$expected[[2L]] + 0.05)
 })
 
-test_that("on real contaminated data the screen makes the agreement excess visible", {
+test_that("on real contaminated data the votes concentrate above the baseline", {
   # The complement of the clean-sample test above, on the bundled REAL data:
-  # bfi_careless carries a genuine careless subgroup, so flags must CLUSTER on
-  # the same respondents -- the observed >= 2-vote share exceeds the
-  # Poisson-binomial independence baseline. This pins the screen's headline
-  # user-facing behaviour ("contamination is visible") end-to-end; the per-index
-  # oracles cannot. Sanity bound: no construct flags an implausible majority.
+  # bfi_careless carries a genuine careless subgroup and its flags CLUSTER on the same
+  # respondents -- the observed >= 2-vote share sits above the no-alignment baseline.
+  # Pinned as a DESCRIPTIVE property only: the prevalence = 0 test below shows the same
+  # inequality with zero careless respondents, which is why nothing marks it.
   nm <- names(bfi_careless)[1:44]
   items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
                       reverse_keyed = grepl("_R$", nm), max = 5L)
@@ -594,6 +685,33 @@ test_that("on real contaminated data the screen makes the agreement excess visib
   ag <- sc$agreement$agreement
   expect_gt(ag$observed[[2L]], ag$expected[[2L]])
   expect_true(all(colMeans(as.matrix(sc$votes)) < 0.5))
+})
+
+test_that("a 100%-attentive sample raises no excess marker at any k", {
+  # S3's headline finding, pinned as a regression. On a cier_simulate() sample with NO
+  # careless respondents the observed >= 2-vote share still exceeds the no-alignment
+  # baseline -- percentile cutoffs pin every vote's rate at fpr of this sample, so the
+  # only free quantity is the overlap, and correlated indices always overlap. A marker
+  # gated on that gap would fire here, on data where there is nothing to detect.
+  items <- data.frame(scale = rep(c("E", "A", "C"), each = 8L),
+                      reverse_keyed = rep(c(FALSE, TRUE), times = 12L), max = 5L)
+  sim <- cier_simulate(n = 800L, items = items, prevalence = 0, seed = 4242L)
+  sc <- q(cier_screen(sim$responses, items,
+                      control = list(cier_personal_reliability = list(seed = 1),
+                                     cier_gnormed = list(seed = 1))))
+  ag <- sc$agreement$agreement
+  # The condition the old marker was gated on holds on this careless-free sample...
+  expect_gt(ag$observed[[2L]], ag$expected[[2L]])
+  expect_lt(stats::pbinom(round(ag$observed[[2L]] * sc$n_respondents) - 1L,
+                          sc$n_respondents, ag$expected[[2L]],
+                          lower.tail = FALSE),
+            0.05)
+  # ...and nothing in the printed report claims it means carelessness.
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  expect_false(any(grepl("excess", out, fixed = TRUE)))
+  expect_true(any(grepl("not by itself", out, fixed = TRUE)))
 })
 
 # ---- Edge cases -------------------------------------------------------------
@@ -752,49 +870,47 @@ test_that("print reports skipped methods with their reasons", {
   })
 })
 
-test_that("the excess marker is gated on the binomial tail, not a point comparison", {
-  # Under independence the observed >=k count is Binomial(n, expected_k), so it
-  # exceeds the expectation about half the time on CLEAN data: a strict
-  # observed > expected comparison would advertise sampling noise as contamination
-  # (e.g. "10.0% vs expected 9.8% <- excess"). The marker must fire only when the
-  # one-sided binomial tail is below 0.05.
+test_that("the agreement lines carry no excess marker, however large the gap", {
+  # There is deliberately NO significance marker: the gap it would be gated on is
+  # produced by 100%-attentive samples too (see the prevalence = 0 regression below),
+  # so any marker keyed off observed-vs-baseline advertises index correlation as
+  # carelessness. Even a 10x gap must print unmarked, and the caveat must be there.
   ag <- list(agreement = data.frame(
     k = 1:2,
     observed = c(0.10, 0.05),     # n = 60: counts 6 and 3
-    expected = c(0.098, 0.005)
+    expected = c(0.098, 0.005)    # k = 2 is a 10x gap, tail p ~ 0.0036
   ))
   lines <- screen_agreement_lines(ag, 60L)
-  # k = 1: P(X >= 6 | 60, 0.098) ~ 0.55 -- ordinary noise, no marker.
-  expect_false(grepl("excess", lines[[3L]], fixed = TRUE))
-  # k = 2: P(X >= 3 | 60, 0.005) ~ 0.0036 -- genuine excess, marker fires.
-  expect_true(grepl("excess", lines[[4L]], fixed = TRUE))
-  # A zero observed count never marks, even against a zero expectation.
-  ag0 <- list(agreement = data.frame(k = 1L, observed = 0, expected = 0))
-  expect_false(grepl("excess", screen_agreement_lines(ag0, 60L)[[3L]],
-                     fixed = TRUE))
+  expect_false(any(grepl("excess", lines, fixed = TRUE)))
+  expect_match(lines[[4L]], "3 / 60 (5.0%); baseline 0.5%", fixed = TRUE)
+  expect_true(any(grepl("not by itself", lines, fixed = TRUE)))
+  expect_true(any(grepl("?cier_screen", lines, fixed = TRUE)))
+  # With ONE live vote no overlap is possible (observed == baseline by construction),
+  # so the caveat is suppressed rather than warning about a gap that cannot exist.
+  one <- list(agreement = data.frame(k = 1L, observed = 0.1, expected = 0.1))
+  expect_false(any(grepl("not by itself", screen_agreement_lines(one, 60L),
+                         fixed = TRUE)))
+  expect_identical(length(screen_agreement_lines(one, 60L)), 3L)
 })
 
 test_that("a nonzero share that rounds below 0.1% prints as <0.1%, not 0.0%", {
-  # The marker is gated on the unrounded tail, so a lone hit in a large sample stays
-  # unmarked. If its expectation printed "0.0%" beside an observed "0.3%", the row
-  # would self-contradict; "<0.1%" removes that, while a genuine (unreachable) zero
-  # must still print "0.0%".
+  # A baseline printing "0.0%" beside an observed "0.3%" would self-contradict;
+  # "<0.1%" removes that, while a genuine (unreachable) zero must still print "0.0%".
   ag <- list(agreement = data.frame(
     k        = 1:3,
     observed = c(1 / 300, 0, 0),
     expected = c(0.0004166667, 0, 7.2e-9)  # ~0.042%, an exact zero, ~7.2e-7%
   ))
   lines <- screen_agreement_lines(ag, 300L)
-  # k = 1: observed rounds to 0.3%, expectation rounds below 0.1% -- the gap that
-  # used to read "0.3% vs 0.0%" now reads "0.3% vs <0.1%", and is unmarked.
-  expect_match(lines[[3L]], "(0.3%); expected <0.1%", fixed = TRUE)
-  expect_false(grepl("expected 0.0%", lines[[3L]], fixed = TRUE))
-  expect_false(grepl("excess", lines[[3L]], fixed = TRUE))
-  # k = 2: a true zero expectation still prints "0.0%", never "<0.1%".
-  expect_match(lines[[4L]], "expected 0.0%", fixed = TRUE)
+  # k = 1: observed rounds to 0.3%, the baseline rounds below 0.1% -- the row that
+  # would read "0.3% vs 0.0%" reads "0.3% vs <0.1%".
+  expect_match(lines[[3L]], "(0.3%); baseline <0.1%", fixed = TRUE)
+  expect_false(grepl("baseline 0.0%", lines[[3L]], fixed = TRUE))
+  # k = 2: a true zero baseline still prints "0.0%", never "<0.1%".
+  expect_match(lines[[4L]], "baseline 0.0%", fixed = TRUE)
   expect_false(grepl("<0.1%", lines[[4L]], fixed = TRUE))
-  # k = 3: a vanishingly small but nonzero expectation prints "<0.1%".
-  expect_match(lines[[5L]], "expected <0.1%", fixed = TRUE)
+  # k = 3: a vanishingly small but nonzero baseline prints "<0.1%".
+  expect_match(lines[[5L]], "baseline <0.1%", fixed = TRUE)
 })
 
 # ---- standalone-vs-unknown method error -------------------------------------
@@ -1073,23 +1189,45 @@ test_that("a vote that resolved no cutoff is dropped from the agreement", {
   # it must not enter the independence baseline. $votes keeps it (all FALSE), so
   # cier_flagged_cases() is unaffected.
   x <- screen_matrix(60L, 20L, 42L)
-  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_irv",
+  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_mahalanobis",
                                      "cier_person_total"), fpr = 0.01))
-  expect_setequal(sc$unresolved$method, c("cier_irv", "cier_person_total"))
+  expect_setequal(sc$unresolved$method, "cier_person_total")
   expect_identical(ncol(sc$votes), 3L)                       # vote table intact
   expect_identical(colnames(sc$votes),
-                   c("cier_longstring", "cier_irv", "cier_person_total"))
-  expect_identical(sc$agreement$per_vote$vote, "cier_longstring")
-  expect_identical(sc$agreement$agreement$k, 1L)             # not 1:3
-  # The surviving level is unchanged by the drop (an all-FALSE vote contributes
+                   c("straightlining", "cier_mahalanobis", "cier_person_total"))
+  expect_identical(sc$agreement$per_vote$vote,
+                   c("straightlining", "cier_mahalanobis"))
+  expect_identical(sc$agreement$agreement$k, 1:2)            # not 1:3
+  # The surviving levels are unchanged by the drop (an all-FALSE vote contributes
   # nothing to the Poisson-binomial), so this is about honesty, not a moved number.
   expect_identical(cier_flagged_cases(sc, min_votes = 1L),
-                   unname(which(sc$votes$cier_longstring)))
+                   unname(which(sc$votes$straightlining |
+                                  sc$votes$cier_mahalanobis)))
   # print says how many votes the baseline actually rests on.
   withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
     out <- capture.output(print(sc))
   })
-  expect_true(any(grepl("1 of 3 votes resolved a cutoff", out, fixed = TRUE)))
+  expect_true(any(grepl("2 of 3 votes resolved a cutoff", out, fixed = TRUE)))
+})
+
+test_that("a multi-member vote is dropped only when EVERY member is unresolved", {
+  # The other half of screen_dead_votes' all() rule, and the case the default battery
+  # now makes common: both consistency members are percentile indices, so fpr = 0.01 on
+  # 60 respondents leaves the whole construct unresolved and the vote must go. An
+  # any()-instead-of-all() mutant would additionally drop the live straightlining vote.
+  x <- screen_matrix(60L, 20L, 47L)
+  it <- screen_items()
+  sc <- q(cier_screen(
+    x, it, methods = c("cier_longstring", "cier_even_odd",
+                       "cier_personal_reliability"), fpr = 0.01,
+    control = list(cier_personal_reliability = list(seed = 1))
+  ))
+  expect_setequal(sc$unresolved$method,
+                  c("cier_even_odd", "cier_personal_reliability"))
+  expect_identical(colnames(sc$votes), c("straightlining", "consistency"))
+  # longstring cuts a fixed fraction, so its group survives; consistency does not.
+  expect_identical(sc$agreement$per_vote$vote, "straightlining")
+  expect_identical(sc$agreement$agreement$k, 1L)
 })
 
 test_that("a multi-member vote survives when one member resolves a cutoff", {

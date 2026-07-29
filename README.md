@@ -93,41 +93,40 @@ cier_screen(resp, items,
   control = list(cier_personal_reliability = list(seed = 1),
                  cier_gnormed = list(seed = 1)))
 #> ── cier_screen ─────────────────────────────────────────────────────────────────
-#> 10 indices on 394 respondents; 9 votes after collapsing shared constructs.
+#> 10 indices on 394 respondents; 8 votes after collapsing shared constructs.
 #> 
 #> Per-index flags (transparent; not independent votes):
-#>   cier_longstring            25 / 394 (6.3%)
-#>   cier_irv                   20 / 394 (5.1%)
+#>   cier_longstring            25 / 394 (6.3%)  [straightlining]
+#>   cier_irv                   20 / 394 (5.1%)  [straightlining]
 #>   cier_even_odd              37 / 375 (9.9%)  [consistency]
 #>   cier_personal_reliability  19 / 377 (5.0%)  [consistency]
-#>   cier_psychsyn              0 / 0 (--%)  *
-#>   cier_psychant              0 / 0 (--%)  *
+#>   cier_psychsyn              -- / 0 (cutoff unresolved)  *
+#>   cier_psychant              -- / 0 (cutoff unresolved)  *
 #>   cier_mahalanobis           33 / 394 (8.4%)
 #>   cier_person_total          19 / 376 (5.1%)
-#>   cier_gnormed               47 / 394 (11.9%)
+#>   cier_gnormed               51 / 394 (12.9%)
 #>   cier_ht                    19 / 377 (5.0%)
 #> 
 #> Notes:
 #>   * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.59); see cier_psychsyn_critval()
 #>   * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.475); see cier_psychsyn_critval(antonym = TRUE)
 #> 
-#> Cross-index agreement (observed vs independence baseline):
-#>   flagged by >= 1 vote: 125 / 394 (31.7%); expected 41.3%
-#>   flagged by >= 2 votes: 56 / 394 (14.2%); expected 8.6%  <- excess
-#>   flagged by >= 3 votes: 15 / 394 (3.8%); expected 1.0%  <- excess
-#>   flagged by >= 4 votes: 4 / 394 (1.0%); expected 0.1%  <- excess
-#>   flagged by >= 5 votes: 1 / 394 (0.3%); expected <0.1%  <- excess
-#>   flagged by >= 6 votes: 0 / 394 (0.0%); expected <0.1%
-#>   flagged by >= 7 votes: 0 / 394 (0.0%); expected <0.1%
-#>   flagged by >= 8 votes: 0 / 394 (0.0%); expected 0.0%
-#>   flagged by >= 9 votes: 0 / 394 (0.0%); expected 0.0%
+#> Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes resolved a cutoff):
+#>   flagged by >= 1 vote: 127 / 394 (32.2%); baseline 38.9%
+#>   flagged by >= 2 votes: 38 / 394 (9.6%); baseline 7.3%
+#>   flagged by >= 3 votes: 15 / 394 (3.8%); baseline 0.7%
+#>   flagged by >= 4 votes: 4 / 394 (1.0%); baseline <0.1%
+#>   flagged by >= 5 votes: 1 / 394 (0.3%); baseline <0.1%
+#>   flagged by >= 6 votes: 0 / 394 (0.0%); baseline <0.1%
+#>   Attentive samples overlap above this baseline too, so a gap is not by itself
+#>   evidence of careless responding; see ?cier_screen.
 #> 
 #> Skipped: 0
 ```
 
-The `cier_psychsyn` / `cier_psychant` rows read `0 / 0 (--%)`: on the
-BFI no item pairs clear the default pairing threshold, so those indices
-score no one and abstain. The `*` marks the reason, spelled out under
+The `cier_psychsyn` / `cier_psychant` rows read `-- / 0`: on the BFI no
+item pairs clear the default pairing threshold, so those indices score
+no one and abstain. The `*` marks the reason, spelled out under
 **Notes** (lower `critical_r`, or see `cier_psychsyn_critval()`, to
 surface pairs). A battery-wide `cier_screen(fpr = )` sweeps the
 percentile family’s flag rate in one call.
@@ -173,11 +172,15 @@ Each slot feeds a shipped function directly –
 ## How the flagging works
 
 The detection signal lives in **multi-index agreement**, not any single
-index. Even-odd, PR and RPR measure one construct, so they collapse to
-**one vote** – never weighted as independent evidence. There is no
-trained classifier in this release.
+index. Indices measuring one construct collapse to **one vote**, never
+weighted as independent evidence: even-odd + resampled personal
+reliability (internal consistency), and longstring + IRV (response-range
+compression – they flag near-identical people, phi = 0.89 on
+`bfi_careless`). So the ten indices cast eight votes, and
+`cier_screen(vote_group = )` takes your own grouping if you can justify
+one. There is no trained classifier in this release.
 
-Three things to keep in mind:
+Four things to keep in mind:
 
 - The percentile cutoff is a **ranking convention**, not a calibrated
   false-positive rate – it flags roughly `fpr`% of *this* sample by
@@ -185,6 +188,13 @@ Three things to keep in mind:
   is not Goldammer’s simulated-null Sen95 operating point. (Mahalanobis
   and Gnormed are the exceptions: they reference a calibrated null
   instead.)
+- **Vote agreement is a description, not a test.** The screen prints the
+  observed share flagged by \>= k votes beside a baseline of “same vote
+  rates, unrelated people”, but a gap above that baseline is not
+  evidence of careless responding. On a 100%-attentive `cier_simulate()`
+  sample (n = 2000, 40 items, *zero* careless respondents) the battery
+  still flagged 4.5% by two or more votes against a 2.6% baseline.
+  Correlated indices overlap whether or not anyone is careless.
 - The bundled attention-check labels are a **partial, biased** signal,
   not ground truth – design checks in advance and do not treat them as a
   key.

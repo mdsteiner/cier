@@ -58,10 +58,23 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' **The combiner (transparent, no model).** Each index contributes one per-respondent
 #' flag (`$flags`, a respondent x index table, `NA` where the index abstains).
 #' Correlated indices then collapse to one vote: those sharing a vote group fuse into a
-#' single vote firing when any member flagged the respondent. Only even-odd and personal
-#' reliability share a group (`consistency`), avoiding double-counting that construct.
-#' Collapsed votes are in `$votes`; flagged constructs per respondent is
-#' `rowSums(votes)`.
+#' single vote firing when any member flagged the respondent. Two groups are shared by
+#' default, so the ten indices cast eight votes:
+#'
+#' - `consistency` -- [cier_even_odd()] + [cier_personal_reliability()], one
+#'   internal-consistency construct.
+#' - `straightlining` -- [cier_longstring()] + [cier_irv()], one response-range
+#'   compression construct. They flag near-identical people: phi = 0.89 on
+#'   `bfi_careless`, where every one of the 20 IRV-flagged respondents was also
+#'   longstring-flagged, and 0.97 on a 20%-careless [cier_simulate()] sample.
+#'
+#' Two pairs were examined and deliberately left as separate votes: [cier_psychsyn()] /
+#' [cier_psychant()] (one pairing method, but the synonym and antonym tails catch
+#' different people -- phi = 0.17 / 0.12 on those two samples, scored at
+#' `critical_r = 0.3`, since at the default 0.6 neither index finds a pair on either)
+#' and [cier_gnormed()] / [cier_ht()] (both nonparametric person-fit, phi = 0.23 /
+#' 0.04). Pass `vote_group` to impose your own grouping. Collapsed votes are in
+#' `$votes`; flagged constructs per respondent is `rowSums(votes)`.
 #'
 #' **The vote count under missing data.** An index that abstains for a respondent counts
 #' as not flagged, never as a missing vote. The denominator is the number of vote groups
@@ -80,14 +93,27 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'
 #' **Agreement, not a per-index rate.** An empirical-percentile cutoff flags its target
 #' rate by construction, so a per-index flag rate is tautological. `$agreement` instead
-#' reports, for each level k, the observed share flagged by at least k votes against the
-#' share expected if votes fired independently; observed far above expected makes a
-#' clustered careless subgroup visible. The `<- excess` marker appears only where the
-#' observed count is unlikely under vote independence (one-sided binomial tail below
-#' 0.05) -- a descriptive guard, not a formal test. A vote every one of whose members
-#' resolved no cutoff could not fire for anyone, so it is excluded: it is absent
-#' evidence, not evidence of attentiveness. `$votes` still carries it (all `FALSE`), so
-#' [cier_flagged_cases()] counts are unaffected. The per-vote table
+#' reports, for each level k, the observed share flagged by at least k votes beside a
+#' baseline: the share that would reach k votes if each vote fired at its realised rate
+#' but on unrelated respondents (the exact Poisson-binomial tail of `colMeans(votes)`).
+#' `print()` labels that column *baseline*; in the object it is
+#' `$agreement$agreement$expected`.
+#'
+#' **The baseline is descriptive, not a test.** Overlap above it is not evidence of
+#' careless responding, and the printed table carries no significance marker for that
+#' reason. Every percentile cutoff pins its vote's rate at `fpr` of *this* sample, so
+#' the only quantity left free is the overlap -- and any real correlation between
+#' indices makes that overlap positive. On a 100%-attentive [cier_simulate()] sample
+#' (n = 2000, 40 items, zero careless respondents) the default battery flagged 4.5% of
+#' respondents by two or more votes against a 2.6% baseline: a 1.7x "excess" with
+#' nothing whatever to detect. The diagnostic says how concentrated this battery's
+#' flags are; it cannot say whether the concentration is carelessness. Anchor that
+#' judgement to labelled data or to planted truth ([cier_simulate()]).
+#'
+#' A vote every one of whose members resolved no cutoff could not fire for anyone, so
+#' it is excluded: it is absent evidence, not evidence of attentiveness. `$votes` still
+#' carries it (all `FALSE`), so [cier_flagged_cases()] counts are unaffected. The
+#' per-vote table
 #' (`$agreement$per_vote`) measures `excess` against a null defined only over scored
 #' respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 #' biased low. Only votes cut against a simulated null carry a `null` rate at all
@@ -126,6 +152,13 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   chi-square `alpha`, longstring `frac`, and Gnormed Monte-Carlo nominal live on their
 #'   own scales and are not moved (tune via `control`). A per-index `control` entry
 #'   setting `fpr` or a literal `cutoff` wins.
+#' @param vote_group Optional named character vector mapping method ids to vote-group
+#'   labels, overriding the package defaults (see *The combiner* above) so you can
+#'   justify your own grouping -- e.g.
+#'   `c(cier_gnormed = "personfit", cier_ht = "personfit", ...)`. Methods sharing a
+#'   label cast one vote; a method with a label of its own votes alone. Every method
+#'   being run must appear, and every name must be a known method id (both are typed
+#'   errors). `NULL` (default) uses the registry.
 #'
 #' @return A `cier_screen`: a list with `indices` (the per-index `cier_index` objects
 #'   that ran), `flags` (respondent x index flag table), `vote_group` (index-to-construct
@@ -175,10 +208,11 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' screen
 #' head(as.data.frame(screen))
 cier_screen <- function(responses, items = NULL, methods = NULL,
-                        control = list(), fpr = NULL) {
+                        control = list(), fpr = NULL, vote_group = NULL) {
   call <- rlang::caller_env()
   responses <- check_responses(responses, call = call)
   selected <- screen_resolve_methods(methods, call)
+  groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
   # Splice a battery-wide fpr into the percentile family; per-index control or a
   # literal cutoff wins (see screen_apply_fpr).
@@ -221,7 +255,7 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
       data.frame(method = m, reason = reason, stringsAsFactors = FALSE)
   }
   build_cier_screen(indices, skipped_rows, notes_rows, unresolved_rows, control,
-                    nrow(responses))
+                    groups, nrow(responses))
 }
 
 # ---- print ------------------------------------------------------------------
@@ -237,9 +271,10 @@ screen_header_line <- function(x) {
   )
 }
 
-# One "method: n_flagged / n_scored (pct%)" line per index, with consistency members
-# marked so the collapse is visible. An index whose cutoff never resolved flagged nobody
-# by construction, so its count is "--" and its rate is replaced by the reason -- never a
+# One "method: n_flagged / n_scored (pct%)" line per index, tagged with its vote group
+# wherever that differs from the method id, so the collapse is visible (and a caller's
+# own `vote_group` map legible). An index whose cutoff never resolved flagged nobody by
+# construction, so its count is "--" and its rate is replaced by the reason -- never a
 # "0.0%" a reader could take for a measured flag rate.
 screen_index_lines <- function(x) {
   if (length(x$indices) == 0L) {
@@ -260,7 +295,11 @@ screen_index_lines <- function(x) {
       }
       sprintf("%d / %d (%s%%)", n_flagged, n_scored, pct)
     }
-    grp <- if (identical(x$vote_group[[m]], "consistency")) "  [consistency]" else ""
+    grp <- if (identical(x$vote_group[[m]], m)) {
+      ""
+    } else {
+      sprintf("  [%s]", x$vote_group[[m]])
+    }
     # A "*" marker ties the line to its Notes entry below.
     mark <- if (m %in% noted) "  *" else ""
     sprintf("  %-26s %s%s%s", m, count, grp, mark)
@@ -306,31 +345,40 @@ format_share_pct <- function(p) {
   }
 }
 
-# Observed share flagged by >= k votes vs the independence baseline. The "<- excess"
-# marker fires only when the one-sided binomial tail P(count >= observed) < 0.05 -- a
-# descriptive guard, not a calibrated test. `n_votes` is the width of the vote table; when
-# the agreement ran on fewer (votes that resolved no cutoff are dropped) the header says so.
+# Observed share flagged by >= k votes beside the no-alignment baseline (the share that
+# would reach k votes if each vote fired at its realised rate on unrelated respondents).
+# Deliberately unmarked: a gap above the baseline is not evidence of carelessness --
+# correlated indices overlap on 100%-attentive samples too (measured: 4.5% observed vs a
+# 2.6% baseline at k >= 2 with zero careless respondents), so any marker gated on that
+# gap fires on clean data. The trailing caveat says so where the numbers are read.
+# `n_votes` is the width of the vote table; when the agreement ran on fewer (votes that
+# resolved no cutoff are dropped) the header says so.
 screen_agreement_lines <- function(agreement, n, n_votes = NULL) {
   if (is.null(agreement)) {
     return(character(0L))
   }
   ag <- agreement$agreement
   body <- vapply(seq_len(nrow(ag)), function(i) {
-    obs_n <- round(ag$observed[i] * n)
-    tail_p <- stats::pbinom(obs_n - 1L, n, ag$expected[i], lower.tail = FALSE)
-    mark <- if (tail_p < 0.05) "  <- excess" else ""
-    sprintf("  flagged by >= %d vote%s: %d / %d (%s); expected %s%s",
-            ag$k[i], if (ag$k[i] == 1L) "" else "s", obs_n, n,
-            format_share_pct(ag$observed[i]), format_share_pct(ag$expected[i]),
-            mark)
+    sprintf("  flagged by >= %d vote%s: %d / %d (%s); baseline %s",
+            ag$k[i], if (ag$k[i] == 1L) "" else "s",
+            round(ag$observed[i] * n), n,
+            format_share_pct(ag$observed[i]), format_share_pct(ag$expected[i]))
   }, character(1L))
   scope <- if (!is.null(n_votes) && nrow(ag) < n_votes) {
     sprintf("; %d of %d votes resolved a cutoff", nrow(ag), n_votes)
   } else {
     ""
   }
-  c("", sprintf("Cross-index agreement (observed vs independence baseline%s):", scope),
-    body)
+  # One live vote cannot overlap with anything (observed == baseline by construction),
+  # so the caveat would warn about a gap that cannot exist.
+  caveat <- if (nrow(ag) > 1L) {
+    c("  Attentive samples overlap above this baseline too, so a gap is not by itself",
+      "  evidence of careless responding; see ?cier_screen.")
+  } else {
+    character(0L)
+  }
+  c("", sprintf("Cross-index agreement (observed vs no-alignment baseline%s):", scope),
+    body, caveat)
 }
 
 # Header count and one "method: reason" line per skip.

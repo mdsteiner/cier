@@ -9,7 +9,8 @@ cier_screen(
   items = NULL,
   methods = NULL,
   control = list(),
-  fpr = NULL
+  fpr = NULL,
+  vote_group = NULL
 )
 }
 \arguments{
@@ -39,6 +40,14 @@ one call. \code{NULL} (default) leaves each index at its own default. The Mahala
 chi-square \code{alpha}, longstring \code{frac}, and Gnormed Monte-Carlo nominal live on their
 own scales and are not moved (tune via \code{control}). A per-index \code{control} entry
 setting \code{fpr} or a literal \code{cutoff} wins.}
+
+\item{vote_group}{Optional named character vector mapping method ids to vote-group
+labels, overriding the package defaults (see \emph{The combiner} above) so you can
+justify your own grouping -- e.g.
+\code{c(cier_gnormed = "personfit", cier_ht = "personfit", ...)}. Methods sharing a
+label cast one vote; a method with a label of its own votes alone. Every method
+being run must appear, and every name must be a known method id (both are typed
+errors). \code{NULL} (default) uses the registry.}
 }
 \value{
 A \code{cier_screen}: a list with \code{indices} (the per-index \code{cier_index} objects
@@ -90,10 +99,24 @@ null) for reproducibility.
 \strong{The combiner (transparent, no model).} Each index contributes one per-respondent
 flag (\verb{$flags}, a respondent x index table, \code{NA} where the index abstains).
 Correlated indices then collapse to one vote: those sharing a vote group fuse into a
-single vote firing when any member flagged the respondent. Only even-odd and personal
-reliability share a group (\code{consistency}), avoiding double-counting that construct.
-Collapsed votes are in \verb{$votes}; flagged constructs per respondent is
-\code{rowSums(votes)}.
+single vote firing when any member flagged the respondent. Two groups are shared by
+default, so the ten indices cast eight votes:
+\itemize{
+\item \code{consistency} -- \code{\link[=cier_even_odd]{cier_even_odd()}} + \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, one
+internal-consistency construct.
+\item \code{straightlining} -- \code{\link[=cier_longstring]{cier_longstring()}} + \code{\link[=cier_irv]{cier_irv()}}, one response-range
+compression construct. They flag near-identical people: phi = 0.89 on
+\code{bfi_careless}, where every one of the 20 IRV-flagged respondents was also
+longstring-flagged, and 0.97 on a 20\%-careless \code{\link[=cier_simulate]{cier_simulate()}} sample.
+}
+
+Two pairs were examined and deliberately left as separate votes: \code{\link[=cier_psychsyn]{cier_psychsyn()}} /
+\code{\link[=cier_psychant]{cier_psychant()}} (one pairing method, but the synonym and antonym tails catch
+different people -- phi = 0.17 / 0.12 on those two samples, scored at
+\code{critical_r = 0.3}, since at the default 0.6 neither index finds a pair on either)
+and \code{\link[=cier_gnormed]{cier_gnormed()}} / \code{\link[=cier_ht]{cier_ht()}} (both nonparametric person-fit, phi = 0.23 /
+0.04). Pass \code{vote_group} to impose your own grouping. Collapsed votes are in
+\verb{$votes}; flagged constructs per respondent is \code{rowSums(votes)}.
 
 \strong{The vote count under missing data.} An index that abstains for a respondent counts
 as not flagged, never as a missing vote. The denominator is the number of vote groups
@@ -112,14 +135,27 @@ shows \verb{-- / n (cutoff unresolved)} in place of a flag rate with the reason 
 
 \strong{Agreement, not a per-index rate.} An empirical-percentile cutoff flags its target
 rate by construction, so a per-index flag rate is tautological. \verb{$agreement} instead
-reports, for each level k, the observed share flagged by at least k votes against the
-share expected if votes fired independently; observed far above expected makes a
-clustered careless subgroup visible. The \verb{<- excess} marker appears only where the
-observed count is unlikely under vote independence (one-sided binomial tail below
-0.05) -- a descriptive guard, not a formal test. A vote every one of whose members
-resolved no cutoff could not fire for anyone, so it is excluded: it is absent
-evidence, not evidence of attentiveness. \verb{$votes} still carries it (all \code{FALSE}), so
-\code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The per-vote table
+reports, for each level k, the observed share flagged by at least k votes beside a
+baseline: the share that would reach k votes if each vote fired at its realised rate
+but on unrelated respondents (the exact Poisson-binomial tail of \code{colMeans(votes)}).
+\code{print()} labels that column \emph{baseline}; in the object it is
+\verb{$agreement$agreement$expected}.
+
+\strong{The baseline is descriptive, not a test.} Overlap above it is not evidence of
+careless responding, and the printed table carries no significance marker for that
+reason. Every percentile cutoff pins its vote's rate at \code{fpr} of \emph{this} sample, so
+the only quantity left free is the overlap -- and any real correlation between
+indices makes that overlap positive. On a 100\%-attentive \code{\link[=cier_simulate]{cier_simulate()}} sample
+(n = 2000, 40 items, zero careless respondents) the default battery flagged 4.5\% of
+respondents by two or more votes against a 2.6\% baseline: a 1.7x "excess" with
+nothing whatever to detect. The diagnostic says how concentrated this battery's
+flags are; it cannot say whether the concentration is carelessness. Anchor that
+judgement to labelled data or to planted truth (\code{\link[=cier_simulate]{cier_simulate()}}).
+
+A vote every one of whose members resolved no cutoff could not fire for anyone, so
+it is excluded: it is absent evidence, not evidence of attentiveness. \verb{$votes} still
+carries it (all \code{FALSE}), so \code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The
+per-vote table
 (\verb{$agreement$per_vote}) measures \code{excess} against a null defined only over scored
 respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 biased low. Only votes cut against a simulated null carry a \code{null} rate at all

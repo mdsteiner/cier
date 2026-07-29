@@ -1,7 +1,8 @@
 # Internal orchestration + vote-combiner helpers behind cier_screen(). Indices sharing
-# a method-spec `vote_group` collapse into one vote firing when any member flagged the
-# respondent (OR, NA -> FALSE). `flags` keeps NA, `votes` does not; agreement runs on
-# the collapsed votes, never the raw flags.
+# a vote group (the method-spec default, or the caller's `vote_group` map) collapse
+# into one vote firing when any member flagged the respondent (OR, NA -> FALSE).
+# `flags` keeps NA, `votes` does not; agreement runs on the collapsed votes, never the
+# raw flags.
 
 # Abort on requested method ids the screen cannot run, distinguishing a
 # registered-but-not-screenable standalone index (call it directly) from an unknown id.
@@ -51,6 +52,42 @@ screen_resolve_methods <- function(methods, call) {
     screen_unknown_methods_abort(bad, cier_method_specs()$method, screenable, call)
   }
   screenable[screenable %in% methods]            # method-spec order
+}
+
+# Resolve the method -> vote-group map over `selected`: `NULL` takes the registry,
+# otherwise a user map keyed by method id. Every selected method must be covered and
+# every name must be a registered id, so a typo cannot silently leave an index voting
+# on its own. Extra entries for methods that are not running are harmless.
+screen_resolve_vote_group <- function(vote_group, selected, call) {
+  specs <- cier_method_specs()
+  if (is.null(vote_group)) {
+    return(stats::setNames(specs$vote_group[match(selected, specs$method)], selected))
+  }
+  if (!is.character(vote_group) || anyNA(vote_group) ||
+        any(!nzchar(vote_group))) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg vote_group} must be a named character vector mapping method ids \\
+         to group labels.",
+        "i" = "e.g. {.code c(cier_longstring = \"straightlining\", \\
+               cier_irv = \"straightlining\")}."),
+      data = list(arg = "vote_group"), call = call
+    )
+  }
+  nms <- names(vote_group)
+  check_unique_names(nms, "vote_group", call = call)
+  reject_unknown_keys(nms, specs$method, "vote_group", "method id", call = call)
+  uncovered <- setdiff(selected, nms)
+  if (length(uncovered) > 0L) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg vote_group} does not cover every method being run: \\
+         {.val {uncovered}}.",
+        "i" = "Give every selected method a group, even a group of its own."),
+      data = list(arg = "vote_group", observed = uncovered), call = call
+    )
+  }
+  vote_group[selected]
 }
 
 # Validate the per-index control list: a named list keyed by selected methods, each
@@ -330,10 +367,9 @@ screen_dead_votes <- function(groups, vote_group, unresolved_methods) {
 # agreement diagnostic on the votes that resolved a cutoff (NULL when none did), bind the
 # skip / note / unresolved rows.
 build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows,
-                              control, n) {
+                              control, vote_group, n) {
   ran <- names(indices)
-  specs <- cier_method_specs()
-  vote_group <- stats::setNames(specs$vote_group[match(ran, specs$method)], ran)
+  vote_group <- vote_group[ran]
   flags <- if (length(indices) > 0L) {
     as.data.frame(lapply(indices, function(ix) ix$flagged), check.names = FALSE)
   } else {

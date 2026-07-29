@@ -1,5 +1,16 @@
 # Internal (not a public registry): per-method cutoff defaults, flag direction,
 # screen membership, vote grouping, and whether the index requires item metadata.
+#
+# `vote_group` fuses indices that measure one construct so it casts one vote. Measured
+# phi between flag vectors, on bfi_careless / cier_simulate(prevalence = 0.2):
+#   longstring-irv    0.89 / 0.97  one construct (response-range compression) -> merged
+#   psychsyn-psychant 0.17 / 0.12  one pairing method, but the synonym and antonym
+#                                  tails catch different people -> separate votes.
+#                                  Scored at critical_r = 0.3: at the default 0.6
+#                                  neither index finds a pair on either sample.
+#   gnormed-ht        0.23 / 0.04  both nonparametric person-fit, yet they agree barely
+#                                  above chance -> separate votes
+# Users can override the grouping per call: cier_screen(vote_group = ).
 
 .cier_method_specs <- data.frame(
   method = c(
@@ -88,8 +99,8 @@
     FALSE
   ),
   vote_group = c(
-    "cier_longstring",
-    "cier_irv",
+    "straightlining",
+    "straightlining",
     "consistency",
     "consistency",
     "cier_psychsyn",
