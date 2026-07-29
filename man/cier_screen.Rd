@@ -44,9 +44,11 @@ setting \code{fpr} or a literal \code{cutoff} wins.}
 A \code{cier_screen}: a list with \code{indices} (the per-index \code{cier_index} objects
 that ran), \code{flags} (respondent x index flag table), \code{vote_group} (index-to-construct
 map), \code{votes} (respondent x construct collapsed votes), \code{agreement} (cross-index
-agreement diagnostic, or \code{NULL} when nothing ran), \code{skipped}
-(\code{data.frame(method, reason)}), \code{notes} (\code{data.frame(method, note)} carrying the
-reason behind a \code{0 / 0} line), \code{methods} (the indices that ran), and
+agreement diagnostic over the votes that resolved a cutoff, or \code{NULL} when none
+did), \code{skipped} (\code{data.frame(method, reason)}), \code{notes}
+(\code{data.frame(method, note)} carrying the reason behind a \code{0 / 0} line),
+\code{unresolved} (\code{data.frame(method, reason, n_used, n_required)}, one row per index
+that scored but resolved no cutoff), \code{methods} (the indices that ran), and
 \code{n_respondents}. Use \link[=as.data.frame.cier_screen]{as.data.frame()} for a tidy table
 and \code{print()} for a summary.
 }
@@ -99,13 +101,25 @@ that ran, so a respondent who abstained on several indices has fewer chances to 
 \code{k} votes; read a low vote count alongside \verb{$flags} (which shows the \code{NA} abstentions)
 and \verb{$skipped}.
 
+\strong{Unresolved cutoffs.} An index can score respondents yet resolve no cutoff -- most
+often a percentile index on a sample too small for the requested tail (\code{fpr = 0.01}
+needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
+nobody, which is not the same as "flagged nobody". \verb{$unresolved}
+(\code{data.frame(method, reason, n_used, n_required)}) records every such index, \code{print()}
+shows \verb{-- / n (cutoff unresolved)} in place of a flag rate with the reason under
+\emph{Notes}, and the vote is dropped from \verb{$agreement} (see below). An index's \verb{$cutoff} is
+\code{NA} in exactly this case.
+
 \strong{Agreement, not a per-index rate.} An empirical-percentile cutoff flags its target
 rate by construction, so a per-index flag rate is tautological. \verb{$agreement} instead
 reports, for each level k, the observed share flagged by at least k votes against the
 share expected if votes fired independently; observed far above expected makes a
 clustered careless subgroup visible. The \verb{<- excess} marker appears only where the
 observed count is unlikely under vote independence (one-sided binomial tail below
-0.05) -- a descriptive guard, not a formal test. The per-vote table
+0.05) -- a descriptive guard, not a formal test. A vote every one of whose members
+resolved no cutoff could not fire for anyone, so it is excluded: it is absent
+evidence, not evidence of attentiveness. \verb{$votes} still carries it (all \code{FALSE}), so
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The per-vote table
 (\verb{$agreement$per_vote}) measures \code{excess} against a null defined only over scored
 respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 biased low.
@@ -114,7 +128,9 @@ biased low.
 calibrated false-positive rate: it cuts a tail of the size you choose (\code{fpr}) and
 flags at least that share of this sample. Treat exclusion as a researcher decision:
 report results before and after removing flagged respondents, and show the flag rate
-across \code{fpr} (e.g. 0.01, 0.05, 0.10). \code{vignette("cier")} walks through this.
+across \code{fpr} (e.g. 0.01, 0.05, 0.10) -- checking \verb{$unresolved} at the small \code{fpr},
+where a modest sample cannot cut the tail at all. \code{vignette("cier")} walks through
+this.
 }
 \examples{
 # First 44 columns are the BFI items, coded 1..5; "_R" marks a reverse-keyed item;

@@ -7,6 +7,13 @@
 # runtime abstention (cier_warning_insufficient_items; cutoff is NA_real_ and flags
 # nobody) and the saturation diagnostic (cier_warning_saturated_cutoff; warns but
 # resolves).
+#
+# PAYLOAD CONTRACT -- every cier_warning_insufficient_items raised anywhere in the package
+# (here, the person-fit null resolvers, warn_no_pairs) must carry `reason`: a short lower-
+# case cause phrase, printed verbatim by cier_screen() as "* <method>: <reason>" and stored
+# in $unresolved. Add `n_used` / `n_required` only when the cause IS a score count, since
+# print renders them as "(n_used available, n_required needed)" beside the reason. Omitting
+# `reason` is not an error -- it silently degrades to a generic string.
 
 # Empirical-percentile cutoff at the target false-positive tail mass. Upper flags the
 # high tail (probs = 1 - fpr), lower the low tail (probs = fpr). Drops non-finite
@@ -23,7 +30,10 @@ resolve_percentile_cutoff <- function(values, direction, fpr, call) {
       c("Cannot resolve a percentile cutoff at fpr = {fpr}: only {n_used} \\
          finite score{?s} (at least {min_n} are needed for a {fpr} tail).",
         "i" = "Returning {.val NA} as the cutoff; no respondent is flagged."),
-      data = list(n_used = n_used, n_required = min_n, fpr = fpr), call = call
+      # `reason` is the short machine-readable cause cier_screen() records in
+      # $unresolved; the counts travel alongside it.
+      data = list(reason = "too few finite scores to cut the fpr tail",
+                  n_used = n_used, n_required = min_n, fpr = fpr), call = call
     )
     return(NA_real_)
   }
@@ -38,7 +48,8 @@ resolve_percentile_cutoff <- function(values, direction, fpr, call) {
       c("Cannot resolve a percentile cutoff: the scores are effectively \\
          constant, so every scored respondent would be flagged.",
         "i" = "Returning {.val NA} as the cutoff; no respondent is flagged."),
-      data = list(n_used = n_used), call = call
+      data = list(reason = "the scores are effectively constant",
+                  n_used = n_used), call = call
     )
     return(NA_real_)
   }
@@ -70,7 +81,7 @@ resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
       "cier_warning_insufficient_items",
       c("Cannot resolve a median-relative cutoff: no finite values remain.",
         "i" = "Returning {.val NA} as the cutoff."),
-      data = list(n_used = 0L), call = call
+      data = list(reason = "no finite values remain", n_used = 0L), call = call
     )
     return(NA_real_)
   }
@@ -113,7 +124,10 @@ resolve_kneedle_cutoff <- function(value, call = rlang::caller_env()) {
       c("Cannot resolve a Kneedle cutoff: fewer than three finite scores, or \\
          all scores equal -- the sorted curve has no knee.",
         "i" = "Returning {.val NA} as the cutoff."),
-      data = list(n_used = length(finite)), call = call
+      # No n_required: the same abstention covers "all scores equal", where a required
+      # count of 3 would contradict the n_used it sits beside.
+      data = list(reason = "fewer than three finite scores, or all equal",
+                  n_used = length(finite)), call = call
     )
     return(NA_real_)
   }

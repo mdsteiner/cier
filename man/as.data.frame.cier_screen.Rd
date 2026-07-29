@@ -18,3 +18,10 @@ A tidy long data frame with one row per respondent x index: columns
 \description{
 Coerce a cier screen to a data frame
 }
+\details{
+\code{flagged} mirrors each index verbatim, so an index that resolved no cutoff contributes
+\code{FALSE} for every scored respondent -- indistinguishable here from "scored everyone,
+flagged nobody". Before computing a flag rate from this table, drop the methods listed
+in the screen's \verb{$unresolved} (see \code{\link[=cier_screen]{cier_screen()}}); \code{print()} marks them, this frame
+does not.
+}

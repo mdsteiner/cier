@@ -19,8 +19,8 @@ src/*.dll
 /cobertura.xml
 tests/testthat/_snaps/*.new.md
 
-# local-only Claude Code settings (the agents/ definitions ARE tracked)
-.claude/settings.local.json
+# local-only Claude Code settings
+.claude/
 
 # local development notes
 dev/

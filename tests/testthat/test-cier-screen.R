@@ -65,10 +65,17 @@ test_that("cier_screen returns a cier_screen object with the pinned schema", {
   expect_identical(
     names(sc),
     c("indices", "flags", "vote_group", "votes", "agreement", "skipped",
-      "notes", "methods", "n_respondents")
+      "notes", "unresolved", "methods", "n_respondents")
   )
   expect_s3_class(sc$notes, "data.frame")
   expect_identical(names(sc$notes), c("method", "note"))
+  expect_s3_class(sc$unresolved, "data.frame")
+  expect_identical(names(sc$unresolved),
+                   c("method", "reason", "n_used", "n_required"))
+  # Double, not integer: a percentile n_required is ceiling(1 / fpr), which leaves the
+  # integer range for a tiny fpr.
+  expect_type(sc$unresolved$n_used, "double")
+  expect_type(sc$unresolved$n_required, "double")
   expect_identical(sc$n_respondents, 80L)
   expect_s3_class(sc$flags, "data.frame")
   expect_s3_class(sc$votes, "data.frame")
@@ -366,8 +373,16 @@ test_that("agreement runs on the collapsed votes with the right null_rate", {
     NA_real_
   }, numeric(1L))
 
+  # A vote every one of whose members resolved no cutoff never had a chance to fire,
+  # so the agreement drops it. Derive the live set from the DIRECT index objects
+  # (is.na(cutoff)), never from the screen's own $unresolved record.
+  dead_ref <- names(direct)[vapply(direct, function(o) is.na(o$cutoff), logical(1L))]
+  live_ref <- colnames(votes_ref)[vapply(colnames(votes_ref), function(g) {
+    !all(ran[vg[ran] == g] %in% dead_ref)
+  }, logical(1L))]
   expect_equal(sc$agreement,
-               flag_agreement(as.matrix(votes_ref), null_rate = unname(null_ref)))
+               flag_agreement(as.matrix(votes_ref[, live_ref, drop = FALSE]),
+                              null_rate = unname(null_ref[live_ref])))
 })
 
 test_that("only the null-referenced votes are marked informative", {
@@ -979,10 +994,10 @@ test_that("print marks ONLY the noted indices with * and lists the Notes section
   withr::with_options(list(cli.width = 80, cli.unicode = FALSE), {
     out <- capture.output(q(print(cier_screen(screen_matrix(40L, 20L, 30L)))))
   })
-  # The 0 / 0 psychsyn line carries a trailing marker, and a Notes: section
+  # The abstaining psychsyn line carries a trailing marker, and a Notes: section
   # appears with the actionable per-index explanation.
   syn_line <- out[grepl("cier_psychsyn", out, fixed = TRUE) &
-                    grepl("0 / 0", out, fixed = TRUE)]
+                    grepl("-- / 0", out, fixed = TRUE)]
   expect_true(any(grepl("*", syn_line, fixed = TRUE)))
   expect_true(any(grepl("Notes:", out, fixed = TRUE)))
   expect_true(any(grepl("synonym", out, fixed = TRUE)))
@@ -991,6 +1006,156 @@ test_that("print marks ONLY the noted indices with * and lists the Notes section
   irv_line <- out[grepl("cier_irv ", out, fixed = TRUE) &
                     grepl("/", out, fixed = TRUE)]
   expect_false(any(grepl("*", irv_line, fixed = TRUE)))
+})
+
+# ---- unresolved cutoffs ------------------------------------------------------
+
+test_that("a percentile index that cannot cut the fpr tail is recorded, not '0 flagged'", {
+  # fpr = 0.01 needs 100 finite scores; on 60 respondents every percentile index
+  # resolves NO cutoff and flags nobody. That must never read as a measured 0% rate.
+  x <- screen_matrix(60L, 20L, 41L)
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_longstring"), fpr = 0.01))
+  expect_true(is.na(sc$indices$cier_irv$cutoff))
+  expect_identical(sc$unresolved$method, "cier_irv")
+  expect_match(sc$unresolved$reason, "finite scores")
+  # The counts are machine-readable, not only rendered into the printed reason.
+  expect_identical(sc$unresolved$n_used, 60)
+  expect_identical(sc$unresolved$n_required, 100)
+  # cier_longstring resolves a fixed cutoff, so it is NOT recorded.
+  expect_false("cier_longstring" %in% sc$unresolved$method)
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  irv_line <- out[grepl("cier_irv ", out, fixed = TRUE)]
+  expect_match(irv_line, "-- / 60 (cutoff unresolved)", fixed = TRUE)
+  expect_false(any(grepl("0.0%", irv_line, fixed = TRUE)))
+  # The reason reaches the reader under Notes, with both counts.
+  note <- paste("* cier_irv: too few finite scores to cut the fpr tail",
+                "(60 available, 100 needed)")
+  expect_true(any(grepl(note, out, fixed = TRUE)))
+  # No warning leaks -- the screen still owns the abstention narrative.
+  expect_no_warning(cier_screen(x, methods = "cier_irv", fpr = 0.01))
+})
+
+test_that("an mc_null index that cannot resolve its cutoff is recorded the same way", {
+  # cier_gnormed defaults to the Monte-Carlo null. With only one complete respondent
+  # there is no block to build a null from, so its resolver returns NA -- a different
+  # resolver from the percentile family, reached by the same is.na(cutoff) key.
+  x <- screen_matrix(40L, 8L, 45L)
+  x[-1L, 1L] <- NA
+  it <- data.frame(scale = rep(c("s1", "s2"), each = 4L), reverse_keyed = FALSE,
+                   max = 5L, stringsAsFactors = FALSE)
+  sc <- q(cier_screen(x, it, methods = c("cier_longstring", "cier_gnormed")))
+  expect_identical(sc$indices$cier_gnormed$cutoff_method, "mc_null")
+  expect_true(is.na(sc$indices$cier_gnormed$cutoff))
+  expect_identical(sc$unresolved$method, "cier_gnormed")
+  expect_match(sc$unresolved$reason, "complete respondents")
+  expect_identical(sc$unresolved$n_used, 1)
+  expect_identical(sc$unresolved$n_required, 2)
+})
+
+test_that("an fpr whose required count exceeds the integer range stays warning-free", {
+  # n_required is ceiling(1 / fpr): at fpr = 1e-10 that is 1e10, past
+  # .Machine$integer.max. Coercing the count to integer would emit a base-R
+  # "NAs introduced by coercion" warning THROUGH the screen and record NA.
+  x <- screen_matrix(60L, 20L, 46L)
+  expect_no_warning(sc <- cier_screen(x, methods = "cier_irv", fpr = 1e-10))
+  expect_identical(sc$unresolved$n_required, 1e10)
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  # The count clause still renders (no scientific notation, no dropped clause).
+  expect_true(any(grepl("(60 available, 10000000000 needed)", out, fixed = TRUE)))
+})
+
+test_that("a vote that resolved no cutoff is dropped from the agreement", {
+  # A vote nobody could receive is absent evidence, not evidence of attentiveness:
+  # it must not enter the independence baseline. $votes keeps it (all FALSE), so
+  # cier_flagged_cases() is unaffected.
+  x <- screen_matrix(60L, 20L, 42L)
+  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_irv",
+                                     "cier_person_total"), fpr = 0.01))
+  expect_setequal(sc$unresolved$method, c("cier_irv", "cier_person_total"))
+  expect_identical(ncol(sc$votes), 3L)                       # vote table intact
+  expect_identical(colnames(sc$votes),
+                   c("cier_longstring", "cier_irv", "cier_person_total"))
+  expect_identical(sc$agreement$per_vote$vote, "cier_longstring")
+  expect_identical(sc$agreement$agreement$k, 1L)             # not 1:3
+  # The surviving level is unchanged by the drop (an all-FALSE vote contributes
+  # nothing to the Poisson-binomial), so this is about honesty, not a moved number.
+  expect_identical(cier_flagged_cases(sc, min_votes = 1L),
+                   unname(which(sc$votes$cier_longstring)))
+  # print says how many votes the baseline actually rests on.
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  expect_true(any(grepl("1 of 3 votes resolved a cutoff", out, fixed = TRUE)))
+})
+
+test_that("a multi-member vote survives when one member resolves a cutoff", {
+  # even_odd + PR share the `consistency` vote. A literal cutoff on one member keeps
+  # the vote live even though the other resolves none -- dropping keys off ALL members.
+  x <- screen_matrix(60L, 20L, 43L)
+  it <- screen_items()
+  sc <- q(cier_screen(
+    x, it, methods = c("cier_even_odd", "cier_personal_reliability"), fpr = 0.01,
+    control = list(cier_even_odd = list(cutoff = 0.5))
+  ))
+  expect_identical(sc$unresolved$method, "cier_personal_reliability")
+  expect_identical(sc$agreement$per_vote$vote, "consistency")
+})
+
+test_that("when no vote resolves a cutoff the agreement is NULL, not an error", {
+  x <- screen_matrix(60L, 20L, 44L)
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_person_total"), fpr = 0.01))
+  expect_identical(nrow(sc$unresolved), 2L)
+  expect_null(sc$agreement)
+  expect_identical(ncol(sc$votes), 2L)
+  # print must still render a body -- a NULL agreement drops its whole section, so a
+  # regression that swallowed the rest would be invisible to a conditions-only check.
+  expect_no_warning(out <- capture.output(print(sc)))
+  expect_true(any(grepl("cutoff unresolved", out, fixed = TRUE)))
+  expect_false(any(grepl("Cross-index agreement", out, fixed = TRUE)))
+})
+
+test_that("the FIRST abstention cause is kept, not the last one raised", {
+  # A pair index with no qualifying pairs raises the specific no-pairs warning, then the
+  # generic percentile one. $unresolved must carry the actionable cause, never the
+  # consequence -- so the capture is first-wins, not an unconditional overwrite.
+  cap <- new.env(parent = emptyenv())
+  cap$abstention <- NULL
+  specific <- rlang::warning_cnd("cier_warning_no_pairs",
+                                 message = "no pairs",
+                                 data = list(reason = "no synonym pairs clear critical_r"))
+  generic <- rlang::warning_cnd("cier_warning_insufficient_items",
+                                message = "too few",
+                                data = list(reason = "too few finite scores"))
+  capture_abstention(cap, specific)
+  capture_abstention(cap, generic)
+  expect_identical(cap$abstention$reason, "no synonym pairs clear critical_r")
+})
+
+test_that("the Kneedle abstention reports no required count", {
+  # Its two causes share one warning: on the all-equal branch a required count of 3
+  # would sit beside an n_used that already exceeds it and read as a contradiction.
+  w <- tryCatch(resolve_kneedle_cutoff(rep(2, 500)), warning = identity)
+  payload <- cier_condition_data(w)
+  expect_identical(payload$n_used, 500L)
+  expect_null(payload$n_required)
+  expect_identical(screen_unresolved_note(payload$reason, 500, NA_real_),
+                   payload$reason)
+})
+
+test_that("$unresolved is empty when every index resolves a cutoff", {
+  x <- clean_matrix()
+  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_irv",
+                                     "cier_mahalanobis")))
+  expect_identical(nrow(sc$unresolved), 0L)
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  expect_false(any(grepl("unresolved", out, fixed = TRUE)))
+  expect_false(any(grepl("resolved a cutoff", out, fixed = TRUE)))
 })
 
 # ---- summary delegates to print ---------------------------------------------

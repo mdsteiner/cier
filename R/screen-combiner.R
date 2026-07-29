@@ -161,23 +161,34 @@ screen_apply_fpr <- function(control, selected, fpr, call) {
 }
 
 # Call one index wrapper with its base arguments plus the user's control overrides.
-# Returns list(result, note): `result` is the cier_index, or a character skip reason
-# when the index aborted on a typed backend limit; `note` is a one-line no-pairs
-# annotation (or NULL) for print's "0 / 0" line.
+# Returns list(result, note, abstention): `result` is the cier_index, or a character skip
+# reason when the index aborted on a typed backend limit; `note` is a one-line no-pairs
+# annotation (or NULL) for print's "0 / 0" line; `abstention` is the muffled
+# cutoff-abstention payload (or NULL), which the caller turns into an $unresolved row.
+# First abstention wins: an index that emits a specific cause (no qualifying pairs) before
+# the generic percentile one must not have it overwritten by the generic follow-up.
+capture_abstention <- function(cap, w) {
+  if (is.null(cap$abstention)) {
+    cap$abstention <- cier_condition_data(w)
+  }
+  invisible(NULL)
+}
+
 screen_call_index <- function(method, responses, items, args) {
   base <- if (method %in% cier_methods_requiring_items()) {
     list(responses, items)
   } else {
     list(responses)
   }
-  # Environment accumulator captures the no-pairs payload from the handler without `<<-`.
+  # Environment accumulator captures the handler payloads without `<<-`.
   cap <- new.env(parent = emptyenv())
   cap$note <- NULL
-  # The screen owns the abstention narrative. Muffle ONLY the two abstention warnings
-  # (no qualifying pairs -> insufficient_items; percentile cutoff on a tie mass ->
-  # saturated_cutoff), both already visible in the printed "0 / 0" / flag rate. Targeted,
-  # not a blanket suppressWarnings (a singular-covariance warning still propagates), and
-  # only around the screen's call; a direct index call still warns.
+  cap$abstention <- NULL
+  # The screen owns the abstention narrative: it muffles the two abstention warnings
+  # (cutoff could not be resolved -> insufficient_items; percentile cutoff on a tie mass
+  # -> saturated_cutoff) and re-reports the first as a printed marker plus an $unresolved
+  # row. Targeted, not a blanket suppressWarnings (a singular-covariance warning still
+  # propagates), and only around the screen's call; a direct index call still warns.
   #
   # A typed backend limit (cier_error_backend_limit, e.g. Gnormed's single-Ncat contract
   # on mixed formats) must not abort the battery: catch it and return its reason so the
@@ -185,12 +196,17 @@ screen_call_index <- function(method, responses, items, args) {
   result <- tryCatch(
     withCallingHandlers(
       do.call(method, c(base, args)),
-      # Capture the no-pairs abstention for the "0 / 0" annotation, then muffle.
+      # Capture the no-pairs abstention for the "0 / 0" annotation, then muffle. It is
+      # also a cier_warning_insufficient_items, so record its payload as the abstention.
       cier_warning_no_pairs = function(w) {
         cap$note <- screen_no_pairs_note(cier_condition_data(w))
+        capture_abstention(cap, w)
         invokeRestart("muffleWarning")
       },
-      cier_warning_insufficient_items = function(w) invokeRestart("muffleWarning"),
+      cier_warning_insufficient_items = function(w) {
+        capture_abstention(cap, w)
+        invokeRestart("muffleWarning")
+      },
       cier_warning_saturated_cutoff = function(w) invokeRestart("muffleWarning"),
       # The missing-reverse_keyed message fires once at the screen level; muffle the
       # per-index repeats.
@@ -201,7 +217,27 @@ screen_call_index <- function(method, responses, items, args) {
       if (is.null(reason)) "backend limit" else reason
     }
   )
-  list(result = result, note = cap$note)
+  list(result = result, note = cap$note, abstention = cap$abstention)
+}
+
+# One $unresolved row for an index whose cutoff came back NA. `data` is the muffled
+# abstention payload, or NULL when the resolver returned NA without warning -- the
+# fallback keeps an unresolved cutoff recorded even then, since the row is keyed off
+# is.na(cutoff), not off the warning.
+#
+# Counts stay DOUBLE, not integer: a percentile `n_required` is ceiling(1 / fpr), which
+# leaves the integer range for a tiny `fpr` (as.integer() would then warn -- leaking out
+# of the screen -- and silently record NA).
+screen_unresolved_row <- function(method, data) {
+  data <- if (is.null(data)) list() else data
+  as_count <- function(x) if (is.null(x)) NA_real_ else as.numeric(x)
+  data.frame(
+    method     = method,
+    reason     = data$reason %||% "the cutoff resolver returned no cutoff",
+    n_used     = as_count(data$n_used),
+    n_required = as_count(data$n_required),
+    stringsAsFactors = FALSE
+  )
 }
 
 # A data.frame with `n` rows and no columns: the empty flag / vote table when no index
@@ -209,6 +245,13 @@ screen_call_index <- function(method, responses, items, args) {
 # `ncol == 0` signals "no agreement".
 empty_n_row_df <- function(n) {
   as.data.frame(matrix(nrow = n, ncol = 0L))
+}
+
+# The methods that ran and share vote group `g`, in `vote_group` order. The one spelling
+# of vote-group membership: the collapse, the null rate and the dead-vote test all read it
+# from here, so a change to how groups are represented lands in one place.
+vote_members <- function(vote_group, g) {
+  names(vote_group)[vote_group == g]
 }
 
 # Collapse a per-index flag table to per-vote-group votes by OR, with NA -> FALSE.
@@ -220,7 +263,7 @@ collapse_votes <- function(flags, vote_group) {
   }
   groups <- unique(unname(vote_group[methods]))
   votes <- lapply(groups, function(g) {
-    members <- methods[vote_group[methods] == g]
+    members <- vote_members(vote_group, g)
     acc <- rep(FALSE, nrow(flags))
     for (m in members) {
       f <- flags[[m]]
@@ -240,7 +283,7 @@ collapse_votes <- function(flags, vote_group) {
 # NA. Null-referenced indices are singletons, so a multi-member group's NA never bites.
 screen_null_rate <- function(groups, vote_group, control) {
   vapply(groups, function(g) {
-    members <- names(vote_group)[vote_group == g]
+    members <- vote_members(vote_group, g)
     if (length(members) != 1L) {
       return(NA_real_)
     }
@@ -263,9 +306,26 @@ screen_null_rate <- function(groups, vote_group, control) {
   }, numeric(1L))
 }
 
+# `empty` is the zero-row prototype: rbind() of an empty list gives NULL, not a typed
+# frame, so the schema has to come from somewhere.
+rbind_rows <- function(rows, empty) {
+  if (length(rows) == 0L) empty else do.call(rbind, rows)
+}
+
+# The vote-group names every one of whose members failed to resolve a cutoff. Such a vote
+# could not fire for anyone, so it is not evidence of non-carelessness -- the agreement
+# baseline drops it. A group with one resolved member still votes.
+screen_dead_votes <- function(groups, vote_group, unresolved_methods) {
+  groups[vapply(groups, function(g) {
+    all(vote_members(vote_group, g) %in% unresolved_methods)
+  }, logical(1L))]
+}
+
 # Assemble the cier_screen: build the per-index flag table, collapse to votes, run the
-# agreement diagnostic on them (NULL when nothing ran), bind the skip + note rows.
-build_cier_screen <- function(indices, skipped_rows, notes_rows, control, n) {
+# agreement diagnostic on the votes that resolved a cutoff (NULL when none did), bind the
+# skip / note / unresolved rows.
+build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows,
+                              control, n) {
   ran <- names(indices)
   specs <- cier_method_specs()
   vote_group <- stats::setNames(specs$vote_group[match(ran, specs$method)], ran)
@@ -275,23 +335,32 @@ build_cier_screen <- function(indices, skipped_rows, notes_rows, control, n) {
     empty_n_row_df(n)
   }
   votes <- collapse_votes(flags, vote_group)
-  agreement <- if (ncol(votes) > 0L) {
-    null_rate <- screen_null_rate(colnames(votes), vote_group, control)
-    flag_agreement(as.matrix(votes), null_rate = unname(null_rate))
+  unresolved <- rbind_rows(
+    unresolved_rows,
+    data.frame(method = character(0L), reason = character(0L),
+               n_used = integer(0L), n_required = integer(0L),
+               stringsAsFactors = FALSE)
+  )
+  live <- setdiff(colnames(votes),
+                  screen_dead_votes(colnames(votes), vote_group,
+                                    unresolved$method))
+  agreement <- if (length(live) > 0L) {
+    null_rate <- screen_null_rate(live, vote_group, control)
+    flag_agreement(as.matrix(votes[, live, drop = FALSE]),
+                   null_rate = unname(null_rate))
   } else {
     NULL
   }
-  skipped <- if (length(skipped_rows) > 0L) {
-    do.call(rbind, skipped_rows)
-  } else {
+  skipped <- rbind_rows(
+    skipped_rows,
     data.frame(method = character(0L), reason = character(0L),
                stringsAsFactors = FALSE)
-  }
-  notes <- if (length(notes_rows) > 0L) {
-    do.call(rbind, notes_rows)
-  } else {
+  )
+  notes <- rbind_rows(
+    notes_rows,
     data.frame(method = character(0L), note = character(0L),
                stringsAsFactors = FALSE)
-  }
-  new_cier_screen(indices, flags, vote_group, votes, agreement, skipped, notes, n)
+  )
+  new_cier_screen(indices, flags, vote_group, votes, agreement, skipped, notes,
+                  unresolved, n)
 }

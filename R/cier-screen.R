@@ -4,7 +4,7 @@
 # `methods` is derived from the indices that ran; flag count and rate are derived on
 # print, never stored.
 new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
-                            skipped, notes, n_respondents) {
+                            skipped, notes, unresolved, n_respondents) {
   ran <- names(indices)
   if (is.null(ran)) {
     ran <- character(0L)
@@ -12,7 +12,8 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
   structure(
     list(indices = indices, flags = flags, vote_group = vote_group,
          votes = votes, agreement = agreement, skipped = skipped,
-         notes = notes, methods = ran, n_respondents = n_respondents),
+         notes = notes, unresolved = unresolved, methods = ran,
+         n_respondents = n_respondents),
     class = "cier_screen"
   )
 }
@@ -68,13 +69,25 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' `k` votes; read a low vote count alongside `$flags` (which shows the `NA` abstentions)
 #' and `$skipped`.
 #'
+#' **Unresolved cutoffs.** An index can score respondents yet resolve no cutoff -- most
+#' often a percentile index on a sample too small for the requested tail (`fpr = 0.01`
+#' needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
+#' nobody, which is not the same as "flagged nobody". `$unresolved`
+#' (`data.frame(method, reason, n_used, n_required)`) records every such index, `print()`
+#' shows `-- / n (cutoff unresolved)` in place of a flag rate with the reason under
+#' *Notes*, and the vote is dropped from `$agreement` (see below). An index's `$cutoff` is
+#' `NA` in exactly this case.
+#'
 #' **Agreement, not a per-index rate.** An empirical-percentile cutoff flags its target
 #' rate by construction, so a per-index flag rate is tautological. `$agreement` instead
 #' reports, for each level k, the observed share flagged by at least k votes against the
 #' share expected if votes fired independently; observed far above expected makes a
 #' clustered careless subgroup visible. The `<- excess` marker appears only where the
 #' observed count is unlikely under vote independence (one-sided binomial tail below
-#' 0.05) -- a descriptive guard, not a formal test. The per-vote table
+#' 0.05) -- a descriptive guard, not a formal test. A vote every one of whose members
+#' resolved no cutoff could not fire for anyone, so it is excluded: it is absent
+#' evidence, not evidence of attentiveness. `$votes` still carries it (all `FALSE`), so
+#' [cier_flagged_cases()] counts are unaffected. The per-vote table
 #' (`$agreement$per_vote`) measures `excess` against a null defined only over scored
 #' respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 #' biased low.
@@ -83,7 +96,9 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' calibrated false-positive rate: it cuts a tail of the size you choose (`fpr`) and
 #' flags at least that share of this sample. Treat exclusion as a researcher decision:
 #' report results before and after removing flagged respondents, and show the flag rate
-#' across `fpr` (e.g. 0.01, 0.05, 0.10). `vignette("cier")` walks through this.
+#' across `fpr` (e.g. 0.01, 0.05, 0.10) -- checking `$unresolved` at the small `fpr`,
+#' where a modest sample cannot cut the tail at all. `vignette("cier")` walks through
+#' this.
 #'
 #' @param responses Numeric matrix (or data.frame / tibble coerced internally), one row
 #'   per respondent and one column per item; `NA` marks a missing response. Pass only
@@ -111,9 +126,11 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' @return A `cier_screen`: a list with `indices` (the per-index `cier_index` objects
 #'   that ran), `flags` (respondent x index flag table), `vote_group` (index-to-construct
 #'   map), `votes` (respondent x construct collapsed votes), `agreement` (cross-index
-#'   agreement diagnostic, or `NULL` when nothing ran), `skipped`
-#'   (`data.frame(method, reason)`), `notes` (`data.frame(method, note)` carrying the
-#'   reason behind a `0 / 0` line), `methods` (the indices that ran), and
+#'   agreement diagnostic over the votes that resolved a cutoff, or `NULL` when none
+#'   did), `skipped` (`data.frame(method, reason)`), `notes`
+#'   (`data.frame(method, note)` carrying the reason behind a `0 / 0` line),
+#'   `unresolved` (`data.frame(method, reason, n_used, n_required)`, one row per index
+#'   that scored but resolved no cutoff), `methods` (the indices that ran), and
 #'   `n_respondents`. Use [as.data.frame()][as.data.frame.cier_screen] for a tidy table
 #'   and `print()` for a summary.
 #'
@@ -170,18 +187,27 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   indices <- list()
   skipped_rows <- list()
   notes_rows <- list()
+  unresolved_rows <- list()
   for (m in selected) {
     reason <- screen_skip_reason(m, items)
     if (is.na(reason)) {
-      # screen_call_index returns list(result, note): `result` is the index, or a
-      # character skip reason on a typed backend limit (any other error propagates);
-      # `note` is the captured no-pairs annotation for the "0 / 0" line.
+      # screen_call_index returns list(result, note, abstention): `result` is the index,
+      # or a character skip reason on a typed backend limit (any other error propagates);
+      # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
+      # muffled cutoff-abstention payload.
       out <- screen_call_index(m, responses, items, control[[m]])
       if (!is.character(out$result)) {
         indices[[m]] <- out$result
         if (!is.null(out$note)) {
           notes_rows[[length(notes_rows) + 1L]] <-
             data.frame(method = m, note = out$note, stringsAsFactors = FALSE)
+        }
+        # Keyed off the resolved cutoff, not off the warning class, so an NA arriving
+        # from any resolver (percentile, Monte-Carlo null, median-relative, Kneedle) is
+        # recorded -- including the paths that abstain without warning.
+        if (is.na(out$result$cutoff)) {
+          unresolved_rows[[length(unresolved_rows) + 1L]] <-
+            screen_unresolved_row(m, out$abstention)
         }
         next
       }
@@ -190,7 +216,8 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
     skipped_rows[[length(skipped_rows) + 1L]] <-
       data.frame(method = m, reason = reason, stringsAsFactors = FALSE)
   }
-  build_cier_screen(indices, skipped_rows, notes_rows, control, nrow(responses))
+  build_cier_screen(indices, skipped_rows, notes_rows, unresolved_rows, control,
+                    nrow(responses))
 }
 
 # ---- print ------------------------------------------------------------------
@@ -207,36 +234,59 @@ screen_header_line <- function(x) {
 }
 
 # One "method: n_flagged / n_scored (pct%)" line per index, with consistency members
-# marked so the collapse is visible.
+# marked so the collapse is visible. An index whose cutoff never resolved flagged nobody
+# by construction, so its count is "--" and its rate is replaced by the reason -- never a
+# "0.0%" a reader could take for a measured flag rate.
 screen_index_lines <- function(x) {
   if (length(x$indices) == 0L) {
     return(character(0L))
   }
-  noted <- x$notes$method
+  noted <- c(x$notes$method, x$unresolved$method)
   body <- vapply(names(x$indices), function(m) {
     n_flagged <- sum(x$flags[[m]], na.rm = TRUE)
     n_scored <- sum(!is.na(x$indices[[m]]$value))
-    # round() before sprintf keeps the %.1f digit platform-stable (see format_share_pct).
-    pct <- if (n_scored > 0L) {
-      sprintf("%.1f", round(100 * n_flagged / n_scored, 1))
+    count <- if (m %in% x$unresolved$method) {
+      sprintf("-- / %d (cutoff unresolved)", n_scored)
     } else {
-      "--"
+      # round() before sprintf keeps the %.1f digit platform-stable (format_share_pct).
+      pct <- if (n_scored > 0L) {
+        sprintf("%.1f", round(100 * n_flagged / n_scored, 1))
+      } else {
+        "--"
+      }
+      sprintf("%d / %d (%s%%)", n_flagged, n_scored, pct)
     }
     grp <- if (identical(x$vote_group[[m]], "consistency")) "  [consistency]" else ""
-    # A "*" marker ties a "0 / 0" pair-index line to its Notes entry below.
+    # A "*" marker ties the line to its Notes entry below.
     mark <- if (m %in% noted) "  *" else ""
-    sprintf("  %-26s %d / %d (%s%%)%s%s", m, n_flagged, n_scored, pct, grp, mark)
+    sprintf("  %-26s %s%s%s", m, count, grp, mark)
   }, character(1L), USE.NAMES = FALSE)
   c("", "Per-index flags (transparent; not independent votes):", body)
 }
 
-# One "* method: reason" line per captured annotation (today the psychsyn / psychant
-# no-pairs reason), parallel to the skip summary.
-screen_notes_lines <- function(notes) {
-  if (nrow(notes) == 0L) {
+# "<reason> (n_used available, n_required needed)" -- the count clause only where the
+# abstention is about a score count. "%.0f" not "%d": the counts are doubles (a percentile
+# n_required can exceed the integer range; see screen_unresolved_row).
+screen_unresolved_note <- function(reason, n_used, n_required) {
+  counts <- sprintf(" (%.0f available, %.0f needed)", n_used, n_required)
+  counts[is.na(n_used) | is.na(n_required)] <- ""
+  paste0(reason, counts)
+}
+
+# One "* method: reason" line per captured annotation: the psychsyn / psychant no-pairs
+# reason, then the unresolved-cutoff causes. Parallel to the skip summary.
+screen_notes_lines <- function(notes, unresolved) {
+  # A no-pairs note already names the cause; do not repeat its consequence.
+  extra <- unresolved[!unresolved$method %in% notes$method, , drop = FALSE]
+  body <- c(
+    sprintf("  * %s: %s", notes$method, notes$note),
+    sprintf("  * %s: %s", extra$method,
+            screen_unresolved_note(extra$reason, extra$n_used, extra$n_required))
+  )
+  if (length(body) == 0L) {
     return(character(0L))
   }
-  c("", "Notes:", sprintf("  * %s: %s", notes$method, notes$note))
+  c("", "Notes:", body)
 }
 
 # Pre-round with round(., 1) BEFORE sprintf: a Poisson-binomial `expected` can land one
@@ -254,8 +304,9 @@ format_share_pct <- function(p) {
 
 # Observed share flagged by >= k votes vs the independence baseline. The "<- excess"
 # marker fires only when the one-sided binomial tail P(count >= observed) < 0.05 -- a
-# descriptive guard, not a calibrated test.
-screen_agreement_lines <- function(agreement, n) {
+# descriptive guard, not a calibrated test. `n_votes` is the width of the vote table; when
+# the agreement ran on fewer (votes that resolved no cutoff are dropped) the header says so.
+screen_agreement_lines <- function(agreement, n, n_votes = NULL) {
   if (is.null(agreement)) {
     return(character(0L))
   }
@@ -269,7 +320,13 @@ screen_agreement_lines <- function(agreement, n) {
             format_share_pct(ag$observed[i]), format_share_pct(ag$expected[i]),
             mark)
   }, character(1L))
-  c("", "Cross-index agreement (observed vs independence baseline):", body)
+  scope <- if (!is.null(n_votes) && nrow(ag) < n_votes) {
+    sprintf("; %d of %d votes resolved a cutoff", nrow(ag), n_votes)
+  } else {
+    ""
+  }
+  c("", sprintf("Cross-index agreement (observed vs independence baseline%s):", scope),
+    body)
 }
 
 # Header count and one "method: reason" line per skip.
@@ -291,8 +348,8 @@ print.cier_screen <- function(x, ...) {
   body <- c(
     screen_header_line(x),
     screen_index_lines(x),
-    screen_notes_lines(x$notes),
-    screen_agreement_lines(x$agreement, x$n_respondents),
+    screen_notes_lines(x$notes, x$unresolved),
+    screen_agreement_lines(x$agreement, x$n_respondents, ncol(x$votes)),
     screen_skipped_lines(x$skipped)
   )
   # Render the rule through cli, then cat the body: cli_verbatim() drops empty strings,
@@ -317,6 +374,13 @@ summary.cier_screen <- function(object, ...) {
 }
 
 #' Coerce a cier screen to a data frame
+#'
+#' @details
+#' `flagged` mirrors each index verbatim, so an index that resolved no cutoff contributes
+#' `FALSE` for every scored respondent -- indistinguishable here from "scored everyone,
+#' flagged nobody". Before computing a flag rate from this table, drop the methods listed
+#' in the screen's `$unresolved` (see [cier_screen()]); `print()` marks them, this frame
+#' does not.
 #'
 #' @param x A `cier_screen` object.
 #' @param ... Ignored.

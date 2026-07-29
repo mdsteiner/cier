@@ -102,8 +102,10 @@ warn_no_pairs <- function(pairing, critical_r, cor_mat,
        respondent abstains.",
       "i" = hint),
     # `antonym` in the payload lets cier_screen's no-pairs note phrase the noun + sweep
-    # hint from the condition itself, without re-deriving the pairing.
-    data = list(critical_r = critical_r, strongest_r = strongest,
+    # hint from the condition itself, without re-deriving the pairing; `reason` is the
+    # short cause it records in $unresolved.
+    data = list(reason = paste("no", noun, "pairs clear critical_r"),
+                critical_r = critical_r, strongest_r = strongest,
                 antonym = antonym, n_used = 0L),
     call = call
   )

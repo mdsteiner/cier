@@ -289,7 +289,7 @@ warn_gnormed_abstention <- function(abstain, call) {
       c("Cannot resolve a Gnormed cutoff: only {n} item{?s} present.",
         "i" = "The recursive Guttman denominator needs at least three items; \\
                returning {.val NA} as the cutoff."),
-      data = list(n_items = n), call = call
+      data = list(reason = "fewer than three items", n_items = n), call = call
     )
   } else {
     cier_warn(
@@ -297,7 +297,8 @@ warn_gnormed_abstention <- function(abstain, call) {
       c("Cannot resolve a Gnormed cutoff: only {n} complete respondent{?s}.",
         "i" = "Gnormed needs at least two complete respondents; returning \\
                {.val NA} as the cutoff."),
-      data = list(n_used = n), call = call
+      data = list(reason = "fewer than two complete respondents",
+                  n_used = n, n_required = 2L), call = call
     )
   }
 }
@@ -467,7 +468,7 @@ warn_ht_abstention <- function(abstain, call) {
       c("Cannot resolve an Ht Monte-Carlo null cutoff: only {n} item{?s} present.",
         "i" = "Person scalability needs at least two items; returning {.val NA} \\
                as the cutoff."),
-      data = list(n_items = n), call = call
+      data = list(reason = "fewer than two items", n_items = n), call = call
     )
   } else if (identical(abstain$kind, "few_complete")) {
     cier_warn(
@@ -476,7 +477,8 @@ warn_ht_abstention <- function(abstain, call) {
          respondent{?s}.",
         "i" = "Ht needs at least two complete respondents; returning {.val NA} \\
                as the cutoff."),
-      data = list(n_used = n), call = call
+      data = list(reason = "fewer than two complete respondents",
+                  n_used = n, n_required = 2L), call = call
     )
   } else {
     cier_warn(
@@ -485,7 +487,8 @@ warn_ht_abstention <- function(abstain, call) {
          respondent{?s} with response variance.",
         "i" = "Ht needs at least two non-constant complete respondents; returning \\
                {.val NA} as the cutoff."),
-      data = list(n_used = n), call = call
+      data = list(reason = "fewer than two non-constant complete respondents",
+                  n_used = n, n_required = 2L), call = call
     )
   }
 }
