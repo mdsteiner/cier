@@ -15,13 +15,16 @@ marks an unanswered check.}
 non-empty numeric vector of the value(s) that pass check \code{j}.}
 
 \item{cutoff}{Optional whole-number failed-check count in \verb{[1, ncol(checks)]};
-\code{NULL} (default) flags any failed check.}
+\code{NULL} (default) flags any failed check. Or \code{"none"} for scores with no cutoff
+at all.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Counts, per respondent, how many attention checks were failed among those

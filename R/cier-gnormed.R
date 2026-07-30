@@ -63,7 +63,8 @@
 #' @param fpr Optional nominal level for the Monte-Carlo null cutoff, a number in
 #'   `(0, 1)`; `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the score, a number in `[0, 1]`;
-#'   respondents at or above it are flagged.
+#'   respondents at or above it are flagged. Or `"none"` for scores with no cutoff at
+#'   all -- which skips the Monte-Carlo null, most of the cost of this call.
 #' @param seed Optional integer making the Monte-Carlo null reproducible; applied
 #'   locally and restores the session's random state. `NULL` (default) draws from the
 #'   ambient random stream, so cutoff and flags can vary. Ignored when `cutoff` is
@@ -107,6 +108,10 @@ cier_gnormed <- function(responses, items, fpr = NULL, cutoff = NULL,
   # Monte-Carlo null regenerates from.
   responses <- apply_split_half_keying(responses, items, call = call)
   res <- kernel_gnormed(responses, items$ncat, items$min, call = call)
+  # Score-only: return before the Monte-Carlo null, which is ~80% of this call's cost.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(res$value, row))
+  }
   cutoff_value <- resolve_gnormed_cutoff(res, fpr, cutoff,
                                          row$default_cutoff_value, seed,
                                          call = call)

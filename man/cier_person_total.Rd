@@ -15,13 +15,16 @@ internally) of responses, one row per respondent and one column per item.
 (default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the correlation, in \verb{[-1, 1]}; respondents
-at or below it are flagged. Mutually exclusive with \code{fpr}.}
+at or below it are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"} for scores
+with no cutoff at all.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Computes each respondent's person-total correlation -- the Pearson correlation

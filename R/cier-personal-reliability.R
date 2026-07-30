@@ -55,7 +55,8 @@
 #'   `0.05`, giving the upper-tail (`1 - fpr`) quantile. Mutually exclusive with
 #'   `cutoff`.
 #' @param cutoff Optional literal score cutoff in `[-1, 1]`; respondents at or above it
-#'   are flagged. Mutually exclusive with `fpr`.
+#'   are flagged. Mutually exclusive with `fpr`. Or `"none"` for scores with no cutoff
+#'   at all.
 #'
 #' @template return-cier-index
 #'

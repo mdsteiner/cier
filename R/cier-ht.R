@@ -66,6 +66,7 @@
 #'   `cutoff`.
 #' @param cutoff Optional literal cutoff on the scalability coefficient, a finite
 #'   number in `[-1, 1]`; respondents at or below it are flagged. Overrides `method`.
+#'   Or `"none"` for scores with no cutoff at all.
 #' @param method Cutoff strategy, `"percentile"` (default) or `"mc_null"` (see
 #'   Details). Ignored when a literal `cutoff` is supplied.
 #' @param seed Optional integer making the `mc_null` null reproducible. `NULL`
@@ -116,6 +117,10 @@ cier_ht <- function(responses, items, fpr = NULL, cutoff = NULL,
   responses <- apply_split_half_keying(responses, items, call = call,
                                        forward_range = FALSE)
   res <- kernel_ht(responses, call = call)
+  # Score-only: return before the Monte-Carlo null, which `method = "mc_null"` would run.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(res$value, row))
+  }
   # Percentile resolves via resolve_index_cutoff (override = NULL); mc_null and a
   # literal `cutoff` are passed as explicit overrides, the latter taking precedence.
   override <- NULL

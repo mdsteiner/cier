@@ -1249,6 +1249,152 @@ test_that("an invalid battery fpr is a typed input error", {
   expect_error(cier_screen(x, fpr = "x"), class = "cier_error_input")
 })
 
+# ---- battery-wide seed ------------------------------------------------------
+
+test_that("seed makes the whole battery reproducible", {
+  x <- screen_matrix(120L, 20L, 13L)
+  it <- screen_items()
+  a <- q(cier_screen(x, it, seed = 1))
+  b <- q(cier_screen(x, it, seed = 1))
+  expect_identical(a$indices, b$indices)
+  # Both stochastic members really do move with the seed, so the equality above is not
+  # the trivial one.
+  c2 <- q(cier_screen(x, it, seed = 2))
+  expect_false(identical(a$indices$cier_gnormed$cutoff,
+                         c2$indices$cier_gnormed$cutoff))
+  expect_false(identical(a$indices$cier_personal_reliability$value,
+                         c2$indices$cier_personal_reliability$value))
+})
+
+test_that("seed leaves the caller's .Random.seed byte-identical", {
+  x <- screen_matrix(80L, 20L, 3L)
+  it <- screen_items()
+  withr::with_seed(99L, {
+    before <- get(".Random.seed", envir = globalenv())
+    invisible(q(cier_screen(x, it, seed = 1)))
+    expect_identical(get(".Random.seed", envir = globalenv()), before)
+  })
+  # And when the caller had drawn nothing at all, none is left behind. with_preserve_seed
+  # puts the run's stream back, so removing it here cannot leak into later tests
+  # (mirrors test-rng.R).
+  withr::with_preserve_seed({
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      rm(".Random.seed", envir = globalenv())
+    }
+    invisible(q(cier_screen(x, it, seed = 1)))
+    expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+  })
+})
+
+test_that("a per-index control seed wins over the battery seed", {
+  x <- screen_matrix(120L, 20L, 13L)
+  it <- screen_items()
+  ctrl <- list(cier_gnormed = list(seed = 77))
+  a <- q(cier_screen(x, it, seed = 1, control = ctrl))
+  b <- q(cier_screen(x, it, seed = 2, control = ctrl))
+  # Gnormed is pinned by its own seed across two different battery seeds ...
+  expect_identical(a$indices$cier_gnormed$cutoff, b$indices$cier_gnormed$cutoff)
+  # ... while the member without one still follows the battery seed.
+  expect_false(identical(a$indices$cier_personal_reliability$value,
+                         b$indices$cier_personal_reliability$value))
+})
+
+test_that("an ambient set.seed reproduces a screen with no seed argument", {
+  x <- screen_matrix(80L, 20L, 3L)
+  it <- screen_items()
+  set.seed(5)
+  a <- q(cier_screen(x, it))
+  set.seed(5)
+  b <- q(cier_screen(x, it))
+  expect_identical(a$indices, b$indices)
+})
+
+test_that("an invalid battery seed is a typed input error", {
+  x <- screen_matrix(40L, 20L, 1L)
+  expect_error(cier_screen(x, seed = 1.5), class = "cier_error_input")
+  expect_error(cier_screen(x, seed = c(1, 2)), class = "cier_error_input")
+  expect_error(cier_screen(x, seed = "x"), class = "cier_error_input")
+})
+
+# ---- battery-wide score-only mode -------------------------------------------
+
+test_that("cutoff = 'none' scores the battery and resolves no cutoff anywhere", {
+  x <- screen_matrix(120L, 20L, 13L)
+  it <- screen_items()
+  sc <- q(cier_screen(x, it, cutoff = "none"))
+  base <- q(cier_screen(x, it, seed = 1))
+  # Same members, same scores ...
+  expect_identical(sc$methods, base$methods)
+  for (m in names(sc$indices)) {
+    expect_true(is_score_only(sc$indices[[m]]), info = m)
+    if (!m %in% c("cier_personal_reliability", "cier_gnormed")) {
+      expect_identical(sc$indices[[m]]$value, base$indices[[m]]$value, info = m)
+    }
+  }
+  # ... no flags, no votes, no agreement, and nothing recorded as unresolved: the
+  # cutoff was never asked for.
+  expect_true(all(is.na(as.matrix(sc$flags))))
+  expect_false(any(as.matrix(sc$votes)))
+  expect_null(sc$agreement)
+  expect_identical(nrow(sc$unresolved), 0L)
+  expect_identical(cier_flagged_cases(sc, min_votes = 1L), integer(0L))
+  expect_true(all(is.na(as.data.frame(sc)$flagged)))
+})
+
+test_that("the score-only screen prints 'scores only', never a 0.0% flag rate", {
+  x <- screen_matrix(120L, 20L, 13L)
+  it <- screen_items()
+  sc <- q(cier_screen(x, it, cutoff = "none"))
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  txt <- paste(out, collapse = " ")
+  expect_match(txt, "scores only", fixed = TRUE)
+  expect_no_match(txt, "0.0%", fixed = TRUE)
+  expect_no_match(txt, "cutoff unresolved", fixed = TRUE)
+  # No agreement block: no vote could fire.
+  expect_no_match(txt, "Cross-index agreement", fixed = TRUE)
+  expect_length(grep("scores only", out, fixed = TRUE), length(sc$indices))
+})
+
+test_that("score-only is reachable per index through control, dropping only that vote", {
+  x <- clean_matrix()
+  it <- clean_items()
+  sc <- q(cier_screen(x, it, methods = c("cier_irv", "cier_gnormed"),
+                      control = list(cier_gnormed = list(cutoff = "none"))))
+  expect_true(is_score_only(sc$indices$cier_gnormed))
+  expect_false(is_score_only(sc$indices$cier_irv))
+  # The dead vote leaves the agreement; the live one (irv's `straightlining`) stays.
+  expect_identical(nrow(sc$agreement$per_vote), 1L)
+  expect_identical(sc$agreement$per_vote$vote, "straightlining")
+  expect_identical(nrow(sc$unresolved), 0L)
+})
+
+test_that("battery cutoff rejects a non-'none' value and every rival knob", {
+  x <- screen_matrix(60L, 20L, 4L)
+  it <- screen_items()
+  expect_error(cier_screen(x, it, cutoff = 0.5), class = "cier_error_input")
+  expect_error(cier_screen(x, it, cutoff = "auto"), class = "cier_error_input")
+  expect_error(cier_screen(x, it, cutoff = "none", fpr = 0.1),
+               class = "cier_error_input")
+  # A per-index cutoff knob would leave half the battery flagging: named, not silently
+  # honoured.
+  err <- expect_error(
+    cier_screen(x, it, cutoff = "none",
+                control = list(cier_irv = list(fpr = 0.1))),
+    class = "cier_error_input"
+  )
+  # By payload, not by prose: the message wording is free to change.
+  expect_identical(cier_condition_data(err)$method, "cier_irv")
+  expect_identical(cier_condition_data(err)$observed, "fpr")
+  expect_error(cier_screen(x, it, cutoff = "none",
+                           control = list(cier_lazr = list(kneedle = TRUE))),
+               class = "cier_error_input")
+  # kneedle = FALSE sets no cutoff, so it is not a conflict.
+  expect_no_error(q(cier_screen(x, it, methods = "cier_lazr", cutoff = "none",
+                                control = list(cier_lazr = list(kneedle = FALSE)))))
+})
+
 # ---- no-pairs annotation ----------------------------------------------------
 
 test_that("the screen captures the no-pairs reason in $notes", {

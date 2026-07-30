@@ -28,13 +28,15 @@ to \code{ceiling(frac * pages)}. \code{NULL} (default) uses count \code{1}. Mutu
 with \code{cutoff}.}
 
 \item{cutoff}{Optional literal rapid-page count, a whole number in \verb{[1, pages]}.
-Mutually exclusive with \code{frac}.}
+Mutually exclusive with \code{frac}. Or \code{"none"} for scores with no cutoff at all.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Counts, per respondent, the survey pages answered too fast to be plausible: pages

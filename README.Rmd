@@ -100,9 +100,7 @@ items <- data.frame(
   max           = 5L
 )
 
-cier_screen(resp, items,
-  control = list(cier_personal_reliability = list(seed = 1),
-                 cier_gnormed = list(seed = 1)))
+cier_screen(resp, items, seed = 1)
 ```
 
 The `cier_psychsyn` / `cier_psychant` rows read `-- / 0`: on the BFI no
@@ -110,6 +108,13 @@ item pairs clear the default pairing threshold, so those indices score no one an
 abstain. The `*` marks the reason, spelled out under **Notes** (lower
 `critical_r`, or see `cier_psychsyn_critval()`, to surface pairs). A battery-wide
 `cier_screen(fpr = )` sweeps the percentile family's flag rate in one call.
+
+`seed` fixes the two randomised members (resampled personal reliability and
+Gnormed's Monte-Carlo null) without touching your random stream; a plain
+`set.seed()` before the call works too. If you only want the scores -- because
+your pipeline applies its own cutoff layer -- `cier_screen(resp, items, cutoff =
+"none")` skips every cutoff, and so does any single index (`cier_gnormed(resp,
+items, cutoff = "none")`, which drops most of that call's cost).
 
 ## Simulating careless responding
 

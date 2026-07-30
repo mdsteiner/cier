@@ -98,11 +98,14 @@ head(as.data.frame(rpr))
 table. It reuses the same `items`:
 
 ```{r}
-screen <- cier_screen(resp, items,
-  control = list(cier_personal_reliability = list(seed = 1),
-                 cier_gnormed = list(seed = 1)))
+screen <- cier_screen(resp, items, seed = 1)
 screen
 ```
+
+`seed` covers both randomised members in one place -- resampled personal
+reliability and Gnormed's Monte-Carlo null -- and restores your random stream
+afterwards, so a screen never disturbs the surrounding script. (An ambient
+`set.seed()` before the call also works; `seed` is the version a reader can see.)
 
 Note the `[consistency]` and `[straightlining]` tags: even-odd and personal
 reliability measure the same construct (internal consistency), and longstring and
@@ -291,8 +294,7 @@ full <- cier_screen(resp, items,
   methods = c(screen$methods, "cier_autocorrelation", "cier_lazr"),
   checks = bfi_careless[, c("v_Bogus_Item", "v_IRI")],
   pass = list(c(1, 2), 0),
-  control = list(cier_personal_reliability = list(seed = 1),
-                 cier_gnormed = list(seed = 1)))
+  seed = 1)
 full
 ```
 
@@ -346,13 +348,18 @@ place -- tune them through `control`.)
 
 ```{r}
 for (f in c(0.01, 0.05, 0.10)) {
-  sc <- cier_screen(resp, items, fpr = f,
-    control = list(cier_personal_reliability = list(seed = 1),
-                   cier_gnormed = list(seed = 1)))
+  sc <- cier_screen(resp, items, fpr = f, seed = 1)
   cat(sprintf("fpr %.2f  ->  %d flagged by >= 2 votes\n",
               f, length(cier_flagged_cases(sc, min_votes = 2))))
 }
 ```
+
+If your pipeline applies its own cutoff layer, `cier_screen(resp, items, cutoff =
+"none")` skips the cutoff work entirely and returns the battery's scores: every
+`flagged` is `NA` (nobody was evaluated), there is no agreement table, and
+nothing is reported as an unresolved cutoff. Every single index takes the same
+argument -- `cier_gnormed(resp, items, cutoff = "none")` drops most of that
+call's cost, since its Monte-Carlo null is the bulk of it.
 
 ## References
 

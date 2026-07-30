@@ -206,6 +206,26 @@ apply_flag <- function(values, cutoff, direction, call = rlang::caller_env()) {
   !is.na(values) & comparator(values, cutoff)
 }
 
+# Score-only mode: `cutoff = "none"` asks an index for values and nothing else, so no
+# resolver runs. That is NOT an abstention. "The cutoff could not be resolved" keeps its
+# provenance and flags nobody (FALSE); score-only records no provenance at all and leaves
+# every flag NA -- "not evaluated". cier_screen() tells the two apart the same way
+# (is_score_only), so an unrequested cutoff is never reported as unresolved.
+#
+# WHERE THE SENTINEL IS CAUGHT. A wrapper that assigns its cutoff to a local
+# (`cutoff_value` / `override`) returns via score_only_index() BEFORE that assignment, so
+# no numeric-typed local ever holds the string -- R would compare it silently rather than
+# error (`"none" <= 2` is FALSE). The wrappers that hand `cutoff` straight to
+# resolve_index_cutoff() are caught by its guard instead.
+cutoff_none <- function(cutoff) {
+  identical(cutoff, "none")
+}
+
+score_only_index <- function(value, row) {
+  new_cier_index(value, rep(NA, length(value)), row$method, NA_real_,
+                 row$flag_direction)
+}
+
 # The cutoff-provenance pair (method label + rate): a literal `cutoff` override is
 # "literal" (no rate), otherwise the index's default strategy + rate.
 index_provenance <- function(cutoff, default_method, default_rate) {
@@ -232,6 +252,10 @@ new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
 flag_and_assemble <- function(value, cutoff_value, row, cutoff,
                               default_method, default_rate,
                               call = rlang::caller_env()) {
+  # Backstop only: every wrapper reaching here already returned on `cutoff = "none"`.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
                             row$flag_direction, cutoff, default_method,
@@ -246,6 +270,12 @@ flag_and_assemble <- function(value, cutoff_value, row, cutoff,
 # as `cutoff`).
 resolve_index_cutoff <- function(value, row, fpr, cutoff, provenance = NULL,
                                  call = rlang::caller_env()) {
+  # Score-only for the wrappers that pass `cutoff` straight through (irv, even-odd,
+  # person-total, personal reliability, psychsyn, psychant, autocorrelation); the rest
+  # return before they assign a cutoff local.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   rate <- if (is.null(fpr)) row$default_cutoff_value else fpr
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff

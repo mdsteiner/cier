@@ -19,7 +19,7 @@
 #' @param fpr Optional lower-tail mass in `(0, 1)` for the percentile cutoff; `NULL`
 #'   (default) uses `0.05`. Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal IRV cutoff; respondents at or below it are flagged.
-#'   Mutually exclusive with `fpr`.
+#'   Mutually exclusive with `fpr`. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'

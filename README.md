@@ -94,9 +94,7 @@ items <- data.frame(
   max           = 5L
 )
 
-cier_screen(resp, items,
-  control = list(cier_personal_reliability = list(seed = 1),
-                 cier_gnormed = list(seed = 1)))
+cier_screen(resp, items, seed = 1)
 #> ── cier_screen ─────────────────────────────────────────────────────────────────
 #> 10 indices on 394 respondents; 8 votes after collapsing shared constructs.
 #> 
@@ -109,7 +107,7 @@ cier_screen(resp, items,
 #>   cier_psychant              -- / 0 (cutoff unresolved)  *
 #>   cier_mahalanobis           33 / 394 (8.4%)
 #>   cier_person_total          19 / 376 (5.1%)
-#>   cier_gnormed               51 / 394 (12.9%)
+#>   cier_gnormed               60 / 394 (15.2%)
 #>   cier_ht                    19 / 377 (5.0%)
 #> 
 #> Notes:
@@ -117,9 +115,9 @@ cier_screen(resp, items,
 #>   * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.475); see cier_psychsyn_critval(antonym = TRUE)
 #> 
 #> Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes resolved a cutoff):
-#>   flagged by >= 1 vote: 127 / 394 (32.2%); baseline 38.9%
-#>   flagged by >= 2 votes: 38 / 394 (9.6%); baseline 7.3%
-#>   flagged by >= 3 votes: 15 / 394 (3.8%); baseline 0.7%
+#>   flagged by >= 1 vote: 132 / 394 (33.5%); baseline 40.5%
+#>   flagged by >= 2 votes: 41 / 394 (10.4%); baseline 7.9%
+#>   flagged by >= 3 votes: 16 / 394 (4.1%); baseline 0.8%
 #>   flagged by >= 4 votes: 4 / 394 (1.0%); baseline <0.1%
 #>   flagged by >= 5 votes: 1 / 394 (0.3%); baseline <0.1%
 #>   flagged by >= 6 votes: 0 / 394 (0.0%); baseline <0.1%
@@ -135,6 +133,14 @@ no one and abstain. The `*` marks the reason, spelled out under
 **Notes** (lower `critical_r`, or see `cier_psychsyn_critval()`, to
 surface pairs). A battery-wide `cier_screen(fpr = )` sweeps the
 percentile family’s flag rate in one call.
+
+`seed` fixes the two randomised members (resampled personal reliability
+and Gnormed’s Monte-Carlo null) without touching your random stream; a
+plain `set.seed()` before the call works too. If you only want the
+scores – because your pipeline applies its own cutoff layer –
+`cier_screen(resp, items, cutoff = "none")` skips every cutoff, and so
+does any single index (`cier_gnormed(resp, items, cutoff = "none")`,
+which drops most of that call’s cost).
 
 ## Simulating careless responding
 

@@ -79,6 +79,14 @@ has_provenance <- function(x) {
   length(x$cutoff_method) == 1L && !is.na(x$cutoff_method)
 }
 
+# Whether the index ran in score-only mode (`cutoff = "none"`): no cutoff AND no
+# provenance, since every resolver records its strategy even when it abstains. Print,
+# summary and cier_screen() all key "cutoff not requested" off this, so it never reads as
+# "cutoff could not be resolved".
+is_score_only <- function(x) {
+  is.na(x$cutoff) && !has_provenance(x)
+}
+
 # English ordinal for a small positive integer (1st, 2nd, ...), with the 11/12/13
 # exception. Phrases a percentile cutoff's position.
 ordinal <- function(n) {
@@ -167,11 +175,14 @@ print.cier_index <- function(x, ...) {
   n_flagged <- sum(x$flagged, na.rm = TRUE)
   dir_word   <- if (identical(x$direction, "upper")) "higher" else "lower"
   comparator <- if (identical(x$direction, "upper")) ">=" else "<="
+  score_only <- is_score_only(x)
+  # Only meaningful when a cutoff was resolved -- nobody was evaluated otherwise, and a
+  # stray "0.0%" is exactly what the score-only line below exists to suppress.
   # round() before sprintf keeps %.1f platform-stable (mirrors cier_screen()).
-  pct <- if (n_scored > 0L) {
-    sprintf("%.1f", round(100 * n_flagged / n_scored, 1))
-  } else {
+  pct <- if (score_only || n_scored == 0L) {
     "--"
+  } else {
+    sprintf("%.1f", round(100 * n_flagged / n_scored, 1))
   }
   disp <- cutoff_display(x$cutoff)        # signif(3) value + "~" mark
   cutoff <- disp$value
@@ -179,7 +190,9 @@ print.cier_index <- function(x, ...) {
   lines <- cli::cli_format_method({
     cli::cli_rule(left = x$method)
     cli::cli_text("Direction: {x$direction} -- {dir_word} values flag carelessness.")
-    if (is.na(cutoff)) {
+    if (score_only) {
+      cli::cli_text("Cutoff: not requested ({.code cutoff = \"none\"}).")
+    } else if (is.na(cutoff)) {
       cli::cli_text("Cutoff: none (unresolved).")
     } else {
       cli::cli_text(
@@ -190,7 +203,12 @@ print.cier_index <- function(x, ...) {
     if (!is.null(method_phrase)) {
       cli::cli_text("Cutoff method: {method_phrase}.")
     }
-    cli::cli_text("Flagged: {n_flagged} of {n_scored} scored respondent{?s} ({pct}%).")
+    # A "0 of N (0.0%)" line would read as a measured flag rate; nobody was evaluated.
+    if (score_only) {
+      cli::cli_text("Flagged: not evaluated; {n_scored} respondent{?s} scored.")
+    } else {
+      cli::cli_text("Flagged: {n_flagged} of {n_scored} scored respondent{?s} ({pct}%).")
+    }
     if (n_abstain > 0L) {
       cli::cli_text("Abstained: {n_abstain} (no score).")
     }
@@ -226,7 +244,9 @@ summary.cier_index <- function(object, ...) {
   lines <- cli::cli_format_method({
     cli::cli_rule(left = paste0(x$method, " (summary)"))
     cli::cli_text("Direction: {x$direction} -- {dir_word} values flag carelessness.")
-    if (is.na(cutoff)) {
+    if (is_score_only(x)) {
+      cli::cli_text("Cutoff: not requested ({.code cutoff = \"none\"}).")
+    } else if (is.na(cutoff)) {
       cli::cli_text("Cutoff: none (unresolved).")
     } else {
       cli::cli_text(paste0(cutoff_inline_phrase(x, paste0(mark, cutoff)), "."))

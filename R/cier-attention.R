@@ -86,7 +86,8 @@ warn_attention_all_flagged <- function(value, flagged,
 #' @param pass A length-`ncol(checks)` list in column order; `pass[[j]]` is a
 #'   non-empty numeric vector of the value(s) that pass check `j`.
 #' @param cutoff Optional whole-number failed-check count in `[1, ncol(checks)]`;
-#'   `NULL` (default) flags any failed check.
+#'   `NULL` (default) flags any failed check. Or `"none"` for scores with no cutoff
+#'   at all.
 #'
 #' @template return-cier-index
 #'
@@ -122,13 +123,14 @@ cier_attention <- function(checks, pass, cutoff = NULL) {
   checks <- check_responses(checks, arg = "checks", call = call)
   n_checks <- ncol(checks)
   pass <- check_pass(pass, n_checks, check_names = colnames(checks), call = call)
-  if (!is.null(cutoff)) {
-    check_number(cutoff, "cutoff", lower = 1, upper = n_checks, whole = TRUE,
-                 call = call)
-  }
+  check_cutoff(cutoff, lower = 1, upper = n_checks, whole = TRUE, call = call)
   warn_pass_disjoint(checks, pass, call = call)
   row <- cier_method_spec("cier_attention")
   value <- kernel_attention(checks, pass)
+  # Before the all-flagged diagnostic, which reads flags this mode does not produce.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   # Literal `cutoff` verbatim; otherwise the package default count of 1.
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff

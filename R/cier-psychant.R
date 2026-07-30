@@ -55,7 +55,8 @@
 #' @param fpr Optional upper-tail mass for the percentile cutoff; a finite number in
 #'   `(0, 1)`. `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal correlation cutoff, a finite number in `[-1, 1]`;
-#'   respondents at or above it are flagged. Mutually exclusive with `fpr`.
+#'   respondents at or above it are flagged. Mutually exclusive with `fpr`. Or `"none"`
+#'   for scores with no cutoff at all.
 #' @param reference Optional clean source for pair discovery only (scoring always uses
 #'   the full `responses`). `NULL` (default) self-pairs on `responses`. Otherwise a
 #'   logical mask (length `nrow(responses)`) or integer row indices selecting a clean

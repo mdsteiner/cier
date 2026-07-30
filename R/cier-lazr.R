@@ -51,7 +51,8 @@
 #'   `0.05`, else a finite number in `(0, 1)`. Mutually exclusive with `cutoff`,
 #'   `kneedle`.
 #' @param cutoff Optional literal cutoff on the Laz.R score, finite in `[0, 1]`.
-#'   Mutually exclusive with `fpr`, `kneedle`.
+#'   Mutually exclusive with `fpr`, `kneedle`. Or `"none"` for scores with no cutoff
+#'   at all.
 #' @param kneedle Logical (default `FALSE`); when `TRUE` the cutoff is the
 #'   sample-specific Kneedle elbow (Satopaa et al., 2011) of the sorted scores instead
 #'   of the `fpr` percentile. Abstains (`NA` cutoff, with a warning) when fewer than
@@ -86,12 +87,15 @@ cier_lazr <- function(responses, fpr = NULL, cutoff = NULL, kneedle = FALSE) {
   use_kneedle <- isTRUE(kneedle)
   # Validate each cutoff knob, then reject any pair (the three are mutually exclusive).
   if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
-  if (!is.null(cutoff)) check_number(cutoff, "cutoff", lower = 0, upper = 1, call = call)
+  check_cutoff(cutoff, lower = 0, upper = 1, call = call)
   knobs <- list(fpr = fpr, cutoff = cutoff,
                 kneedle = if (use_kneedle) TRUE else NULL)
   assert_single_cutoff(knobs, call = call)
   row <- cier_method_spec("cier_lazr")
   value <- kernel_lazr(responses, call = call)
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   # Literal `cutoff` or Kneedle elbow is an explicit override; `NULL` lets the shared
   # percentile tail resolve the `fpr` default.
   override <- if (!is.null(cutoff)) {

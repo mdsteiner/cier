@@ -228,9 +228,17 @@ screen_no_pairs_note <- function(data) {
   )
 }
 
-# The other ways a percentile index's cutoff can be set: splicing a battery-wide `fpr`
-# alongside any of them would trip the wrapper's mutually-exclusive guard.
-.cier_rival_cutoff_args <- c("cutoff", "frac_median", "kneedle")
+# Every per-index argument that sets a cutoff. Splicing a battery-wide knob alongside one
+# of them would trip the wrapper's mutually-exclusive guard.
+.cier_cutoff_args <- c("fpr", "alpha", "frac", "frac_median", "kneedle", "cutoff")
+
+# Which of `which` the control entry `args` actually sets: `kneedle = FALSE` names a knob
+# without setting a cutoff, so it does not count.
+cutoff_args_set <- function(args, which) {
+  present <- args[intersect(names(args), which)]
+  names(present)[vapply(present, function(v) !is.null(v) && !identical(v, FALSE),
+                        logical(1L))]
+}
 
 # Forward a battery-wide `fpr` to percentile-default indices only; Mahalanobis `alpha`,
 # longstring `frac`, page-time / attention counts, and the Gnormed nominal stay on their
@@ -241,16 +249,50 @@ screen_apply_fpr <- function(control, selected, fpr, call) {
     return(control)
   }
   check_open_unit(fpr, "fpr", call = call)
+  rivals <- setdiff(.cier_cutoff_args, "fpr")
   for (m in intersect(selected, cier_percentile_methods())) {
     args <- control[[m]]
-    rivals <- args[intersect(names(args), .cier_rival_cutoff_args)]
-    # `kneedle = FALSE` sets no cutoff, so it must not block the forward.
-    set <- vapply(rivals, function(v) !is.null(v) && !identical(v, FALSE),
-                  logical(1L))
-    if (is.null(args$fpr) && !any(set)) {
+    if (is.null(args$fpr) && length(cutoff_args_set(args, rivals)) == 0L) {
       args$fpr <- fpr
       control[[m]] <- args
     }
+  }
+  control
+}
+
+# Battery-wide score-only mode: splice `cutoff = "none"` into every selected index, so the
+# screen scores the whole battery and resolves no cutoff anywhere. Unlike `fpr` this is a
+# mode, not a tuning -- a per-index cutoff knob would leave half the battery flagging, so
+# the clash is a typed error rather than a silent per-index win.
+screen_apply_score_only <- function(control, selected, cutoff, call) {
+  if (is.null(cutoff)) {
+    return(control)
+  }
+  if (!cutoff_none(cutoff)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg cutoff} must be {.code NULL} or the string {.val none}.",
+        "i" = "{.code cutoff = \"none\"} scores every index and resolves no \\
+               cutoff; a per-index threshold goes through {.arg control}."),
+      data = list(arg = "cutoff", observed = cutoff), call = call
+    )
+  }
+  for (m in selected) {
+    clash <- cutoff_args_set(control[[m]], .cier_cutoff_args)
+    if (length(clash) > 0L) {
+      cier_abort(
+        "cier_error_input",
+        # qty() per element: cli resolves plurals within one message element, so the
+        # second bullet needs its own quantity.
+        c("{.arg cutoff} {.val none} conflicts with the {.arg control} \\
+           {cli::qty(clash)}entr{?y/ies} for {.val {m}}: {.val {clash}}.",
+          "i" = "Score-only mode resolves no cutoff at all -- drop the \\
+                 {cli::qty(clash)}per-index cutoff argument{?s}, or drop \\
+                 {.arg cutoff}."),
+        data = list(arg = "cutoff", method = m, observed = clash), call = call
+      )
+    }
+    control[[m]] <- c(control[[m]], list(cutoff = "none"))
   }
   control
 }
@@ -267,6 +309,47 @@ capture_abstention <- function(cap, w) {
     cap$abstention <- cier_condition_data(w)
   }
   invisible(NULL)
+}
+
+# Run the selected indices in method-spec order, returning the per-index objects plus the
+# skip / note / unresolved rows build_cier_screen() binds. Extracted from cier_screen() so
+# the whole battery can run inside one with_local_seed().
+screen_run_indices <- function(selected, responses, items, payloads, control) {
+  indices <- list()
+  skipped <- list()
+  notes <- list()
+  unresolved <- list()
+  for (m in selected) {
+    reason <- screen_skip_reason(m, responses, items, payloads)
+    if (is.na(reason)) {
+      # screen_call_index returns list(result, note, abstention): `result` is the index,
+      # or a character skip reason on a typed backend limit (any other error propagates);
+      # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
+      # muffled cutoff-abstention payload.
+      out <- screen_call_index(m, responses, items, payloads, control[[m]])
+      if (!is.character(out$result)) {
+        indices[[m]] <- out$result
+        if (!is.null(out$note)) {
+          notes[[length(notes) + 1L]] <-
+            data.frame(method = m, note = out$note, stringsAsFactors = FALSE)
+        }
+        # Keyed off the resolved cutoff, not off the warning class, so an NA arriving
+        # from any resolver (percentile, Monte-Carlo null, median-relative, Kneedle) is
+        # recorded -- including the paths that abstain without warning. Score-only mode
+        # asked for no cutoff, so its NA is not an abstention.
+        if (is.na(out$result$cutoff) && !is_score_only(out$result)) {
+          unresolved[[length(unresolved) + 1L]] <-
+            screen_unresolved_row(m, out$abstention)
+        }
+        next
+      }
+      reason <- out$result
+    }
+    skipped[[length(skipped) + 1L]] <-
+      data.frame(method = m, reason = reason, stringsAsFactors = FALSE)
+  }
+  list(indices = indices, skipped = skipped, notes = notes,
+       unresolved = unresolved)
 }
 
 screen_call_index <- function(method, responses, items, payloads, args) {
@@ -438,9 +521,12 @@ build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows
                n_used = integer(0L), n_required = integer(0L),
                stringsAsFactors = FALSE)
   )
+  # A score-only index resolved no cutoff either, so its vote could not fire for anyone --
+  # same treatment as a resolver that abstained.
+  no_cutoff <- c(unresolved$method,
+                 ran[vapply(indices, is_score_only, logical(1L))])
   live <- setdiff(colnames(votes),
-                  screen_dead_votes(colnames(votes), vote_group,
-                                    unresolved$method))
+                  screen_dead_votes(colnames(votes), vote_group, no_cutoff))
   agreement <- if (length(live) > 0L) {
     null_rate <- screen_null_rate(live, vote_group, control)
     flag_agreement(as.matrix(votes[, live, drop = FALSE]),

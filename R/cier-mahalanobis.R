@@ -77,7 +77,7 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 #'   `0.001`, else a number in `(0, 1)` giving cutoff `qchisq(1 - alpha, df = p)`.
 #'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on D², a finite number `>= 0`; respondents
-#'   at or above it are flagged.
+#'   at or above it are flagged. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'
@@ -101,7 +101,7 @@ cier_mahalanobis <- function(responses, alpha = NULL, cutoff = NULL) {
   call <- rlang::caller_env()
   responses <- check_responses(responses, call = call)
   if (!is.null(alpha)) check_open_unit(alpha, "alpha", call = call)
-  if (!is.null(cutoff)) check_number(cutoff, "cutoff", lower = 0, call = call)
+  check_cutoff(cutoff, lower = 0, call = call)
   assert_single_cutoff(list(alpha = alpha, cutoff = cutoff), call = call)
   row <- cier_method_spec("cier_mahalanobis")
   res <- kernel_mahalanobis(responses)
@@ -111,6 +111,9 @@ cier_mahalanobis <- function(responses, alpha = NULL, cutoff = NULL) {
               data = list(reason = res$status), call = call)
   }
   warn_partial_rows(res$value, responses, call = call)
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(res$value, row))
+  }
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff
   } else {

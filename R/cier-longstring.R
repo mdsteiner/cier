@@ -23,7 +23,7 @@
 #'   `(0, 1]`, resolving to `ceiling(frac * p)`. `NULL` (default) uses `0.5`.
 #'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal run-length cutoff: a finite number in `[1, p]`.
-#'   Mutually exclusive with `frac`.
+#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'
@@ -53,12 +53,14 @@ cier_longstring <- function(responses, frac = NULL, cutoff = NULL) {
   p <- ncol(responses)
   # `frac` in (0, 1]; `cutoff` in [1, p]; mutually exclusive.
   if (!is.null(frac)) check_fraction(frac, "frac", call = call)
-  if (!is.null(cutoff)) check_number(cutoff, "cutoff", lower = 1, upper = p,
-                                     call = call)
+  check_cutoff(cutoff, lower = 1, upper = p, call = call)
   assert_single_cutoff(list(frac = frac, cutoff = cutoff), call = call)
   row <- cier_method_spec("cier_longstring")
   value <- kernel_longstring(responses)
   value[rowSums(!is.na(responses)) == 0L] <- NA_real_   # abstain on all-NA rows
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   # Literal cutoff passes through; else resolve the fraction of items.
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff

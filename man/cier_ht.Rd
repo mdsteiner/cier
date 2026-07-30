@@ -32,7 +32,8 @@ uses \code{0.05}; otherwise a finite number in \verb{(0, 1)}. Mutually exclusive
 \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the scalability coefficient, a finite
-number in \verb{[-1, 1]}; respondents at or below it are flagged. Overrides \code{method}.}
+number in \verb{[-1, 1]}; respondents at or below it are flagged. Overrides \code{method}.
+Or \code{"none"} for scores with no cutoff at all.}
 
 \item{method}{Cutoff strategy, \code{"percentile"} (default) or \code{"mc_null"} (see
 Details). Ignored when a literal \code{cutoff} is supplied.}
@@ -46,7 +47,9 @@ state. No effect under the percentile method or a literal \code{cutoff}.}
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Computes each respondent's person-scalability coefficient Ht (Sijtsma & Meijer,

@@ -73,9 +73,24 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' as the single strongest indirect indicator, so weaker indices can be off-selected
 #' (`methods = "cier_personal_reliability"`). Tune any index through `control`: a named
 #' list keyed by method id whose entries are argument lists spliced into that index's
-#' call -- e.g. `control = list(cier_irv = list(fpr = 0.10), cier_gnormed =
-#' list(seed = 1))`. Pass a `seed` for the random indices (RPR, Gnormed's Monte-Carlo
-#' null) for reproducibility.
+#' call -- e.g. `control = list(cier_irv = list(fpr = 0.10))`.
+#'
+#' **Reproducibility.** Two members draw random numbers -- resampled personal
+#' reliability and the person-fit Monte-Carlo nulls -- so pass `seed` to fix them.
+#' One `seed` covers the whole battery (a `control` seed on an individual index still
+#' wins), and the caller's random stream is restored afterwards, so a screen never
+#' disturbs the surrounding script. An ambient `set.seed()` before the call works too;
+#' `seed` is the version you can read off the call.
+#'
+#' **Scores without cutoffs.** `cutoff = "none"` runs every selected index for its
+#' `$value` and resolves no cutoff at all: `$flagged` is `NA` throughout (nobody was
+#' evaluated -- not `FALSE`), the printed table reads `-- / n (scores only)`, and there
+#' is no `$agreement`. It is for a pipeline that applies its own cutoff layer and would
+#' otherwise pay for one it discards -- most of a [cier_gnormed()] call is its
+#' Monte-Carlo null. Mutually exclusive with `fpr` and with any per-index cutoff
+#' argument in `control`. To spare one expensive index only, put it in `control`
+#' instead (`control = list(cier_gnormed = list(cutoff = "none"))`): that index is
+#' scored, its vote leaves `$agreement`, and the rest of the battery still flags.
 #'
 #' **The combiner (transparent, no model).** Each index contributes one per-respondent
 #' flag (`$flags`, a respondent x index table, `NA` where the index abstains).
@@ -119,8 +134,9 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' nobody, which is not the same as "flagged nobody". `$unresolved`
 #' (`data.frame(method, reason, n_used, n_required)`) records every such index, `print()`
 #' shows `-- / n (cutoff unresolved)` in place of a flag rate with the reason under
-#' *Notes*, and the vote is dropped from `$agreement` (see below). An index's `$cutoff` is
-#' `NA` in exactly this case.
+#' *Notes*, and the vote is dropped from `$agreement` (see below). This is distinct from
+#' `cutoff = "none"`, where no cutoff was ever asked for: that leaves `$unresolved` empty
+#' and flags `NA` rather than `FALSE`.
 #'
 #' **Agreement, not a per-index rate.** An empirical-percentile cutoff flags its target
 #' rate by construction, so a per-index flag rate is tautological. `$agreement` instead
@@ -190,6 +206,14 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   longstring (`frac`), [cier_page_time()] and [cier_attention()] live on their own
 #'   scales and are not moved (tune via `control`). A per-index `control` entry setting
 #'   `fpr`, a literal `cutoff`, or another cutoff knob (`frac_median`, `kneedle`) wins.
+#' @param cutoff Optional `"none"` for score-only mode: run every selected index for its
+#'   `$value` and resolve no cutoff (see *Scores without cutoffs* above). `NULL`
+#'   (default) resolves each index's cutoff as usual. No other value is accepted here --
+#'   a literal threshold, or score-only for a single index, goes through `control`.
+#' @param seed Optional integer seeding the battery's random members (resampled personal
+#'   reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
+#'   `.Random.seed` is left as it was; a `control` seed on an individual index wins.
+#'   `NULL` (default) draws from the ambient stream.
 #' @param vote_group Optional named character vector mapping method ids to vote-group
 #'   labels, overriding the package defaults (see *The combiner* above) so you can
 #'   justify your own grouping -- e.g.
@@ -241,70 +265,54 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' @examples
 #' # First 44 columns are the BFI items, coded 1..5; "_R" marks a reverse-keyed item;
 #' # scale is the BFI domain (letters between the "v_BFI_" prefix and the item number).
-#' # Seed both randomised pieces (RPR resampling, Gnormed's Monte-Carlo null).
+#' # `seed` fixes the randomised members (RPR resampling, Gnormed's Monte-Carlo null).
 #' nm <- names(bfi_careless)[1:44]
 #' items <- data.frame(
 #'   scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
 #'   reverse_keyed = grepl("_R$", nm),
 #'   max = 5L
 #' )
-#' screen <- cier_screen(bfi_careless[, 1:44], items,
-#'                       control = list(cier_personal_reliability = list(seed = 1),
-#'                                      cier_gnormed = list(seed = 1)))
+#' screen <- cier_screen(bfi_careless[, 1:44], items, seed = 1)
 #' screen
 #' head(as.data.frame(screen))
+#'
+#' # Scores only, no cutoff work anywhere -- for a pipeline with its own cutoff layer.
+#' scores <- cier_screen(bfi_careless[, 1:44], items, cutoff = "none")
+#' head(as.data.frame(scores))
 cier_screen <- function(responses, items = NULL, methods = NULL,
-                        control = list(), fpr = NULL, vote_group = NULL,
+                        control = list(), fpr = NULL, cutoff = NULL,
+                        seed = NULL, vote_group = NULL,
                         seconds = NULL, page_seconds = NULL,
                         items_per_page = NULL, checks = NULL, pass = NULL) {
   call <- rlang::caller_env()
   responses <- check_responses(responses, call = call)
+  if (!is.null(seed)) check_int(seed, "seed", call = call)
+  # Each knob validated before the exclusivity test, so a bad `fpr` is named as such
+  # rather than hidden behind "supply only one of" (mirrors the index wrappers).
+  if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
+  assert_single_cutoff(list(fpr = fpr, cutoff = cutoff), call = call)
   payloads <- screen_check_payloads(responses, seconds, page_seconds,
                                     items_per_page, checks, pass, call)
   selected <- screen_resolve_methods(methods, payloads, call)
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
   # Splice a battery-wide fpr into the percentile family; per-index control or a
-  # literal cutoff wins (see screen_apply_fpr).
+  # literal cutoff wins (see screen_apply_fpr). Score-only mode splices instead into
+  # every index and tolerates no per-index cutoff knob.
   control <- screen_apply_fpr(control, selected, fpr, call)
+  control <- screen_apply_score_only(control, selected, cutoff, call)
   # Emit the unkeyed warning once here (per-index repeats muffled) when any
   # keying-sensitive index runs.
   if (any(selected %in% cier_methods_requiring_items())) {
     inform_if_unkeyed(items, ncol(responses))
   }
-  indices <- list()
-  skipped_rows <- list()
-  notes_rows <- list()
-  unresolved_rows <- list()
-  for (m in selected) {
-    reason <- screen_skip_reason(m, responses, items, payloads)
-    if (is.na(reason)) {
-      # screen_call_index returns list(result, note, abstention): `result` is the index,
-      # or a character skip reason on a typed backend limit (any other error propagates);
-      # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
-      # muffled cutoff-abstention payload.
-      out <- screen_call_index(m, responses, items, payloads, control[[m]])
-      if (!is.character(out$result)) {
-        indices[[m]] <- out$result
-        if (!is.null(out$note)) {
-          notes_rows[[length(notes_rows) + 1L]] <-
-            data.frame(method = m, note = out$note, stringsAsFactors = FALSE)
-        }
-        # Keyed off the resolved cutoff, not off the warning class, so an NA arriving
-        # from any resolver (percentile, Monte-Carlo null, median-relative, Kneedle) is
-        # recorded -- including the paths that abstain without warning.
-        if (is.na(out$result$cutoff)) {
-          unresolved_rows[[length(unresolved_rows) + 1L]] <-
-            screen_unresolved_row(m, out$abstention)
-        }
-        next
-      }
-      reason <- out$result
-    }
-    skipped_rows[[length(skipped_rows) + 1L]] <-
-      data.frame(method = m, reason = reason, stringsAsFactors = FALSE)
-  }
-  build_cier_screen(indices, skipped_rows, notes_rows, unresolved_rows, control,
+  # One local seed covers every stochastic member (RPR resampling, the person-fit
+  # Monte-Carlo nulls) and restores the caller's stream. A per-index `control` seed
+  # re-seeds inside that index, so it still wins.
+  ran <- with_local_seed(seed, function() {
+    screen_run_indices(selected, responses, items, payloads, control)
+  })
+  build_cier_screen(ran$indices, ran$skipped, ran$notes, ran$unresolved, control,
                     groups, nrow(responses))
 }
 
@@ -323,9 +331,10 @@ screen_header_line <- function(x) {
 
 # One "method: n_flagged / n_scored (pct%)" line per index, tagged with its vote group
 # wherever that differs from the method id, so the collapse is visible (and a caller's
-# own `vote_group` map legible). An index whose cutoff never resolved flagged nobody by
-# construction, so its count is "--" and its rate is replaced by the reason -- never a
-# "0.0%" a reader could take for a measured flag rate.
+# own `vote_group` map legible). An index that resolved no cutoff -- because it could not,
+# or because `cutoff = "none"` asked for none -- flagged nobody by construction, so its
+# count is "--" and its rate is replaced by the cause; never a "0.0%" a reader could take
+# for a measured flag rate.
 screen_index_lines <- function(x) {
   if (length(x$indices) == 0L) {
     return(character(0L))
@@ -334,7 +343,9 @@ screen_index_lines <- function(x) {
   body <- vapply(names(x$indices), function(m) {
     n_flagged <- sum(x$flags[[m]], na.rm = TRUE)
     n_scored <- sum(!is.na(x$indices[[m]]$value))
-    count <- if (m %in% x$unresolved$method) {
+    count <- if (is_score_only(x$indices[[m]])) {
+      sprintf("-- / %d (scores only)", n_scored)
+    } else if (m %in% x$unresolved$method) {
       sprintf("-- / %d (cutoff unresolved)", n_scored)
     } else {
       # round() before sprintf keeps the %.1f digit platform-stable (format_share_pct).
@@ -482,7 +493,8 @@ summary.cier_screen <- function(object, ...) {
 #' `FALSE` for every scored respondent -- indistinguishable here from "scored everyone,
 #' flagged nobody". Before computing a flag rate from this table, drop the methods listed
 #' in the screen's `$unresolved` (see [cier_screen()]); `print()` marks them, this frame
-#' does not.
+#' does not. Under `cutoff = "none"` there is nothing to drop: `flagged` is `NA`
+#' throughout.
 #'
 #' @param x A `cier_screen` object.
 #' @param ... Ignored.

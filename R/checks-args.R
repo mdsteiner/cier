@@ -182,15 +182,36 @@ reject_unknown_keys <- function(nms, allowed, arg, label,
   )
 }
 
+# Validate a wrapper's `cutoff`: `NULL` (use the index default), the score-only sentinel
+# `"none"` (skip the cutoff entirely), or a literal threshold on the score -- a finite
+# number in `[lower, upper]`, whole when the score is a count.
+check_cutoff <- function(cutoff, lower = -Inf, upper = Inf, whole = FALSE,
+                         call = rlang::caller_env()) {
+  if (is.null(cutoff) || cutoff_none(cutoff)) {
+    return(invisible(cutoff))
+  }
+  # Catch a misspelled sentinel here: check_number()'s numeric message would not
+  # mention that a string is accepted at all.
+  if (is.character(cutoff)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg cutoff} must be a number or the string {.val none}.",
+        "i" = "{.code cutoff = \"none\"} returns the scores and resolves no \\
+               cutoff, so nobody is flagged."),
+      data = list(arg = "cutoff", observed = cutoff), call = call
+    )
+  }
+  check_number(cutoff, "cutoff", lower = lower, upper = upper, whole = whole,
+               call = call)
+}
+
 # Validate the two mutually-exclusive cutoff-override knobs every percentile index
-# exposes: `fpr` (tail mass in the open unit interval) and a literal `cutoff` on the
-# score (a finite number in `[lower, upper]`). Run before the kernel to fail early.
+# exposes: `fpr` (tail mass in the open unit interval) and a `cutoff` on the score.
+# Run before the kernel to fail early.
 check_percentile_overrides <- function(fpr, cutoff, lower = -Inf, upper = Inf,
                                        call = rlang::caller_env()) {
   if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
-  if (!is.null(cutoff)) {
-    check_number(cutoff, "cutoff", lower = lower, upper = upper, call = call)
-  }
+  check_cutoff(cutoff, lower = lower, upper = upper, call = call)
   assert_single_cutoff(list(fpr = fpr, cutoff = cutoff), call = call)
   invisible(NULL)
 }

@@ -29,13 +29,11 @@
 #' irv <- cier_irv(bfi_careless[, 1:44])
 #' head(cier_flagged_cases(irv))
 #'
-#' # Seed both randomised pieces (RPR, Gnormed's Monte-Carlo null) for reproducibility.
+#' # `seed` fixes both randomised pieces (RPR, Gnormed's Monte-Carlo null).
 #' nm <- names(bfi_careless)[1:44]
 #' items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
 #'                     reverse_keyed = grepl("_R$", nm), max = 5L)
-#' screen <- cier_screen(bfi_careless[, 1:44], items,
-#'                       control = list(cier_personal_reliability = list(seed = 1),
-#'                                      cier_gnormed = list(seed = 1)))
+#' screen <- cier_screen(bfi_careless[, 1:44], items, seed = 1)
 #' cier_flagged_cases(screen, min_votes = 3)
 cier_flagged_cases <- function(x, ...) {
   UseMethod("cier_flagged_cases")

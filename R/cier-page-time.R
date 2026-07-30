@@ -75,7 +75,7 @@ warn_page_time_all_flagged <- function(value, flagged, min_seconds,
 #'   to `ceiling(frac * pages)`. `NULL` (default) uses count `1`. Mutually exclusive
 #'   with `cutoff`.
 #' @param cutoff Optional literal rapid-page count, a whole number in `[1, pages]`.
-#'   Mutually exclusive with `frac`.
+#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'
@@ -114,13 +114,14 @@ cier_page_time <- function(page_seconds, items_per_page, min_seconds = 2,
   check_number(min_seconds, "min_seconds", lower = 0, call = call)
   # `frac` and `cutoff` are mutually exclusive; validate before resolving.
   if (!is.null(frac)) check_fraction(frac, "frac", call = call)
-  if (!is.null(cutoff)) {
-    check_number(cutoff, "cutoff", lower = 1, upper = n_pages, whole = TRUE,
-                 call = call)
-  }
+  check_cutoff(cutoff, lower = 1, upper = n_pages, whole = TRUE, call = call)
   assert_single_cutoff(list(frac = frac, cutoff = cutoff), call = call)
   row <- cier_method_spec("cier_page_time")
   value <- kernel_page_time(page_seconds, items_per_page, min_seconds)
+  # Before the all-flagged diagnostic, which reads flags this mode does not produce.
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   # Literal `cutoff` verbatim; `frac` as a page-count fraction; else default count 1.
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff

@@ -32,7 +32,8 @@
 #' @param fpr Optional lower-tail mass for the percentile cutoff, in `(0, 1)`; `NULL`
 #'   (default) uses `0.05`. Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the correlation, in `[-1, 1]`; respondents
-#'   at or below it are flagged. Mutually exclusive with `fpr`.
+#'   at or below it are flagged. Mutually exclusive with `fpr`. Or `"none"` for scores
+#'   with no cutoff at all.
 #'
 #' @template return-cier-index
 #'

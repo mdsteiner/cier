@@ -16,7 +16,8 @@ administration order. \code{NA} marks a missing response.}
 \code{kneedle}.}
 
 \item{cutoff}{Optional literal cutoff on the Laz.R score, finite in \verb{[0, 1]}.
-Mutually exclusive with \code{fpr}, \code{kneedle}.}
+Mutually exclusive with \code{fpr}, \code{kneedle}. Or \code{"none"} for scores with no cutoff
+at all.}
 
 \item{kneedle}{Logical (default \code{FALSE}); when \code{TRUE} the cutoff is the
 sample-specific Kneedle elbow (Satopaa et al., 2011) of the sorted scores instead
@@ -28,7 +29,9 @@ three finite scores remain or all scores are equal. Mutually exclusive with
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Computes each respondent's Laz.R score (Biemann, Koch-Bayram, Meier-Barthold &

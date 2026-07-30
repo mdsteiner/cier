@@ -10,6 +10,8 @@ cier_screen(
   methods = NULL,
   control = list(),
   fpr = NULL,
+  cutoff = NULL,
+  seed = NULL,
   vote_group = NULL,
   seconds = NULL,
   page_seconds = NULL,
@@ -52,6 +54,16 @@ chi-square \code{alpha}, the Gnormed Monte-Carlo nominal, and the fixed-count cu
 longstring (\code{frac}), \code{\link[=cier_page_time]{cier_page_time()}} and \code{\link[=cier_attention]{cier_attention()}} live on their own
 scales and are not moved (tune via \code{control}). A per-index \code{control} entry setting
 \code{fpr}, a literal \code{cutoff}, or another cutoff knob (\code{frac_median}, \code{kneedle}) wins.}
+
+\item{cutoff}{Optional \code{"none"} for score-only mode: run every selected index for its
+\verb{$value} and resolve no cutoff (see \emph{Scores without cutoffs} above). \code{NULL}
+(default) resolves each index's cutoff as usual. No other value is accepted here --
+a literal threshold, or score-only for a single index, goes through \code{control}.}
+
+\item{seed}{Optional integer seeding the battery's random members (resampled personal
+reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
+\code{.Random.seed} is left as it was; a \code{control} seed on an individual index wins.
+\code{NULL} (default) draws from the ambient stream.}
 
 \item{vote_group}{Optional named character vector mapping method ids to vote-group
 labels, overriding the package defaults (see \emph{The combiner} above) so you can
@@ -138,8 +150,24 @@ with \code{\link[=cier_longstring]{cier_longstring()}} and \code{\link[=cier_irv
 as the single strongest indirect indicator, so weaker indices can be off-selected
 (\code{methods = "cier_personal_reliability"}). Tune any index through \code{control}: a named
 list keyed by method id whose entries are argument lists spliced into that index's
-call -- e.g. \code{control = list(cier_irv = list(fpr = 0.10), cier_gnormed = list(seed = 1))}. Pass a \code{seed} for the random indices (RPR, Gnormed's Monte-Carlo
-null) for reproducibility.
+call -- e.g. \code{control = list(cier_irv = list(fpr = 0.10))}.
+
+\strong{Reproducibility.} Two members draw random numbers -- resampled personal
+reliability and the person-fit Monte-Carlo nulls -- so pass \code{seed} to fix them.
+One \code{seed} covers the whole battery (a \code{control} seed on an individual index still
+wins), and the caller's random stream is restored afterwards, so a screen never
+disturbs the surrounding script. An ambient \code{set.seed()} before the call works too;
+\code{seed} is the version you can read off the call.
+
+\strong{Scores without cutoffs.} \code{cutoff = "none"} runs every selected index for its
+\verb{$value} and resolves no cutoff at all: \verb{$flagged} is \code{NA} throughout (nobody was
+evaluated -- not \code{FALSE}), the printed table reads \verb{-- / n (scores only)}, and there
+is no \verb{$agreement}. It is for a pipeline that applies its own cutoff layer and would
+otherwise pay for one it discards -- most of a \code{\link[=cier_gnormed]{cier_gnormed()}} call is its
+Monte-Carlo null. Mutually exclusive with \code{fpr} and with any per-index cutoff
+argument in \code{control}. To spare one expensive index only, put it in \code{control}
+instead (\code{control = list(cier_gnormed = list(cutoff = "none"))}): that index is
+scored, its vote leaves \verb{$agreement}, and the rest of the battery still flags.
 
 \strong{The combiner (transparent, no model).} Each index contributes one per-respondent
 flag (\verb{$flags}, a respondent x index table, \code{NA} where the index abstains).
@@ -184,8 +212,9 @@ needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then 
 nobody, which is not the same as "flagged nobody". \verb{$unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}) records every such index, \code{print()}
 shows \verb{-- / n (cutoff unresolved)} in place of a flag rate with the reason under
-\emph{Notes}, and the vote is dropped from \verb{$agreement} (see below). An index's \verb{$cutoff} is
-\code{NA} in exactly this case.
+\emph{Notes}, and the vote is dropped from \verb{$agreement} (see below). This is distinct from
+\code{cutoff = "none"}, where no cutoff was ever asked for: that leaves \verb{$unresolved} empty
+and flags \code{NA} rather than \code{FALSE}.
 
 \strong{Agreement, not a per-index rate.} An empirical-percentile cutoff flags its target
 rate by construction, so a per-index flag rate is tautological. \verb{$agreement} instead
@@ -229,18 +258,20 @@ this.
 \examples{
 # First 44 columns are the BFI items, coded 1..5; "_R" marks a reverse-keyed item;
 # scale is the BFI domain (letters between the "v_BFI_" prefix and the item number).
-# Seed both randomised pieces (RPR resampling, Gnormed's Monte-Carlo null).
+# `seed` fixes the randomised members (RPR resampling, Gnormed's Monte-Carlo null).
 nm <- names(bfi_careless)[1:44]
 items <- data.frame(
   scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\\\1", nm),
   reverse_keyed = grepl("_R$", nm),
   max = 5L
 )
-screen <- cier_screen(bfi_careless[, 1:44], items,
-                      control = list(cier_personal_reliability = list(seed = 1),
-                                     cier_gnormed = list(seed = 1)))
+screen <- cier_screen(bfi_careless[, 1:44], items, seed = 1)
 screen
 head(as.data.frame(screen))
+
+# Scores only, no cutoff work anywhere -- for a pipeline with its own cutoff layer.
+scores <- cier_screen(bfi_careless[, 1:44], items, cutoff = "none")
+head(as.data.frame(scores))
 }
 \references{
 Curran, P. G. (2016). Methods for the detection of carelessly invalid

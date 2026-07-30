@@ -34,7 +34,7 @@
 #' @param fpr Optional tail mass in `(0, 1)` for the upper-tail (`1 - fpr`) quantile
 #'   cutoff; `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff in `[-1, 1]`; respondents at or above it are
-#'   flagged.
+#'   flagged. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'

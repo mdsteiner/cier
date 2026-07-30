@@ -43,7 +43,8 @@
 #' @param fpr Optional percentile tail mass; `NULL` (default) uses `0.05`, else a
 #'   finite number in `(0, 1)`. Mutually exclusive with `cutoff` and `frac_median`.
 #' @param cutoff Optional literal cutoff in seconds, a finite number `>= 0`; flags
-#'   respondents at or below it. Mutually exclusive with `fpr` and `frac_median`.
+#'   respondents at or below it. Mutually exclusive with `fpr` and `frac_median`. Or
+#'   `"none"` for scores with no cutoff at all.
 #' @param frac_median Optional median-relative cutoff in `(0, 1]`, resolving to
 #'   `frac_median * median` of the finite times; flags respondents at or below it.
 #'   Mutually exclusive with `fpr` and `cutoff`.
@@ -87,10 +88,13 @@ cier_total_time <- function(seconds, fpr = NULL, cutoff = NULL,
   # Validate each cutoff knob, then reject any pair (mutually exclusive).
   if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
   if (!is.null(frac_median)) check_fraction(frac_median, "frac_median", call = call)
-  if (!is.null(cutoff)) check_number(cutoff, "cutoff", lower = 0, call = call)
+  check_cutoff(cutoff, lower = 0, call = call)
   knobs <- list(fpr = fpr, frac_median = frac_median, cutoff = cutoff)
   assert_single_cutoff(knobs, call = call)
   row <- cier_method_spec("cier_total_time")
+  if (cutoff_none(cutoff)) {
+    return(score_only_index(value, row))
+  }
   # Literal or median-relative cutoff is an explicit override; else the percentile
   # tail resolves the `fpr` default.
   override <- if (!is.null(cutoff)) {

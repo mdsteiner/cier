@@ -25,7 +25,8 @@ the negative tail (a pair must have inter-item r below \code{-critical_r}). Defa
 \verb{(0, 1)}. \code{NULL} (default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal correlation cutoff, a finite number in \verb{[-1, 1]};
-respondents at or above it are flagged. Mutually exclusive with \code{fpr}.}
+respondents at or above it are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"}
+for scores with no cutoff at all.}
 
 \item{reference}{Optional clean source for pair discovery only (scoring always uses
 the full \code{responses}). \code{NULL} (default) self-pairs on \code{responses}. Otherwise a
@@ -38,7 +39,9 @@ See the \emph{Pairing reference on contaminated samples} section.}
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary.
+tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
+is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
+evaluated -- not \code{FALSE}), and no cutoff warning is raised.
 }
 \description{
 Each respondent's psychometric-antonyms score is the within-respondent Pearson

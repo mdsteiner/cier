@@ -90,7 +90,8 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #'   number in `(0, 1)`, `NULL` (default) uses `0.05`. Mutually exclusive with
 #'   `cutoff`.
 #' @param cutoff Optional **literal** cutoff on the autocorrelation magnitude, in
-#'   `[0, 1]`, supplied instead of `fpr`; scores at or above it are flagged.
+#'   `[0, 1]`, supplied instead of `fpr`; scores at or above it are flagged. Or
+#'   `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'
