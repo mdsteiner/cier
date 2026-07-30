@@ -85,7 +85,7 @@
 #'                       reference = 1:200)
 cier_psychant <- function(responses, critical_r = 0.60, fpr = NULL,
                           cutoff = NULL, reference = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_open_unit(critical_r, "critical_r", call = call)
   # `cutoff` is a literal correlation in [-1, 1].

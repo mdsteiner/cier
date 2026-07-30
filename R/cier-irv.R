@@ -37,7 +37,7 @@
 #' out
 #' head(as.data.frame(out))
 cier_irv <- function(responses, fpr = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_percentile_overrides(fpr, cutoff, lower = 0, call = call)
   row <- cier_method_spec("cier_irv")

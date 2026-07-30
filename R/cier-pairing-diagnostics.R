@@ -274,7 +274,7 @@ resolve_reference_mask <- function(reference, n, call) {
 #' # BFI correlations fall below 0.60, so list pairs qualifying at a lower threshold:
 #' head(cier_synonym_pairs(bfi_careless[, 1:44], critical_r = 0.5))
 cier_synonym_pairs <- function(responses, critical_r = NULL, antonym = FALSE) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(antonym, "antonym", call = call)
   if (!is.null(critical_r)) {
@@ -329,7 +329,7 @@ cier_psychsyn_critval <- function(responses,
                                   critical_r = c(0.70, 0.65, 0.60, 0.55, 0.50,
                                                  0.45, 0.40, 0.35, 0.30),
                                   antonym = FALSE) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(antonym, "antonym", call = call)
   check_critical_r_grid(critical_r, call = call)

@@ -284,7 +284,7 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
                         seed = NULL, vote_group = NULL,
                         seconds = NULL, page_seconds = NULL,
                         items_per_page = NULL, checks = NULL, pass = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
   # Each knob validated before the exclusivity test, so a bad `fpr` is named as such
@@ -310,7 +310,7 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   # Monte-Carlo nulls) and restores the caller's stream. A per-index `control` seed
   # re-seeds inside that index, so it still wins.
   ran <- with_local_seed(seed, function() {
-    screen_run_indices(selected, responses, items, payloads, control)
+    screen_run_indices(selected, responses, items, payloads, control, call)
   })
   build_cier_screen(ran$indices, ran$skipped, ran$notes, ran$unresolved, control,
                     groups, nrow(responses))

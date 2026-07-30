@@ -314,7 +314,7 @@ capture_abstention <- function(cap, w) {
 # Run the selected indices in method-spec order, returning the per-index objects plus the
 # skip / note / unresolved rows build_cier_screen() binds. Extracted from cier_screen() so
 # the whole battery can run inside one with_local_seed().
-screen_run_indices <- function(selected, responses, items, payloads, control) {
+screen_run_indices <- function(selected, responses, items, payloads, control, call) {
   indices <- list()
   skipped <- list()
   notes <- list()
@@ -326,7 +326,7 @@ screen_run_indices <- function(selected, responses, items, payloads, control) {
       # or a character skip reason on a typed backend limit (any other error propagates);
       # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
       # muffled cutoff-abstention payload.
-      out <- screen_call_index(m, responses, items, payloads, control[[m]])
+      out <- screen_call_index(m, responses, items, payloads, control[[m]], call)
       if (!is.character(out$result)) {
         indices[[m]] <- out$result
         if (!is.null(out$note)) {
@@ -352,7 +352,7 @@ screen_run_indices <- function(selected, responses, items, payloads, control) {
        unresolved = unresolved)
 }
 
-screen_call_index <- function(method, responses, items, payloads, args) {
+screen_call_index <- function(method, responses, items, payloads, args, call) {
   supplied <- screen_supplied_args(responses, items, payloads)
   # Positional: .cier_payload_args holds each index's argument order.
   base <- unname(supplied[cier_method_payload_args(method)])
@@ -391,6 +391,16 @@ screen_call_index <- function(method, responses, items, payloads, args) {
     cier_error_backend_limit = function(e) {
       reason <- cier_condition_data(e)$reason
       if (is.null(reason)) "backend limit" else reason
+    },
+    # Every other index error belongs to the screen the user called, not to this
+    # internal runner: re-raise it against the screen's frame, class chain and payload
+    # untouched. The added bullet keeps the member's identity, which the call no longer
+    # carries -- most index preconditions bind one index, not the whole battery. Listed
+    # after the backend-limit handler, which is a cier_error too: tryCatch takes the
+    # first matching handler in argument order.
+    cier_error = function(e) {
+      cier_reraise(e, call,
+                   c("i" = cli::format_inline("Raised by {.fun {method}}.")))
     }
   )
   list(result = result, note = cap$note, abstention = cap$abstention)

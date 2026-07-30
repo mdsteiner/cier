@@ -95,7 +95,7 @@
 #' head(as.data.frame(out))
 cier_gnormed <- function(responses, items, fpr = NULL, cutoff = NULL,
                          seed = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items_personfit(items, ncol(responses), call = call,

@@ -1,6 +1,12 @@
 # Typed conditions for cier. Each carries a class chain with a parent
 # (cier_error / cier_warning / cier_message) so callers catch by parent or
 # sub-class; `data` is a named list; formatting goes through cli.
+#
+# Blame convention: an exported function passes `call = rlang::current_env()`, so a
+# validation failure names the function the user actually called; an internal helper
+# defaults to `call = rlang::caller_env()`, so it blames whoever called it. (Aliasing
+# them the other way round points the error one frame too high, or at a helper the
+# reader has never heard of.)
 
 # ---- Internal helpers -------------------------------------------------------
 
@@ -32,6 +38,22 @@ check_condition_args <- function(class, data) {
   invisible(NULL)
 }
 
+# Fold cli's `\`-at-end-of-line continuations the way cli folds them when it renders.
+# Needed because `conditionMessage()` on a cier condition returns the *raw* header:
+# base's `conditionMessage.condition` wins the dispatch (the class chain reaches "error"
+# before rlang's "rlang_error"), so anything reading a message programmatically -- a
+# tryCatch handler, a log line, `expect_error(regexp=)` -- would otherwise see a literal
+# backslash and the source file's indentation. Runs on the template, before cli
+# interpolates, so it can never touch a user-supplied value.
+fold_continuations <- function(message) {
+  if (!is.character(message)) {
+    return(message)
+  }
+  message[] <- gsub("\\\\\r?\n[ \t]*", "", message)      # continuation: drop it whole
+  message[] <- gsub("[ \t]*\r?\n[ \t]*", " ", message)   # any other break -> one space
+  message
+}
+
 # ---- Package-internal API ---------------------------------------------------
 
 #' Abort with a typed cier condition
@@ -54,7 +76,7 @@ cier_abort <- function(class, message, ..., data = list(),
                        .envir = rlang::caller_env()) {
   check_condition_args(class, data)
   cli::cli_abort(
-    message = message, ...,
+    message = fold_continuations(message), ...,
     class = cier_condition_classes(class, "error"),
     data = data, call = call, .envir = .envir
   )
@@ -73,7 +95,7 @@ cier_warn <- function(class, message, ..., data = list(),
                       .envir = rlang::caller_env()) {
   check_condition_args(class, data)
   cli::cli_warn(
-    message = message, ...,
+    message = fold_continuations(message), ...,
     class = cier_condition_classes(class, "warning"),
     data = data, call = call, .envir = .envir
   )
@@ -92,11 +114,37 @@ cier_inform <- function(class, message, ..., data = list(),
                         .envir = rlang::caller_env()) {
   check_condition_args(class, data)
   cli::cli_inform(
-    message = message, ...,
+    message = fold_continuations(message), ...,
     class = cier_condition_classes(class, "message"),
     data = data, .envir = .envir
   )
   invisible(NULL)
+}
+
+#' Re-raise a caught cier error under a different blame
+#'
+#' Keeps the sub-class chain, the `data` payload and the rendered message; replaces
+#' `call` and optionally appends bullets.
+#'
+#' @param cond A caught cier error.
+#' @param call Calling environment the re-raised error should blame.
+#' @param body Optional extra cli bullets, already formatted.
+#' @return Never returns; raises a condition.
+#' @keywords internal
+#' @noRd
+cier_reraise <- function(cond, call, body = NULL) {
+  # rlang::abort, not cier_abort: `cond`'s message and body are ALREADY cli-formatted,
+  # and cli_abort would interpolate them a second time -- re-parsing any brace in a user
+  # value as a glue template. `use_cli_format` renders them verbatim, and routing back
+  # through rlang (rather than stop()) is what keeps the bullets on the console.
+  rlang::abort(
+    message = c(cond$message, cond$body, body),
+    class = cier_condition_classes(
+      setdiff(class(cond), c("cier_error", "error", "condition", "rlang_error")),
+      "error"
+    ),
+    data = cond$data, call = call, use_cli_format = TRUE
+  )
 }
 
 #' Pull the structured payload out of a cier condition

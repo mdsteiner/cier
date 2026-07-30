@@ -89,7 +89,7 @@
 cier_personal_reliability <- function(responses, items, resample = TRUE,
                                       n_resamples = 25L, seed = NULL,
                                       fpr = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items(items, ncol(responses), min_scales = 2L, call = call,

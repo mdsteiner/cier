@@ -55,7 +55,7 @@
 #' out
 #' head(as.data.frame(out))
 cier_person_total <- function(responses, fpr = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   # `fpr` is a tail mass in (0, 1); a literal `cutoff` a correlation in [-1, 1].
   check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)

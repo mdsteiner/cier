@@ -73,6 +73,22 @@ test_that("an attention pass-set label with braces is rendered literally", {
 
 # ---- cier_screen control-surface errors -------------------------------------
 
+test_that("an index error re-raised by the screen is not interpolated twice", {
+  # cier_screen() re-raises a member index's error under its own blame. The caught
+  # message is ALREADY cli-formatted, so re-running it through cli_abort() would parse a
+  # user value's braces as a glue template -- the one place in the package where a token
+  # gets a second pass. Same observable-side-effect guard as above, through the screen.
+  withr::defer(options(cier.brace.injected = NULL))
+  options(cier.brace.injected = NULL)
+  token <- "z{options(cier.brace.injected='breached')}"
+  r <- matrix(as.double(rep_len(1:5, 72L)), nrow = 12L, ncol = 6L)
+  colnames(r) <- c(paste0("c", 1:5), token)
+  it <- data.frame(scale = rep(c("A", "B"), each = 3L), reverse_keyed = FALSE, max = 5L,
+                   item = c(paste0("c", 1:5), "MISMATCH"), stringsAsFactors = FALSE)
+  expect_literal_token(cier_screen(r, it), token)
+  expect_null(getOption("cier.brace.injected"))
+})
+
 test_that("cier_screen method and control errors render glue-token names literally", {
   r <- matrix(sample(1:5, 30L, replace = TRUE), nrow = 5L, ncol = 6L)
   # Unknown method id with a glue token.

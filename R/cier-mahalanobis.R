@@ -98,7 +98,7 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 #' out
 #' head(as.data.frame(out))
 cier_mahalanobis <- function(responses, alpha = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   if (!is.null(alpha)) check_open_unit(alpha, "alpha", call = call)
   check_cutoff(cutoff, lower = 0, call = call)

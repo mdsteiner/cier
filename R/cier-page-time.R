@@ -107,7 +107,7 @@ warn_page_time_all_flagged <- function(value, flagged, min_seconds,
 #' cier_page_time(page_seconds, items_per_page = c(2, 2, 2), frac = 0.5)
 cier_page_time <- function(page_seconds, items_per_page, min_seconds = 2,
                            frac = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   page_seconds <- check_page_seconds(page_seconds, call = call)
   n_pages <- ncol(page_seconds)
   items_per_page <- check_items_per_page(items_per_page, n_pages, call = call)

@@ -112,7 +112,7 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' cier_autocorrelation(bfi_careless[, 1:44], max_lag = 6L)
 cier_autocorrelation <- function(responses, min_lag = 1L, max_lag = NULL,
                                  na_rm = FALSE, fpr = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(na_rm, "na_rm", call = call)
   check_percentile_overrides(fpr, cutoff, lower = 0, upper = 1, call = call)

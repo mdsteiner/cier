@@ -273,7 +273,7 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                           items_per_page = NULL, n_checks = 0L,
                           p_fail_careless = 0.75, p_fail_attentive = 0.05,
                           seed = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   check_count(n, "n", call = call)
   it <- check_items_simulate(items, NROW(items), arg = "items", call = call)
   p <- length(it$scale)

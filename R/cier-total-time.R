@@ -83,7 +83,7 @@
 #' cier_total_time(secs, frac_median = 0.5)
 cier_total_time <- function(seconds, fpr = NULL, cutoff = NULL,
                             frac_median = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   value <- check_seconds(seconds, call = call)
   # Validate each cutoff knob, then reject any pair (mutually exclusive).
   if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)

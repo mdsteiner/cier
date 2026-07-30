@@ -103,7 +103,7 @@
 #' cier_ht(bfi_careless[, 1:44], items, method = "mc_null", seed = 1)
 cier_ht <- function(responses, items, fpr = NULL, cutoff = NULL,
                     method = "percentile", seed = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items_ht(items, ncol(responses), call = call,

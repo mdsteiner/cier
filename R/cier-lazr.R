@@ -80,7 +80,7 @@
 #' out
 #' head(as.data.frame(out))
 cier_lazr <- function(responses, fpr = NULL, cutoff = NULL, kneedle = FALSE) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_integer_responses(responses, call = call)
   check_flag(kneedle, "kneedle", call = call)

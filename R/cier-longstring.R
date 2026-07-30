@@ -48,7 +48,7 @@
 #'
 #' cier_longstring(bfi_careless[, 1:44], frac = 0.25) # cutoff = 11
 cier_longstring <- function(responses, frac = NULL, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   p <- ncol(responses)
   # `frac` in (0, 1]; `cutoff` in [1, p]; mutually exclusive.

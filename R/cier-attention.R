@@ -119,7 +119,7 @@ warn_attention_all_flagged <- function(value, flagged,
 #'                       pass = list(c(1, 2), 0))
 #' sum(att$flagged)   # respondents failing at least one of the two checks
 cier_attention <- function(checks, pass, cutoff = NULL) {
-  call <- rlang::caller_env()
+  call <- rlang::current_env()
   checks <- check_responses(checks, arg = "checks", call = call)
   n_checks <- ncol(checks)
   pass <- check_pass(pass, n_checks, check_names = colnames(checks), call = call)

@@ -49,7 +49,7 @@ cier_flagged_cases.cier_index <- function(x, ...) {
       c("{.arg min_votes} is ignored for a single {.cls cier_index}.",
         "i" = "It applies only to a {.fun cier_screen} (the cross-construct vote \\
                threshold); this index returns every flagged respondent."),
-      call = rlang::caller_env()
+      call = rlang::current_env()
     )
   }
   # which() drops NA (abstaining) rows.
@@ -59,7 +59,7 @@ cier_flagged_cases.cier_index <- function(x, ...) {
 #' @rdname cier_flagged_cases
 #' @export
 cier_flagged_cases.cier_screen <- function(x, min_votes = 1L, ...) {
-  check_count(min_votes, "min_votes", call = rlang::caller_env())
+  check_count(min_votes, "min_votes", call = rlang::current_env())
   # rowSums of collapsed votes = per-respondent construct count. An empty (0-column)
   # screen yields all-zero counts, so no one reaches min_votes -- no special case.
   counts <- rowSums(as.matrix(x$votes))
@@ -73,6 +73,6 @@ cier_flagged_cases.default <- function(x, ...) {
     "cier_error_input",
     c("{.arg x} must be a {.cls cier_index} or {.cls cier_screen} object.",
       "x" = "Got {.cls {class(x)}}."),
-    data = list(arg = "x"), call = rlang::caller_env()
+    data = list(arg = "x"), call = rlang::current_env()
   )
 }
