@@ -37,7 +37,9 @@ checks with different response scales mix freely. An unanswered check (\code{NA}
 neither pass nor failure; a respondent who answered none abstains (\code{value} and
 \code{flagged} are \code{NA}).
 
-This index is standalone: \code{\link[=cier_screen]{cier_screen()}} does not run it, so call it directly.
+Not part of the default battery, but \code{cier_screen(checks = , pass = )} runs it as a
+full member, casting its own vote (a failed check is direct evidence, not another
+reading of the response pattern).
 }
 \section{What this catches}{
 

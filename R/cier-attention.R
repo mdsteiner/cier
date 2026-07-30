@@ -67,7 +67,9 @@ warn_attention_all_flagged <- function(value, flagged,
 #' neither pass nor failure; a respondent who answered none abstains (`value` and
 #' `flagged` are `NA`).
 #'
-#' This index is standalone: [cier_screen()] does not run it, so call it directly.
+#' Not part of the default battery, but `cier_screen(checks = , pass = )` runs it as a
+#' full member, casting its own vote (a failed check is direct evidence, not another
+#' reading of the response pattern).
 #'
 #' @section What this catches:
 #' Random responders, and agreement / extreme straightliners whose constant answer

@@ -65,3 +65,43 @@
         cier_ht: needs item metadata (items = NULL)
       
 
+# print tags the opt-in members with their vote groups
+
+    Code
+      print(sc)
+    Output
+      -- cier_screen -----------------------------------------------------------------
+      13 indices on 300 respondents; 8 votes after collapsing shared constructs.
+      
+      Per-index flags (transparent; not independent votes):
+        cier_longstring            0 / 300 (0.0%)  [straightlining]
+        cier_irv                   15 / 300 (5.0%)  [straightlining]
+        cier_even_odd              45 / 300 (15.0%)  [consistency]
+        cier_personal_reliability  15 / 300 (5.0%)  [consistency]
+        cier_psychsyn              -- / 0 (cutoff unresolved)  *
+        cier_psychant              -- / 0 (cutoff unresolved)  *
+        cier_mahalanobis           0 / 300 (0.0%)
+        cier_person_total          15 / 300 (5.0%)
+        cier_autocorrelation       15 / 300 (5.0%)  [straightlining]
+        cier_lazr                  15 / 300 (5.0%)  [straightlining]
+        cier_total_time            15 / 300 (5.0%)  [timing]
+        cier_page_time             46 / 300 (15.3%)  [timing]
+        cier_attention             109 / 300 (36.3%)
+      
+      Notes:
+        * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.19); see cier_psychsyn_critval()
+        * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.198); see cier_psychsyn_critval(antonym = TRUE)
+      
+      Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes resolved a cutoff):
+        flagged by >= 1 vote: 197 / 300 (65.7%); baseline 64.9%
+        flagged by >= 2 votes: 65 / 300 (21.7%); baseline 22.0%
+        flagged by >= 3 votes: 10 / 300 (3.3%); baseline 3.8%
+        flagged by >= 4 votes: 1 / 300 (0.3%); baseline 0.3%
+        flagged by >= 5 votes: 0 / 300 (0.0%); baseline <0.1%
+        flagged by >= 6 votes: 0 / 300 (0.0%); baseline 0.0%
+        Attentive samples overlap above this baseline too, so a gap is not by itself
+        evidence of careless responding; see ?cier_screen.
+      
+      Skipped: 0
+      
+

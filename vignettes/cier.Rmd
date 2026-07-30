@@ -29,9 +29,9 @@ indices; each one scores every respondent and flags a tail through a cutoff rule
   designed in.
 
 `cier_screen()` runs the ten-index response-pattern battery in one call. The
-sequence, timing, and direct indices are standalone functions for now -- the
-sections below show each one -- pending an evaluation of what they add to the
-screen's votes.
+sequence, timing, and direct indices stay out of that default -- the sections
+below show each one on its own -- but the screen runs them as full voting members
+once you hand it what they read.
 
 ## The example data
 
@@ -167,7 +167,7 @@ unevenly:
   range changes between blocks, so the consistency indices score them (as
   highly consistent) instead of abstaining. `cier_longstring` and `cier_irv`
   still catch them -- another reason the screen runs the indices as a battery.
-- **The standalone sequence indices want same-format blocks.** Gottfried et
+- **The sequence indices want same-format blocks.** Gottfried et
   al. (2022) state for `cier_autocorrelation` that "only questions with the
   same answer scales should be analyzed at one time"; on a mixed survey, score
   each same-format block in its own call.
@@ -277,26 +277,34 @@ check is the cheapest anchor a screen can have. An unanswered check
 contributes no evidence: cier counts failures among the checks a respondent
 answered, and a respondent who answered none abstains.
 
-## Combining standalone indices with the screen
+## Adding the timing, attention and sequence votes
 
-`cier_screen()` runs the ten-index response-pattern battery; the sequence
-(`cier_autocorrelation()`, `cier_lazr()`), timing, and direct families are
-**standalone** -- call them directly when their inputs are available. To
-weigh a standalone index alongside the screen, line its per-respondent flag up
-with the screen's construct-vote count and cross-tabulate:
+The five indices outside the default battery join the screen as ordinary
+members -- same flag table, same collapsed votes, same agreement diagnostic.
+A payload pulls its own index in (`seconds`, `page_seconds` + `items_per_page`,
+`checks` + `pass`); the sequence pair reads nothing but `resp`, so `methods`
+opts it in explicitly. `screen$methods` from the run above is the default
+battery's ids, which saves spelling all ten out:
 
 ```{r}
-votes <- rowSums(screen$votes)
-acor  <- cier_autocorrelation(resp)$flagged
-table(screen_2plus = votes >= 2, autocorrelation = acor)
+full <- cier_screen(resp, items,
+  methods = c(screen$methods, "cier_autocorrelation", "cier_lazr"),
+  checks = bfi_careless[, c("v_Bogus_Item", "v_IRI")],
+  pass = list(c(1, 2), 0),
+  control = list(cier_personal_reliability = list(seed = 1),
+                 cier_gnormed = list(seed = 1)))
+full
 ```
 
-Read it as **converging evidence, not extra votes**. Autocorrelation and Laz.R
-are repetition/pattern measures -- the same line of evidence as `cier_longstring`,
-which the screen already counts -- so dropping all three into one tally would
-triple-weight a single construct. Use a standalone index to corroborate a
-respondent the screen already flags, or to surface a periodic pattern the battery
-misses, then judge the combined evidence as a whole (just as you do the cutoff).
+Read the added votes for what they are. Autocorrelation and Laz.R are
+repetition/pattern measures -- the same line of evidence as `cier_longstring`
+and `cier_irv` -- so the screen fuses all four into the single `straightlining`
+vote instead of letting one construct cast four (on this dataset their pairwise
+phi runs 0.84-1.00, and between them they flag 26 respondents against
+longstring's own 25). Total and page time share a `timing` vote for the same
+reason. The attention checks vote alone: a failed check is direct evidence, not
+another reading of the response pattern -- and, as above, a partial and biased
+one, so it earns a vote rather than the last word.
 
 ## Choosing a cutoff is a ranking decision, not a calibration
 

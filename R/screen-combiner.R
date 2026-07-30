@@ -4,41 +4,16 @@
 # `flags` keeps NA, `votes` does not; agreement runs on the collapsed votes, never the
 # raw flags.
 
-# Abort on requested method ids the screen cannot run, distinguishing a
-# registered-but-not-screenable standalone index (call it directly) from an unknown id.
-# `all_methods` is the full internal method-spec vector.
-screen_unknown_methods_abort <- function(bad, all_methods, screenable, call) {
-  not_screenable <- intersect(bad, all_methods)
-  unknown <- setdiff(bad, all_methods)
-  msg <- character(0L)
-  if (length(not_screenable) > 0L) {
-    msg <- c(
-      msg,
-      "{cli::qty(not_screenable)}Method{?s} not run by {.fun cier_screen}: \\
-       {.val {not_screenable}}.",
-      "i" = "These are standalone indices -- call them directly, e.g. \\
-             {.code {not_screenable[[1L]]}(responses)}."
-    )
-  }
-  if (length(unknown) > 0L) {
-    unknown_lines <- c(
-      "{cli::qty(unknown)}Unknown method{?s}: {.val {unknown}}.",
-      "i" = "Screenable methods: {.val {screenable}}."
-    )
-    # First line is the abort header when alone, a bullet otherwise.
-    names(unknown_lines)[[1L]] <- if (length(not_screenable) > 0L) "x" else ""
-    msg <- c(msg, unknown_lines)
-  }
-  cier_abort("cier_error_input", msg,
-             data = list(arg = "methods", observed = bad), call = call)
-}
-
-# Resolve the run set: screenable method specs intersected with `methods` (NULL = all),
-# in method-spec order. An unrunnable id aborts (see screen_unknown_methods_abort).
-screen_resolve_methods <- function(methods, call) {
-  screenable <- cier_screenable_methods()
+# Resolve the run set, in method-spec order. `methods = NULL` takes the default battery
+# plus every index whose standalone payload the caller supplied -- a payload adds its
+# vote, nothing else does, so the two sequence indices (which need only `responses`) are
+# reachable through `methods` alone. A named id the registry does not know aborts; a
+# named id whose payload is absent is a skip, not an error (see screen_skip_reason).
+screen_resolve_methods <- function(methods, payloads, call) {
+  specs <- cier_method_specs()
   if (is.null(methods)) {
-    return(screenable)
+    supplied <- names(payloads)[!vapply(payloads, is.null, logical(1L))]
+    return(specs$method[specs$screen_default | specs$payload %in% supplied])
   }
   if (!is.character(methods) || anyNA(methods) || length(methods) == 0L) {
     cier_abort(
@@ -47,11 +22,61 @@ screen_resolve_methods <- function(methods, call) {
       data = list(arg = "methods"), call = call
     )
   }
-  bad <- setdiff(methods, screenable)
+  bad <- setdiff(methods, specs$method)
   if (length(bad) > 0L) {
-    screen_unknown_methods_abort(bad, cier_method_specs()$method, screenable, call)
+    cier_abort(
+      "cier_error_input",
+      c("{cli::qty(bad)}Unknown method{?s}: {.val {bad}}.",
+        "i" = "Screenable methods: {.val {specs$method}}."),
+      data = list(arg = "methods", observed = bad), call = call
+    )
   }
-  screenable[screenable %in% methods]            # method-spec order
+  specs$method[specs$method %in% methods]        # method-spec order
+}
+
+# Validate the standalone payloads against `responses`: each carries one row per
+# respondent, and `page_seconds` / `checks` each need their partner argument, so half a
+# pair is a mistake rather than an absent payload. The index wrappers own the rest of
+# the contract (positivity, coding, pass-set shape); this pins only what the screen
+# itself relies on to lay flags out side by side.
+screen_check_payloads <- function(responses, seconds, page_seconds, items_per_page,
+                                  checks, pass, call) {
+  screen_check_payload_pair(page_seconds, items_per_page, "page_seconds",
+                            "items_per_page", "cier_page_time", call)
+  screen_check_payload_pair(checks, pass, "checks", "pass", "cier_attention", call)
+  n <- nrow(responses)
+  screen_check_payload_rows(seconds, "seconds", n, call)
+  screen_check_payload_rows(page_seconds, "page_seconds", n, call)
+  screen_check_payload_rows(checks, "checks", n, call)
+  list(seconds = seconds, page_seconds = page_seconds,
+       items_per_page = items_per_page, checks = checks, pass = pass)
+}
+
+screen_check_payload_pair <- function(a, b, a_arg, b_arg, method, call) {
+  if (is.null(a) == is.null(b)) {
+    return(invisible(NULL))
+  }
+  have <- if (is.null(a)) b_arg else a_arg
+  want <- if (is.null(a)) a_arg else b_arg
+  cier_abort(
+    "cier_error_input",
+    c("{.arg {have}} was supplied without {.arg {want}}.",
+      "i" = "{.fun {method}} needs both -- give the pair, or neither."),
+    data = list(arg = want), call = call
+  )
+}
+
+screen_check_payload_rows <- function(payload, arg, n, call) {
+  if (is.null(payload) || NROW(payload) == n) {
+    return(invisible(NULL))
+  }
+  cier_abort(
+    "cier_error_input",
+    c("{.arg {arg}} must carry one entry per respondent.",
+      "x" = "Got {NROW(payload)} for the {n} respondent{?s} in {.arg responses}.",
+      "i" = "Subset every payload to the same respondents, in the same order."),
+    data = list(arg = arg, observed = NROW(payload), expected = n), call = call
+  )
 }
 
 # Resolve the method -> vote-group map over `selected`: `NULL` takes the registry,
@@ -118,7 +143,11 @@ screen_check_control <- function(control, selected, call) {
     cier_abort(
       "cier_error_input",
       c("{.arg control} names method{?s} not selected to run: {.val {bad}}.",
-        "i" = "Add it to {.arg methods}, or remove the override."),
+        # Naming a payload-gated index in `methods` alone only turns it into a
+        # skip, so point at the payload instead of sending the caller in a circle.
+        "i" = "Supply its payload ({.arg seconds}, {.arg page_seconds}, \\
+               {.arg checks}), or add it to {.arg methods}, or remove the \\
+               override."),
       data = list(arg = "control", observed = bad), call = call
     )
   }
@@ -129,15 +158,16 @@ screen_check_control <- function(control, selected, call) {
 }
 
 # Validate one control entry's arguments against the target index's formals: every
-# element named, every name a real argument (excluding the screen-supplied `responses`
-# / `items`). Turns a typo into a typed error rather than an opaque do.call failure.
+# element named, every name a real argument (excluding the ones the screen supplies
+# itself). Turns a typo into a typed error rather than an opaque do.call failure.
 check_control_args <- function(method, args, call) {
   if (length(args) == 0L) {
     return(invisible(NULL))
   }
   nms <- names(args)
   check_unique_names(nms, "control", call = call)
-  allowed <- setdiff(names(formals(match.fun(method))), c("responses", "items"))
+  allowed <- setdiff(names(formals(match.fun(method))),
+                     cier_method_payload_args(method))
   bad <- setdiff(nms, allowed)
   if (length(bad) > 0L) {
     cier_abort(
@@ -153,13 +183,33 @@ check_control_args <- function(method, args, call) {
   invisible(NULL)
 }
 
-# The structural skip reason for one method, or NA when eligible to run. Missing `items`
-# gates metadata indices; a malformed `items` is NOT a skip (the index's error propagates).
-screen_skip_reason <- function(method, items) {
-  if (method %in% cier_methods_requiring_items() && is.null(items)) {
-    return("needs item metadata (items = NULL)")
+# Everything cier_screen() can hand an index, keyed by argument name. The skip test and
+# the call builder both read the run set out of this, so they cannot disagree about what
+# was supplied.
+screen_supplied_args <- function(responses, items, payloads) {
+  c(list(responses = responses, items = items), payloads)
+}
+
+# How a skip names the payload it wanted, keyed by the payload kind -- which is also the
+# name of the argument that leads it (see .cier_payload_args).
+.cier_payload_labels <- c(items = "item metadata", seconds = "completion times",
+                          page_seconds = "page times", checks = "attention checks")
+
+# The structural skip reason for one method, or NA when eligible to run. A payload the
+# caller did not supply gates its index -- item metadata, completion times, page times,
+# attention checks -- so a member named in `methods` without its data is recorded with a
+# reason rather than aborting the battery. A malformed payload is NOT a skip (the
+# index's error propagates).
+screen_skip_reason <- function(method, responses, items, payloads) {
+  supplied <- screen_supplied_args(responses, items, payloads)
+  needed <- cier_method_payload_args(method)
+  absent <- needed[vapply(supplied[needed], is.null, logical(1L))]
+  if (length(absent) == 0L) {
+    return(NA_character_)
   }
-  NA_character_
+  # The pair payloads arrive whole or not at all (screen_check_payload_pair), so the
+  # first absent argument is always the payload kind's leading one.
+  sprintf("needs %s (%s = NULL)", .cier_payload_labels[[absent[[1L]]]], absent[[1L]])
 }
 
 # One-line note for a "0 / 0" pair-index line, from the captured cier_warning_no_pairs
@@ -178,10 +228,14 @@ screen_no_pairs_note <- function(data) {
   )
 }
 
+# The other ways a percentile index's cutoff can be set: splicing a battery-wide `fpr`
+# alongside any of them would trip the wrapper's mutually-exclusive guard.
+.cier_rival_cutoff_args <- c("cutoff", "frac_median", "kneedle")
+
 # Forward a battery-wide `fpr` to percentile-default indices only; Mahalanobis `alpha`,
-# longstring `frac`, and Gnormed nominal stay on their own scales. A per-index `control`
-# `fpr` (or a literal `cutoff`, mutually exclusive in the wrapper) wins. Validated
-# here, before the wrapper sees it.
+# longstring `frac`, page-time / attention counts, and the Gnormed nominal stay on their
+# own scales. A per-index `control` `fpr` (or a rival cutoff knob) wins. Validated here,
+# before the wrapper sees it.
 screen_apply_fpr <- function(control, selected, fpr, call) {
   if (is.null(fpr)) {
     return(control)
@@ -189,7 +243,11 @@ screen_apply_fpr <- function(control, selected, fpr, call) {
   check_open_unit(fpr, "fpr", call = call)
   for (m in intersect(selected, cier_percentile_methods())) {
     args <- control[[m]]
-    if (is.null(args$fpr) && is.null(args$cutoff)) {
+    rivals <- args[intersect(names(args), .cier_rival_cutoff_args)]
+    # `kneedle = FALSE` sets no cutoff, so it must not block the forward.
+    set <- vapply(rivals, function(v) !is.null(v) && !identical(v, FALSE),
+                  logical(1L))
+    if (is.null(args$fpr) && !any(set)) {
       args$fpr <- fpr
       control[[m]] <- args
     }
@@ -211,12 +269,10 @@ capture_abstention <- function(cap, w) {
   invisible(NULL)
 }
 
-screen_call_index <- function(method, responses, items, args) {
-  base <- if (method %in% cier_methods_requiring_items()) {
-    list(responses, items)
-  } else {
-    list(responses)
-  }
+screen_call_index <- function(method, responses, items, payloads, args) {
+  supplied <- screen_supplied_args(responses, items, payloads)
+  # Positional: .cier_payload_args holds each index's argument order.
+  base <- unname(supplied[cier_method_payload_args(method)])
   # Environment accumulator captures the handler payloads without `<<-`.
   cap <- new.env(parent = emptyenv())
   cap$note <- NULL

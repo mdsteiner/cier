@@ -33,7 +33,10 @@
 #' throughout. Biemann et al. recommend at least 20 items; score each same-format block
 #' of a mixed-format survey in a separate call.
 #'
-#' Standalone: [cier_screen()] does not run it, so call it directly.
+#' Not part of the default battery. It needs no payload beyond `responses`, so nothing
+#' signals intent -- opt in with `cier_screen(methods = )`, where it shares the
+#' `straightlining` vote with [cier_longstring()], [cier_irv()] and
+#' [cier_autocorrelation()] rather than adding a fourth reading of the same construct.
 #'
 #' @section What this catches:
 #' Predictable / repetitive responding -- straightlining, locking, diagonal-lining,

@@ -1,16 +1,28 @@
 # Internal (not a public registry): per-method cutoff defaults, flag direction,
-# screen membership, vote grouping, and whether the index requires item metadata.
+# default-battery membership, vote grouping, and which payload the screen must supply.
+#
+# `screen_default` is the battery cier_screen() runs unasked. The rest join it when
+# their payload arrives (seconds / page times / checks) or when `methods` names them
+# (the two sequence indices, which need only `responses`).
 #
 # `vote_group` fuses indices that measure one construct so it casts one vote. Measured
 # phi between flag vectors, on bfi_careless / cier_simulate(prevalence = 0.2):
-#   longstring-irv    0.89 / 0.97  one construct (response-range compression) -> merged
+#   straightlining    0.70-1.00    longstring, irv, autocorrelation and lazr are one
+#                                  construct (repetitive, range-compressed responding).
+#                                  On bfi_careless they flag 26 distinct respondents
+#                                  between them (25 / 20 / 20 / 20 apiece) -> merged
+#   timing            0.39 / 0.52  total_time and page_time; phi sits at its ceiling
+#                                  for these marginals because every total_time flag is
+#                                  also a page_time flag on both samples -> merged
 #   psychsyn-psychant 0.17 / 0.12  one pairing method, but the synonym and antonym
 #                                  tails catch different people -> separate votes.
 #                                  Scored at critical_r = 0.3: at the default 0.6
 #                                  neither index finds a pair on either sample.
 #   gnormed-ht        0.23 / 0.04  both nonparametric person-fit, yet they agree barely
 #                                  above chance -> separate votes
-# Users can override the grouping per call: cier_screen(vote_group = ).
+# The `straightlining` label names the group's canonical case; autocorrelation and lazr
+# also fire on seesaw / diagonal patterns. Users can override the grouping per call:
+# cier_screen(vote_group = ).
 
 .cier_method_specs <- data.frame(
   method = c(
@@ -81,7 +93,7 @@
     "upper",
     "upper"
   ),
-  screenable = c(
+  screen_default = c(
     TRUE,
     TRUE,
     TRUE,
@@ -109,30 +121,47 @@
     "cier_person_total",
     "cier_gnormed",
     "cier_ht",
-    "cier_autocorrelation",
-    "cier_lazr",
-    "cier_total_time",
-    "cier_page_time",
+    "straightlining",
+    "straightlining",
+    "timing",
+    "timing",
     "cier_attention"
   ),
-  requires_items = c(
-    FALSE,
-    FALSE,
-    TRUE,
-    TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    TRUE,
-    TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE
+  payload = c(
+    "responses",
+    "responses",
+    "items",
+    "items",
+    "responses",
+    "responses",
+    "responses",
+    "responses",
+    "items",
+    "items",
+    "responses",
+    "responses",
+    "seconds",
+    "page_seconds",
+    "checks"
   ),
   stringsAsFactors = FALSE
+)
+
+# The payload kinds a method spec may declare, and the arguments cier_screen() supplies
+# for each: `responses` (+ `items`) from the screen's own data, or one of the standalone
+# payloads. One spelling -- the call builder splices these values, the skip-reason test
+# asks which are NULL, and check_control_args() excludes them from `control`.
+#
+# ORDER IS THE INDEX'S ARGUMENT ORDER: screen_call_index() splices the values
+# positionally, so c("checks", "pass") calls cier_attention(checks, pass). The leading
+# element also names the payload in a skip reason (.cier_payload_labels), so it must
+# match the kind's own name.
+.cier_payload_args <- list(
+  responses    = "responses",
+  items        = c("responses", "items"),
+  seconds      = "seconds",
+  page_seconds = c("page_seconds", "items_per_page"),
+  checks       = c("checks", "pass")
 )
 
 cier_method_specs <- function() {
@@ -148,7 +177,7 @@ validate_cier_method_specs <- function(x) {
 
 validate_cier_method_spec_schema <- function(x) {
   required <- c("method", "default_cutoff_method", "default_cutoff_value",
-                "flag_direction", "screenable", "vote_group", "requires_items")
+                "flag_direction", "screen_default", "vote_group", "payload")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -181,8 +210,12 @@ validate_cier_method_spec_values <- function(x) {
       "Probability cutoff defaults must be inside the open unit interval."
     )
   }
-  if (anyNA(x$screenable) || anyNA(x$requires_items)) {
+  if (anyNA(x$screen_default) || !is.logical(x$screen_default)) {
     cier_abort("cier_error_state", "Method flags must be non-missing logicals.")
+  }
+  if (anyNA(x$payload) ||
+        length(setdiff(x$payload, names(.cier_payload_args))) > 0L) {
+    cier_abort("cier_error_state", "Unknown method payload kind.")
   }
   if (anyNA(x$vote_group) || any(!nzchar(x$vote_group))) {
     cier_abort("cier_error_state", "Method vote groups must be non-missing.")
@@ -206,19 +239,24 @@ cier_method_spec <- function(method, call = rlang::caller_env()) {
   specs[idx, , drop = FALSE]
 }
 
-cier_screenable_methods <- function() {
+# The battery cier_screen() runs when the caller names no `methods`; the remaining
+# indices join it only through a supplied payload or an explicit `methods` (see
+# screen_resolve_methods).
+cier_default_screen_methods <- function() {
   specs <- cier_method_specs()
-  specs$method[specs$screenable]
-}
-
-cier_standalone_methods <- function() {
-  specs <- cier_method_specs()
-  specs$method[!specs$screenable]
+  specs$method[specs$screen_default]
 }
 
 cier_methods_requiring_items <- function() {
   specs <- cier_method_specs()
-  specs$method[specs$requires_items]
+  specs$method[specs$payload == "items"]
+}
+
+# The arguments cier_screen() supplies itself when it calls `method` (vectorised over
+# methods is not needed: every caller asks about one).
+cier_method_payload_args <- function(method) {
+  specs <- cier_method_specs()
+  .cier_payload_args[[specs$payload[[match(method, specs$method)]]]]
 }
 
 cier_percentile_methods <- function() {

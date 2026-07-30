@@ -64,7 +64,10 @@ so the index is meaningful only in administration order with the same options
 throughout. Biemann et al. recommend at least 20 items; score each same-format block
 of a mixed-format survey in a separate call.
 
-Standalone: \code{\link[=cier_screen]{cier_screen()}} does not run it, so call it directly.
+Not part of the default battery. It needs no payload beyond \code{responses}, so nothing
+signals intent -- opt in with \code{cier_screen(methods = )}, where it shares the
+\code{straightlining} vote with \code{\link[=cier_longstring]{cier_longstring()}}, \code{\link[=cier_irv]{cier_irv()}} and
+\code{\link[=cier_autocorrelation]{cier_autocorrelation()}} rather than adding a fourth reading of the same construct.
 }
 \section{What this catches}{
 

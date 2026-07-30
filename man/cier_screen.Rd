@@ -10,7 +10,12 @@ cier_screen(
   methods = NULL,
   control = list(),
   fpr = NULL,
-  vote_group = NULL
+  vote_group = NULL,
+  seconds = NULL,
+  page_seconds = NULL,
+  items_per_page = NULL,
+  checks = NULL,
+  pass = NULL
 )
 }
 \arguments{
@@ -27,7 +32,13 @@ silently corrupts every index).}
 indices with a recorded reason.}
 
 \item{methods}{Optional character vector of method ids to run. \code{NULL} (default) runs
-every screenable index. An unknown id is a typed error listing the screenable ids.}
+the ten-index default battery plus any index whose payload you supplied. Name a
+method here to opt it in (\code{\link[=cier_autocorrelation]{cier_autocorrelation()}}, \code{\link[=cier_lazr]{cier_lazr()}}) or to run a
+subset; an earlier screen's \verb{$methods} saves spelling the battery out, as in
+\code{methods = c(screen$methods, "cier_lazr")} -- but \verb{$methods} lists the indices
+that \emph{ran}, so anything that screen skipped stays out of the new one. An unknown
+id is a typed error listing the known ids; a known id whose payload is absent is
+skipped with a reason.}
 
 \item{control}{Optional named list of per-index argument overrides, keyed by method
 id; each entry is a list of arguments forwarded to that index (e.g. \code{fpr}, \code{alpha},
@@ -37,9 +48,10 @@ methods.}
 \item{fpr}{Optional battery-wide target false-positive tail mass in \verb{(0, 1)},
 forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
 one call. \code{NULL} (default) leaves each index at its own default. The Mahalanobis
-chi-square \code{alpha}, longstring \code{frac}, and Gnormed Monte-Carlo nominal live on their
-own scales and are not moved (tune via \code{control}). A per-index \code{control} entry
-setting \code{fpr} or a literal \code{cutoff} wins.}
+chi-square \code{alpha}, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
+longstring (\code{frac}), \code{\link[=cier_page_time]{cier_page_time()}} and \code{\link[=cier_attention]{cier_attention()}} live on their own
+scales and are not moved (tune via \code{control}). A per-index \code{control} entry setting
+\code{fpr}, a literal \code{cutoff}, or another cutoff knob (\code{frac_median}, \code{kneedle}) wins.}
 
 \item{vote_group}{Optional named character vector mapping method ids to vote-group
 labels, overriding the package defaults (see \emph{The combiner} above) so you can
@@ -48,6 +60,17 @@ justify your own grouping -- e.g.
 label cast one vote; a method with a label of its own votes alone. Every method
 being run must appear, and every name must be a known method id (both are typed
 errors). \code{NULL} (default) uses the registry.}
+
+\item{seconds}{Optional numeric vector of total completion times in seconds, one per
+respondent; supplying it adds the \code{\link[=cier_total_time]{cier_total_time()}} vote.}
+
+\item{page_seconds, items_per_page}{Optional per-page total times (an
+\verb{n x pages} matrix, seconds) and the declared item count per page; supplying both
+adds the \code{\link[=cier_page_time]{cier_page_time()}} vote. Give the pair or neither.}
+
+\item{checks, pass}{Optional attention-check responses (one row per respondent, one
+column per check) and the list of passing values per check; supplying both adds
+the \code{\link[=cier_attention]{cier_attention()}} vote. Give the pair or neither.}
 }
 \value{
 A \code{cier_screen}: a list with \code{indices} (the per-index \code{cier_index} objects
@@ -69,16 +92,38 @@ index directly. It produces no single careless/not label -- it reports the count
 flagged constructs and the agreement diagnostic, and the researcher thresholds.
 }
 \details{
-\strong{What runs.} Ten screenable indices run in package order. Six need only
+\strong{What runs by default.} Ten indices run in package order. Six need only
 \code{responses} (\code{\link[=cier_longstring]{cier_longstring()}}, \code{\link[=cier_irv]{cier_irv()}}, \code{\link[=cier_psychsyn]{cier_psychsyn()}},
 \code{\link[=cier_psychant]{cier_psychant()}}, \code{\link[=cier_mahalanobis]{cier_mahalanobis()}}, \code{\link[=cier_person_total]{cier_person_total()}}); four also need
 \code{items} (\code{\link[=cier_even_odd]{cier_even_odd()}}, \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}},
-\code{\link[=cier_ht]{cier_ht()}}). Standalone indices (e.g. \code{\link[=cier_autocorrelation]{cier_autocorrelation()}}) are not run.
-\verb{$skipped} records, with a reason, each metadata index when \code{items} is \code{NULL} and
-any index hitting a typed backend limit on otherwise-valid data (the single-\code{Ncat}
-contract for \code{\link[=cier_gnormed]{cier_gnormed()}} on mixed formats), so one index's limit never aborts
-the battery. A genuinely malformed \code{items} frame is not skipped -- its typed error
-surfaces.
+\code{\link[=cier_ht]{cier_ht()}}). \verb{$skipped} records, with a reason, each metadata index when \code{items} is
+\code{NULL} and any index hitting a typed backend limit on otherwise-valid data (the
+single-\code{Ncat} contract for \code{\link[=cier_gnormed]{cier_gnormed()}} on mixed formats), so one index's limit
+never aborts the battery. A genuinely malformed \code{items} frame is not skipped -- its
+typed error surfaces.
+
+\strong{Adding the timing, attention and sequence votes.} Five further indices read data
+the response matrix does not carry, or duplicate a construct the battery already
+counts, so none of them joins the default run. Supply a payload and its index runs
+as a full member -- in \verb{$indices}, \verb{$flags}, \verb{$votes}, \verb{$agreement}, the printed
+table, and \code{control} -- exactly like any other:\tabular{lll}{
+   argument(s) \tab index \tab vote \cr
+   \code{seconds} \tab \code{\link[=cier_total_time]{cier_total_time()}} \tab \code{timing} \cr
+   \code{page_seconds} + \code{items_per_page} \tab \code{\link[=cier_page_time]{cier_page_time()}} \tab \code{timing} \cr
+   \code{checks} + \code{pass} \tab \code{\link[=cier_attention]{cier_attention()}} \tab \code{cier_attention} \cr
+}
+
+
+The two sequence indices (\code{\link[=cier_autocorrelation]{cier_autocorrelation()}}, \code{\link[=cier_lazr]{cier_lazr()}}) need only
+\code{responses}, so nothing signals intent for them: name them in \code{methods} to opt in.
+Naming any of the five in \code{methods} without its payload records a skip with a reason
+rather than aborting. Every payload must carry one row per respondent (a differing
+count is a typed error) \strong{in the row order of \code{responses}} -- nothing can verify
+the order for you, so subset and sort every payload alongside \code{responses}.
+
+Goldammer et al. (2024) rank direct measures above the whole indirect battery, and
+Ward & Meade (2023) call total completion time the strongest single signal on fully
+careless protocols, so supply these payloads when the survey platform exported them.
 
 \strong{Mixed response formats.} Only \code{\link[=cier_gnormed]{cier_gnormed()}} requires a single number of
 response categories across items (Niessen et al., 2016), so the screen skips it on
@@ -99,15 +144,22 @@ null) for reproducibility.
 \strong{The combiner (transparent, no model).} Each index contributes one per-respondent
 flag (\verb{$flags}, a respondent x index table, \code{NA} where the index abstains).
 Correlated indices then collapse to one vote: those sharing a vote group fuse into a
-single vote firing when any member flagged the respondent. Two groups are shared by
-default, so the ten indices cast eight votes:
+single vote firing when any member flagged the respondent. Two groups are shared in
+the default battery, so its ten indices cast eight votes; a third opens up once the
+timing payloads arrive:
 \itemize{
 \item \code{consistency} -- \code{\link[=cier_even_odd]{cier_even_odd()}} + \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, one
 internal-consistency construct.
-\item \code{straightlining} -- \code{\link[=cier_longstring]{cier_longstring()}} + \code{\link[=cier_irv]{cier_irv()}}, one response-range
-compression construct. They flag near-identical people: phi = 0.89 on
-\code{bfi_careless}, where every one of the 20 IRV-flagged respondents was also
-longstring-flagged, and 0.97 on a 20\%-careless \code{\link[=cier_simulate]{cier_simulate()}} sample.
+\item \code{straightlining} -- \code{\link[=cier_longstring]{cier_longstring()}} + \code{\link[=cier_irv]{cier_irv()}}, plus
+\code{\link[=cier_autocorrelation]{cier_autocorrelation()}} and \code{\link[=cier_lazr]{cier_lazr()}} when opted in: one construct,
+repetitive and range-compressed responding. All four flag near-identical people
+(pairwise phi 0.84-1.00 on \code{bfi_careless}, 0.70-1.00 on a 20\%-careless
+\code{\link[=cier_simulate]{cier_simulate()}} sample); on \code{bfi_careless} they flag 26 distinct respondents
+between them, against 25 for longstring alone.
+\item \code{timing} -- \code{\link[=cier_total_time]{cier_total_time()}} + \code{\link[=cier_page_time]{cier_page_time()}} when their payloads arrive.
+Every total-time flag was also a page-time flag on both simulated samples, so the
+whole-survey floor adds no one the page-level floor missed; a speeder casts one
+vote, not two.
 }
 
 Two pairs were examined and deliberately left as separate votes: \code{\link[=cier_psychsyn]{cier_psychsyn()}} /
@@ -115,8 +167,10 @@ Two pairs were examined and deliberately left as separate votes: \code{\link[=ci
 different people -- phi = 0.17 / 0.12 on those two samples, scored at
 \code{critical_r = 0.3}, since at the default 0.6 neither index finds a pair on either)
 and \code{\link[=cier_gnormed]{cier_gnormed()}} / \code{\link[=cier_ht]{cier_ht()}} (both nonparametric person-fit, phi = 0.23 /
-0.04). Pass \code{vote_group} to impose your own grouping. Collapsed votes are in
-\verb{$votes}; flagged constructs per respondent is \code{rowSums(votes)}.
+0.04). \code{\link[=cier_attention]{cier_attention()}} votes alone: a failed check is direct evidence, not
+another reading of the response pattern. Pass \code{vote_group} to impose your own
+grouping. Collapsed votes are in \verb{$votes}; flagged constructs per respondent is
+\code{rowSums(votes)}.
 
 \strong{The vote count under missing data.} An index that abstains for a respondent counts
 as not flagged, never as a missing vote. The denominator is the number of vote groups

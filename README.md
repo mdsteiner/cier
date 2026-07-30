@@ -17,8 +17,8 @@ survey data using **indirect, response-pattern indices**. It favours a
 small, validated set of indices and an auditable flagging layer with a
 user-set target flag rate over a large method count – every number
 traces to a paper or a trusted package. The core battery follows the
-indirect indices evaluated by Goldammer et al. (2024); standalone
-sequence, timing, and attention-check indices complement it.
+indirect indices evaluated by Goldammer et al. (2024); sequence, timing,
+and attention-check indices join it on request.
 
 ## The indices
 
@@ -39,18 +39,23 @@ sequence, timing, and attention-check indices complement it.
 the suggested `PerFit` and `mokken` packages are used only as the tests’
 parity oracles.
 
-Five further indices are standalone functions – `cier_screen()` does not
-run them (yet): they read inputs the response matrix does not carry
-(timestamps, check keys) or overlap with the battery in ways still being
-evaluated.
+Five further indices sit outside that default battery: they read inputs
+the response matrix does not carry (timestamps, check keys), or
+re-measure a construct the battery already counts. Call any of them
+directly, or hand `cier_screen()` the payload and it runs them as full
+voting members.
 
-| Index | Function | Family | Flags | Default cutoff |
+| Index | Function | Joins the screen via | Flags | Default cutoff |
 |----|----|----|----|----|
-| Autocorrelation | `cier_autocorrelation` | sequence pattern | repetitive / periodic answers | 5% percentile |
-| Laz.R (Markov predictability) | `cier_lazr` | sequence pattern | predictable transitions | 5% percentile |
-| Total time | `cier_total_time` | timing | fast completion | 5% percentile (lower) |
-| Page time | `cier_page_time` | timing | pages under 2 s/item | any rapid page |
-| Attention checks | `cier_attention` | direct | failed checks | any failed check |
+| Autocorrelation | `cier_autocorrelation` | `methods =` | repetitive / periodic answers | 5% percentile |
+| Laz.R (Markov predictability) | `cier_lazr` | `methods =` | predictable transitions | 5% percentile |
+| Total time | `cier_total_time` | `seconds =` | fast completion | 5% percentile (lower) |
+| Page time | `cier_page_time` | `page_seconds =`, `items_per_page =` | pages under 2 s/item | any rapid page |
+| Attention checks | `cier_attention` | `checks =`, `pass =` | failed checks | any failed check |
+
+Autocorrelation and Laz.R measure the same construct as longstring and
+IRV, so all four share one `straightlining` vote; total and page time
+share a `timing` vote; a failed attention check votes on its own.
 
 ## Installation
 

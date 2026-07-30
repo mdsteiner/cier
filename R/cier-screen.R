@@ -27,16 +27,38 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' flagged constructs and the agreement diagnostic, and the researcher thresholds.
 #'
 #' @details
-#' **What runs.** Ten screenable indices run in package order. Six need only
+#' **What runs by default.** Ten indices run in package order. Six need only
 #' `responses` ([cier_longstring()], [cier_irv()], [cier_psychsyn()],
 #' [cier_psychant()], [cier_mahalanobis()], [cier_person_total()]); four also need
 #' `items` ([cier_even_odd()], [cier_personal_reliability()], [cier_gnormed()],
-#' [cier_ht()]). Standalone indices (e.g. [cier_autocorrelation()]) are not run.
-#' `$skipped` records, with a reason, each metadata index when `items` is `NULL` and
-#' any index hitting a typed backend limit on otherwise-valid data (the single-`Ncat`
-#' contract for [cier_gnormed()] on mixed formats), so one index's limit never aborts
-#' the battery. A genuinely malformed `items` frame is not skipped -- its typed error
-#' surfaces.
+#' [cier_ht()]). `$skipped` records, with a reason, each metadata index when `items` is
+#' `NULL` and any index hitting a typed backend limit on otherwise-valid data (the
+#' single-`Ncat` contract for [cier_gnormed()] on mixed formats), so one index's limit
+#' never aborts the battery. A genuinely malformed `items` frame is not skipped -- its
+#' typed error surfaces.
+#'
+#' **Adding the timing, attention and sequence votes.** Five further indices read data
+#' the response matrix does not carry, or duplicate a construct the battery already
+#' counts, so none of them joins the default run. Supply a payload and its index runs
+#' as a full member -- in `$indices`, `$flags`, `$votes`, `$agreement`, the printed
+#' table, and `control` -- exactly like any other:
+#'
+#' | argument(s) | index | vote |
+#' |---|---|---|
+#' | `seconds` | [cier_total_time()] | `timing` |
+#' | `page_seconds` + `items_per_page` | [cier_page_time()] | `timing` |
+#' | `checks` + `pass` | [cier_attention()] | `cier_attention` |
+#'
+#' The two sequence indices ([cier_autocorrelation()], [cier_lazr()]) need only
+#' `responses`, so nothing signals intent for them: name them in `methods` to opt in.
+#' Naming any of the five in `methods` without its payload records a skip with a reason
+#' rather than aborting. Every payload must carry one row per respondent (a differing
+#' count is a typed error) **in the row order of `responses`** -- nothing can verify
+#' the order for you, so subset and sort every payload alongside `responses`.
+#'
+#' Goldammer et al. (2024) rank direct measures above the whole indirect battery, and
+#' Ward & Meade (2023) call total completion time the strongest single signal on fully
+#' careless protocols, so supply these payloads when the survey platform exported them.
 #'
 #' **Mixed response formats.** Only [cier_gnormed()] requires a single number of
 #' response categories across items (Niessen et al., 2016), so the screen skips it on
@@ -58,23 +80,32 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' **The combiner (transparent, no model).** Each index contributes one per-respondent
 #' flag (`$flags`, a respondent x index table, `NA` where the index abstains).
 #' Correlated indices then collapse to one vote: those sharing a vote group fuse into a
-#' single vote firing when any member flagged the respondent. Two groups are shared by
-#' default, so the ten indices cast eight votes:
+#' single vote firing when any member flagged the respondent. Two groups are shared in
+#' the default battery, so its ten indices cast eight votes; a third opens up once the
+#' timing payloads arrive:
 #'
 #' - `consistency` -- [cier_even_odd()] + [cier_personal_reliability()], one
 #'   internal-consistency construct.
-#' - `straightlining` -- [cier_longstring()] + [cier_irv()], one response-range
-#'   compression construct. They flag near-identical people: phi = 0.89 on
-#'   `bfi_careless`, where every one of the 20 IRV-flagged respondents was also
-#'   longstring-flagged, and 0.97 on a 20%-careless [cier_simulate()] sample.
+#' - `straightlining` -- [cier_longstring()] + [cier_irv()], plus
+#'   [cier_autocorrelation()] and [cier_lazr()] when opted in: one construct,
+#'   repetitive and range-compressed responding. All four flag near-identical people
+#'   (pairwise phi 0.84-1.00 on `bfi_careless`, 0.70-1.00 on a 20%-careless
+#'   [cier_simulate()] sample); on `bfi_careless` they flag 26 distinct respondents
+#'   between them, against 25 for longstring alone.
+#' - `timing` -- [cier_total_time()] + [cier_page_time()] when their payloads arrive.
+#'   Every total-time flag was also a page-time flag on both simulated samples, so the
+#'   whole-survey floor adds no one the page-level floor missed; a speeder casts one
+#'   vote, not two.
 #'
 #' Two pairs were examined and deliberately left as separate votes: [cier_psychsyn()] /
 #' [cier_psychant()] (one pairing method, but the synonym and antonym tails catch
 #' different people -- phi = 0.17 / 0.12 on those two samples, scored at
 #' `critical_r = 0.3`, since at the default 0.6 neither index finds a pair on either)
 #' and [cier_gnormed()] / [cier_ht()] (both nonparametric person-fit, phi = 0.23 /
-#' 0.04). Pass `vote_group` to impose your own grouping. Collapsed votes are in
-#' `$votes`; flagged constructs per respondent is `rowSums(votes)`.
+#' 0.04). [cier_attention()] votes alone: a failed check is direct evidence, not
+#' another reading of the response pattern. Pass `vote_group` to impose your own
+#' grouping. Collapsed votes are in `$votes`; flagged constructs per respondent is
+#' `rowSums(votes)`.
 #'
 #' **The vote count under missing data.** An index that abstains for a respondent counts
 #' as not flagged, never as a missing vote. The denominator is the number of vote groups
@@ -141,7 +172,13 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   `NULL` (default) runs only the six matrix-only indices and skips the four metadata
 #'   indices with a recorded reason.
 #' @param methods Optional character vector of method ids to run. `NULL` (default) runs
-#'   every screenable index. An unknown id is a typed error listing the screenable ids.
+#'   the ten-index default battery plus any index whose payload you supplied. Name a
+#'   method here to opt it in ([cier_autocorrelation()], [cier_lazr()]) or to run a
+#'   subset; an earlier screen's `$methods` saves spelling the battery out, as in
+#'   `methods = c(screen$methods, "cier_lazr")` -- but `$methods` lists the indices
+#'   that *ran*, so anything that screen skipped stays out of the new one. An unknown
+#'   id is a typed error listing the known ids; a known id whose payload is absent is
+#'   skipped with a reason.
 #' @param control Optional named list of per-index argument overrides, keyed by method
 #'   id; each entry is a list of arguments forwarded to that index (e.g. `fpr`, `alpha`,
 #'   `cutoff`, `seed`, `critical_r`, `n_resamples`). Names must be among the selected
@@ -149,9 +186,10 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' @param fpr Optional battery-wide target false-positive tail mass in `(0, 1)`,
 #'   forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
 #'   one call. `NULL` (default) leaves each index at its own default. The Mahalanobis
-#'   chi-square `alpha`, longstring `frac`, and Gnormed Monte-Carlo nominal live on their
-#'   own scales and are not moved (tune via `control`). A per-index `control` entry
-#'   setting `fpr` or a literal `cutoff` wins.
+#'   chi-square `alpha`, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
+#'   longstring (`frac`), [cier_page_time()] and [cier_attention()] live on their own
+#'   scales and are not moved (tune via `control`). A per-index `control` entry setting
+#'   `fpr`, a literal `cutoff`, or another cutoff knob (`frac_median`, `kneedle`) wins.
 #' @param vote_group Optional named character vector mapping method ids to vote-group
 #'   labels, overriding the package defaults (see *The combiner* above) so you can
 #'   justify your own grouping -- e.g.
@@ -159,6 +197,14 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   label cast one vote; a method with a label of its own votes alone. Every method
 #'   being run must appear, and every name must be a known method id (both are typed
 #'   errors). `NULL` (default) uses the registry.
+#' @param seconds Optional numeric vector of total completion times in seconds, one per
+#'   respondent; supplying it adds the [cier_total_time()] vote.
+#' @param page_seconds,items_per_page Optional per-page total times (an
+#'   `n x pages` matrix, seconds) and the declared item count per page; supplying both
+#'   adds the [cier_page_time()] vote. Give the pair or neither.
+#' @param checks,pass Optional attention-check responses (one row per respondent, one
+#'   column per check) and the list of passing values per check; supplying both adds
+#'   the [cier_attention()] vote. Give the pair or neither.
 #'
 #' @return A `cier_screen`: a list with `indices` (the per-index `cier_index` objects
 #'   that ran), `flags` (respondent x index flag table), `vote_group` (index-to-construct
@@ -208,10 +254,14 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' screen
 #' head(as.data.frame(screen))
 cier_screen <- function(responses, items = NULL, methods = NULL,
-                        control = list(), fpr = NULL, vote_group = NULL) {
+                        control = list(), fpr = NULL, vote_group = NULL,
+                        seconds = NULL, page_seconds = NULL,
+                        items_per_page = NULL, checks = NULL, pass = NULL) {
   call <- rlang::caller_env()
   responses <- check_responses(responses, call = call)
-  selected <- screen_resolve_methods(methods, call)
+  payloads <- screen_check_payloads(responses, seconds, page_seconds,
+                                    items_per_page, checks, pass, call)
+  selected <- screen_resolve_methods(methods, payloads, call)
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
   # Splice a battery-wide fpr into the percentile family; per-index control or a
@@ -227,13 +277,13 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   notes_rows <- list()
   unresolved_rows <- list()
   for (m in selected) {
-    reason <- screen_skip_reason(m, items)
+    reason <- screen_skip_reason(m, responses, items, payloads)
     if (is.na(reason)) {
       # screen_call_index returns list(result, note, abstention): `result` is the index,
       # or a character skip reason on a typed backend limit (any other error propagates);
       # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
       # muffled cutoff-abstention payload.
-      out <- screen_call_index(m, responses, items, control[[m]])
+      out <- screen_call_index(m, responses, items, payloads, control[[m]])
       if (!is.character(out$result)) {
         indices[[m]] <- out$result
         if (!is.null(out$note)) {

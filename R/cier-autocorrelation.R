@@ -67,7 +67,10 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' the same number of options; score each same-format block separately on a
 #' mixed-format survey.
 #'
-#' Standalone: [cier_screen()] does not run it, so call it directly.
+#' Not part of the default battery. It needs no payload beyond `responses`, so nothing
+#' signals intent -- opt in with `cier_screen(methods = )`, where it shares the
+#' `straightlining` vote with [cier_longstring()], [cier_irv()] and [cier_lazr()]
+#' rather than adding a fourth reading of the same construct.
 #'
 #' @section What this catches:
 #' Repetitive / periodic careless responding -- seesaw, alternating, diagonal, and

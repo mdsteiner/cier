@@ -37,8 +37,9 @@ no response matrix.
 (a 2-D input is rejected). Each must be strictly positive (zero/negative is a typed
 error; \code{NA} abstains, yielding \code{NA} \code{value}/\code{flagged}). Percentile and
 median-relative cutoffs are scale-invariant, but a literal \code{cutoff} is in seconds,
-so confirm the export's unit. This index is standalone: \code{\link[=cier_screen]{cier_screen()}} does not
-run it.
+so confirm the export's unit. Not part of the default battery, but
+\code{cier_screen(seconds = )} runs it as a full member, sharing the \code{timing} vote with
+\code{\link[=cier_page_time]{cier_page_time()}}.
 
 The default flags the fastest respondents at the lower \code{fpr} quantile (5th
 percentile) -- a ranking convention flagging at least \code{fpr} of respondents, not a

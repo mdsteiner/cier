@@ -150,8 +150,10 @@ threshold, made visible.
 
 ## Timing and attention checks
 
-The timing and direct indices are standalone -- they read the slots
-`cier_simulate()` produced, not the response matrix:
+The timing and direct indices read the slots `cier_simulate()` produced, not the
+response matrix. Call them directly, or hand the same slots to `cier_screen()`
+(`seconds =`, `page_seconds =` + `items_per_page =`, `checks =` + `pass =`) to
+have them vote in the battery:
 
 ```{r}
 cier_total_time(sim$seconds)

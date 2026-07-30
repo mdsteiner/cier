@@ -48,7 +48,9 @@ warn_page_time_all_flagged <- function(value, flagged, min_seconds,
 #' empirical percentile -- a respondent below it is rapid regardless of the sample.
 #' This is a floor on effort, not a content check.
 #'
-#' This index is standalone: [cier_screen()] does not run it, so call it directly.
+#' Not part of the default battery, but
+#' `cier_screen(page_seconds = , items_per_page = )` runs it as a full member, sharing
+#' the `timing` vote with [cier_total_time()].
 #'
 #' The default cutoff flags any rapid page (`cutoff = 1`), which can be over-sensitive
 #' on a long survey; override with `frac` (a fraction of the page count) or `cutoff`

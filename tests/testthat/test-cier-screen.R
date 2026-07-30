@@ -51,6 +51,21 @@ base_methods <- function() {
     "cier_mahalanobis", "cier_person_total")
 }
 
+# The three standalone payloads, aligned to an n-row response matrix: total times, page
+# times over a `pages` item split (default two ten-item pages, covering a 20-column
+# matrix), and two five-point attention checks. Deterministic, so a payload member
+# inside the screen is comparable to a direct call.
+screen_payloads <- function(n = 60L, pages = c(10L, 10L), seed = 12L) {
+  np <- length(pages)
+  withr::with_seed(seed, {
+    list(seconds = stats::runif(n, 60, 600),
+         page_seconds = matrix(stats::runif(np * n, 15, 120), nrow = n),
+         items_per_page = pages,
+         checks = matrix(sample.int(5L, 2L * n, replace = TRUE), nrow = n),
+         pass = list(1:4, 1:4))
+  })
+}
+
 q <- function(expr) suppressWarnings(expr)
 
 # A clean fixture with enough scales that even-odd does not clump on the
@@ -162,12 +177,13 @@ test_that("a method subset runs only those, in method-spec order", {
   expect_identical(sort(sc$methods), c("cier_irv", "cier_longstring"))
 })
 
-test_that("the default selection runs every screenable index", {
+test_that("the default selection runs the ten-index battery and nothing else", {
   skip_if_not_installed("PerFit")
   x <- screen_matrix(60L, 20L, 8L)
   it <- screen_items()
   sc <- q(cier_screen(x, it, control = list(cier_gnormed = list(seed = 1))))
   expect_identical(length(sc$indices), 10L)
+  expect_identical(names(sc$indices), cier_default_screen_methods())
   expect_identical(nrow(sc$skipped), 0L)
   # Ten indices, EIGHT votes: two constructs are shared (consistency, straightlining).
   expect_identical(ncol(sc$votes), 8L)
@@ -175,10 +191,12 @@ test_that("the default selection runs every screenable index", {
                    c("straightlining", "consistency", "cier_psychsyn",
                      "cier_psychant", "cier_mahalanobis", "cier_person_total",
                      "cier_gnormed", "cier_ht"))
-  # The v0.2 additions ship screenable = FALSE, so they never enter the run set.
-  v02 <- c("cier_autocorrelation", "cier_lazr", "cier_total_time",
-           "cier_page_time", "cier_attention")
-  expect_false(any(v02 %in% names(sc$indices)))
+  # The five opt-in members ship screen_default = FALSE. The sequence pair needs no
+  # payload, so ONLY an explicit `methods` can pull it in -- a payload never can.
+  optin <- c("cier_autocorrelation", "cier_lazr", "cier_total_time",
+             "cier_page_time", "cier_attention")
+  expect_false(any(optin %in% names(sc$indices)))
+  expect_false(any(optin %in% sc$skipped$method))
 })
 
 test_that("an unknown method id is a typed input error", {
@@ -253,6 +271,177 @@ test_that("items = NULL gives the structural skip reason", {
                   c("cier_even_odd", "cier_personal_reliability",
                     "cier_gnormed", "cier_ht"))
   expect_identical(names(sc$indices), matrix_methods())
+})
+
+# ---- Payload-gated and opt-in members (timing, direct, sequence) ------------
+#
+# The battery a caller gets unasked is fixed at ten. The five other indices join it two
+# ways and two ways only: a timing / attention payload pulls its own index in, and
+# `methods` names the two sequence indices, which need no payload and so cannot signal
+# intent any other way. Once in, a member is ordinary -- same $indices / $flags /
+# $votes / $agreement / print / control path as the ten, checked here against a direct
+# call rather than against a parallel code path.
+
+test_that("supplying the payloads adds their indices as full members", {
+  skip_if_not_installed("PerFit")
+  x <- screen_matrix(60L, 20L, 21L)
+  it <- screen_items()
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, it, control = list(cier_gnormed = list(seed = 1)),
+                      seconds = pl$seconds, page_seconds = pl$page_seconds,
+                      items_per_page = pl$items_per_page,
+                      checks = pl$checks, pass = pl$pass))
+  expect_identical(length(sc$indices), 13L)
+  added <- c("cier_total_time", "cier_page_time", "cier_attention")
+  expect_true(all(added %in% names(sc$indices)))
+  expect_identical(nrow(sc$skipped), 0L)
+  # Ordinary members: flag table, collapsed votes, tidy frame and the agreement all
+  # carry them (the timing pair as one vote).
+  expect_true(all(added %in% colnames(sc$flags)))
+  expect_true(all(c("timing", "cier_attention") %in% colnames(sc$votes)))
+  expect_true(all(added %in% as.data.frame(sc)$method))
+  expect_true(all(c("timing", "cier_attention") %in% sc$agreement$per_vote$vote))
+  # The sequence indices need no payload, so they stayed out.
+  expect_false(any(c("cier_autocorrelation", "cier_lazr") %in% names(sc$indices)))
+})
+
+test_that("each payload member is identical to a direct call", {
+  x <- screen_matrix(60L, 20L, 22L)
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, methods = c("cier_total_time", "cier_page_time",
+                                     "cier_attention", "cier_autocorrelation",
+                                     "cier_lazr"),
+                      seconds = pl$seconds, page_seconds = pl$page_seconds,
+                      items_per_page = pl$items_per_page,
+                      checks = pl$checks, pass = pl$pass))
+  expect_identical(sc$indices$cier_total_time, q(cier_total_time(pl$seconds)))
+  expect_identical(sc$indices$cier_page_time,
+                   q(cier_page_time(pl$page_seconds, pl$items_per_page)))
+  expect_identical(sc$indices$cier_attention, q(cier_attention(pl$checks, pl$pass)))
+  expect_identical(sc$indices$cier_autocorrelation, q(cier_autocorrelation(x)))
+  expect_identical(sc$indices$cier_lazr, q(cier_lazr(x)))
+})
+
+test_that("one payload adds one index; the others stay out", {
+  x <- screen_matrix(60L, 20L, 23L)
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, seconds = pl$seconds))
+  expect_true("cier_total_time" %in% names(sc$indices))
+  expect_false(any(c("cier_page_time", "cier_attention") %in% names(sc$indices)))
+  # Not selected at all, so not a skip either -- absent, not attempted.
+  expect_false(any(c("cier_page_time", "cier_attention") %in% sc$skipped$method))
+})
+
+test_that("the sequence indices run only when `methods` names them", {
+  x <- screen_matrix(60L, 20L, 24L)
+  # They used to abort as "standalone"; naming them now runs them.
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_lazr")))
+  expect_identical(names(sc$indices), c("cier_irv", "cier_lazr"))
+  # One construct: irv and lazr collapse into the single straightlining vote.
+  expect_identical(colnames(sc$votes), "straightlining")
+})
+
+test_that("a requested member without its payload is skipped with a reason", {
+  x <- screen_matrix(40L, 20L, 25L)
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_total_time",
+                                     "cier_page_time", "cier_attention")))
+  expect_identical(names(sc$indices), "cier_irv")
+  # Structure is pinned; the prose is not (the print snapshot owns the wording). Each
+  # reason must still name the payload argument the caller has to supply, so a generic
+  # "not run" would not pass.
+  expect_identical(sc$skipped$method,
+                   c("cier_total_time", "cier_page_time", "cier_attention"))
+  expect_true(all(mapply(grepl, c("seconds", "page_seconds", "checks"),
+                         sc$skipped$reason, MoreArgs = list(fixed = TRUE))))
+})
+
+test_that("the opt-in members honour their registry vote groups", {
+  x <- screen_matrix(60L, 20L, 26L)
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_irv",
+                                     "cier_autocorrelation", "cier_lazr",
+                                     "cier_total_time", "cier_page_time",
+                                     "cier_attention"),
+                      seconds = pl$seconds, page_seconds = pl$page_seconds,
+                      items_per_page = pl$items_per_page,
+                      checks = pl$checks, pass = pl$pass))
+  # Seven indices, THREE votes: the four repetition measures are one construct, the
+  # two timing measures another, and the attention check votes alone.
+  expect_identical(ncol(sc$votes), 3L)
+  expect_identical(colnames(sc$votes),
+                   c("straightlining", "timing", "cier_attention"))
+  expect_identical(
+    unname(sc$vote_group[c("cier_autocorrelation", "cier_lazr",
+                           "cier_total_time", "cier_page_time")]),
+    c("straightlining", "straightlining", "timing", "timing")
+  )
+  # The fused votes are the members' OR, so a member's own flags never double-count.
+  expect_identical(sc$votes$timing,
+                   sc$flags$cier_total_time | sc$flags$cier_page_time)
+})
+
+test_that("a payload with the wrong respondent count is a typed input error", {
+  x <- screen_matrix(40L, 20L, 27L)
+  pl <- screen_payloads(40L)
+  expect_error(cier_screen(x, seconds = pl$seconds[1:39]),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, page_seconds = pl$page_seconds[1:39, , drop = FALSE],
+                           items_per_page = pl$items_per_page),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, checks = pl$checks[1:39, , drop = FALSE],
+                           pass = pl$pass),
+               class = "cier_error_input")
+})
+
+test_that("half a payload pair is a typed input error, not a silent skip", {
+  x <- screen_matrix(40L, 20L, 28L)
+  pl <- screen_payloads(40L)
+  expect_error(cier_screen(x, page_seconds = pl$page_seconds),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, items_per_page = pl$items_per_page),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, checks = pl$checks), class = "cier_error_input")
+  expect_error(cier_screen(x, pass = pl$pass), class = "cier_error_input")
+})
+
+test_that("control reaches a payload member and rejects its unknown arguments", {
+  x <- screen_matrix(60L, 20L, 29L)
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, seconds = pl$seconds,
+                      control = list(cier_total_time = list(frac_median = 0.5))))
+  expect_identical(sc$indices$cier_total_time,
+                   q(cier_total_time(pl$seconds, frac_median = 0.5)))
+  # `seconds` is the screen's to supply, so naming it in control is a typo, not an
+  # override.
+  expect_error(
+    cier_screen(x, seconds = pl$seconds,
+                control = list(cier_total_time = list(seconds = pl$seconds))),
+    class = "cier_error_input"
+  )
+})
+
+test_that("a battery-wide fpr reaches cier_total_time but yields to a rival knob", {
+  x <- screen_matrix(60L, 20L, 30L)
+  pl <- screen_payloads(60L)
+  sc <- q(cier_screen(x, methods = "cier_total_time", fpr = 0.2,
+                      seconds = pl$seconds))
+  expect_identical(sc$indices$cier_total_time,
+                   q(cier_total_time(pl$seconds, fpr = 0.2)))
+  # frac_median sets the cutoff another way; splicing fpr alongside it would trip the
+  # wrapper's mutually-exclusive guard instead of honouring the override.
+  sc2 <- q(cier_screen(x, methods = "cier_total_time", fpr = 0.2,
+                       seconds = pl$seconds,
+                       control = list(cier_total_time = list(frac_median = 0.5))))
+  expect_identical(sc2$indices$cier_total_time,
+                   q(cier_total_time(pl$seconds, frac_median = 0.5)))
+  # Same for the Kneedle elbow -- the third rival knob.
+  sc3 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
+                       control = list(cier_lazr = list(kneedle = TRUE))))
+  expect_identical(sc3$indices$cier_lazr, q(cier_lazr(x, kneedle = TRUE)))
+  # `kneedle = FALSE` sets no cutoff, so it must NOT block the forward.
+  sc4 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
+                       control = list(cier_lazr = list(kneedle = FALSE))))
+  expect_identical(sc4$indices$cier_lazr, q(cier_lazr(x, fpr = 0.2)))
 })
 
 # ---- Redundancy collapse (the headline; enforced + tested) ------------------
@@ -870,6 +1059,22 @@ test_that("print reports skipped methods with their reasons", {
   })
 })
 
+test_that("print tags the opt-in members with their vote groups", {
+  withr::with_options(list(cli.width = 80, cli.unicode = FALSE), {
+    # clean_matrix() is 300 x 30, so the page split must cover 30 items.
+    pl <- screen_payloads(300L, pages = c(10L, 10L, 10L))
+    sc <- q(cier_screen(
+      clean_matrix(), clean_items(),
+      methods = c(base_methods(), "cier_autocorrelation", "cier_lazr",
+                  "cier_total_time", "cier_page_time", "cier_attention"),
+      control = list(cier_personal_reliability = list(seed = 1)),
+      seconds = pl$seconds, page_seconds = pl$page_seconds,
+      items_per_page = pl$items_per_page, checks = pl$checks, pass = pl$pass
+    ))
+    expect_snapshot(print(sc))
+  })
+})
+
 test_that("the agreement lines carry no excess marker, however large the gap", {
   # There is deliberately NO significance marker: the gap it would be gated on is
   # produced by 100%-attentive samples too (see the prevalence = 0 regression below),
@@ -913,20 +1118,9 @@ test_that("a nonzero share that rounds below 0.1% prints as <0.1%, not 0.0%", {
   expect_match(lines[[5L]], "baseline <0.1%", fixed = TRUE)
 })
 
-# ---- standalone-vs-unknown method error -------------------------------------
+# ---- unknown method error ---------------------------------------------------
 
-test_that("a standalone (registered, non-screenable) method says 'call directly'", {
-  err <- tryCatch(
-    cier_screen(screen_matrix(30L, 10L, 1L), methods = "cier_lazr"),
-    error = function(e) e
-  )
-  expect_s3_class(err, "cier_error_input")
-  msg <- gsub("\\s+", " ", rlang::cnd_message(err))
-  expect_match(msg, "standalone")
-  expect_match(msg, "cier_lazr")
-})
-
-test_that("a genuinely unknown method keeps the unknown-method wording", {
+test_that("a genuinely unknown method is a typed error listing the known ids", {
   err <- tryCatch(
     cier_screen(screen_matrix(30L, 10L, 1L), methods = "cier_not_real"),
     error = function(e) e
@@ -938,20 +1132,15 @@ test_that("a genuinely unknown method keeps the unknown-method wording", {
   expect_match(msg, "cier_irv")
 })
 
-test_that("a mix of standalone and unknown ids lists both causes", {
+test_that("every unknown id in a mixed request is named", {
   err <- tryCatch(
     cier_screen(screen_matrix(30L, 10L, 1L),
-                methods = c("cier_lazr", "cier_not_real")),
+                methods = c("cier_lazr", "cier_not_real", "cier_also_not")),
     error = function(e) e
   )
   msg <- gsub("\\s+", " ", rlang::cnd_message(err))
-  # Both causes are reported SEPARATELY: the standalone clause names cier_lazr, the
-  # unknown clause names cier_not_real and lists screenable methods. A mutant lumping
-  # both into one generic list would miss one of these distinct hints.
-  expect_match(msg, "standalone")
-  expect_match(msg, "Screenable methods")
-  expect_match(msg, "cier_lazr")
   expect_match(msg, "cier_not_real")
+  expect_match(msg, "cier_also_not")
 })
 
 # ---- missing reverse_keyed informs once at screen level ---------------------
