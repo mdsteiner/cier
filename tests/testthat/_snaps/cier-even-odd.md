@@ -6,7 +6,7 @@
       -- cier_even_odd ---------------------------------------------------------------
       Direction: upper -- higher values flag carelessness.
       Cutoff: 1 -- respondents with value >= 1 are flagged.
-      Cutoff method: 95th sample percentile (fpr = 0.05).
+      Cutoff method: 95th sample percentile (share = 0.05).
       Flagged: 11 of 24 scored respondents (45.8%).
       i Per-respondent scores in `$value`, flags in `$flagged`.
       
@@ -19,7 +19,7 @@
       -- cier_even_odd ---------------------------------------------------------------
       Direction: upper -- higher values flag carelessness.
       Cutoff: 1 -- respondents with value >= 1 are flagged.
-      Cutoff method: 95th sample percentile (fpr = 0.05).
+      Cutoff method: 95th sample percentile (share = 0.05).
       Flagged: 11 of 24 scored respondents (45.8%).
       Abstained: 1 (no score).
       i Per-respondent scores in `$value`, flags in `$flagged`.

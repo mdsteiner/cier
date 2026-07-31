@@ -178,7 +178,7 @@ test_that("the wrapper is matrix-only: no item-metadata channel exists", {
   # toward zero). The opt-in `reference` is a pairing-SAMPLE selector (which rows
   # discover pairs), NOT item metadata, so keying-insensitivity is unaffected.
   fmls <- names(formals(cier_psychant))
-  expect_setequal(fmls, c("responses", "critical_r", "fpr", "cutoff",
+  expect_setequal(fmls, c("responses", "critical_r", "share", "cutoff",
                           "reference"))
   expect_false(any(c("items", "scale", "reverse_keyed",
                      "max") %in% fmls))
@@ -290,21 +290,21 @@ test_that("a constant item column drops out of pairing without leaking a warning
   expect_gt(sum(!is.na(out$value)), 0L)
 })
 
-# ---- Cutoff: default, fpr override, NO-FLIP direction -----------------------
+# ---- Cutoff: default, share override, NO-FLIP direction ---------------------
 
 test_that("default cutoff is the upper-tail 95th percentile (NO-FLIP)", {
   out <- cier_psychant(ant_matrix(n = 80L, seed = 5L))
-  # Upper direction takes the 1 - fpr quantile (NOT fpr): the registry stores the
-  # literal tail mass fpr = 0.05 and resolve_cutoff() applies the single flip.
+  # Upper direction takes the 1 - share quantile (NOT share): the registry stores the
+  # literal tail mass share = 0.05 and resolve_cutoff() applies the single flip.
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value[is.finite(out$value)], 0.95,
                                           names = FALSE, type = 7L)),
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   x <- ant_matrix(n = 80L, seed = 5L)
-  out <- cier_psychant(x, fpr = 0.10)
+  out <- cier_psychant(x, share = 0.10)
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value[is.finite(out$value)], 0.90,
                                           names = FALSE, type = 7L)),
@@ -334,7 +334,7 @@ test_that("invalid critical_r values are typed input errors (positive magnitude 
                class = "cier_error_input")
 })
 
-test_that("a bad payload or fpr / cutoff override is a typed input error", {
+test_that("a bad payload or share / cutoff override is a typed input error", {
   # Shared with cier_psychsyn via helper-pairing.R: identical check_responses +
   # check_percentile_overrides contract (a literal cutoff is a correlation in [-1, 1]).
   expect_pairing_overrides_rejected(cier_psychant, ant_matrix(n = 10L))

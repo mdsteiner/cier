@@ -287,17 +287,18 @@ personfit_model_null_matrix <- function(fit, nreps) {
 }
 
 # Bootstrap tail-quantile cutoff over a null person-fit vector `pfs`. For `breps` resamples
-# of `pfs`, take the directional quantile (upper tail: 1 - fpr; lower tail: fpr) and return
-# the median of those bootstrap quantiles (quantile type 7, R's default).
+# of `pfs`, take the directional quantile at `level` (upper tail: 1 - level; lower tail:
+# level) and return the median of those bootstrap quantiles (quantile type 7, R's default).
+# `level` is neutral on purpose: it is Gnormed's `alpha` nominal and Ht's `share`.
 #
 # Resamples are processed in column chunks to keep the fast matrixStats::colQuantiles path
 # without materialising the full n x breps matrix on large nulls. Indexing through sample.int
 # (first arg n >= 1) sidesteps sample()'s length-1 convenience trap, so a heavily-pruned null
 # leaving a single score still resamples it. `chunk_cells` is internal, so tests can force
 # the chunked path on tiny fixtures.
-bootstrap_tail_cutoff <- function(pfs, tail = "upper", fpr = 0.05, breps = 1000L,
+bootstrap_tail_cutoff <- function(pfs, tail = "upper", level = 0.05, breps = 1000L,
                                   chunk_cells = 5e6) {
-  blvl_use <- if (identical(tail, "upper")) 1 - fpr else fpr
+  blvl_use <- if (identical(tail, "upper")) 1 - level else level
   n <- length(pfs)
   chunk_cols <- max(1L, min(breps, floor(chunk_cells / n)))
   qs <- numeric(breps)
@@ -322,7 +323,7 @@ bootstrap_tail_cutoff <- function(pfs, tail = "upper", fpr = 0.05, breps = 1000L
 # null scores are dropped before the bootstrap. Returns NA_real_ (a clean abstention) when
 # the null is too degenerate to score.
 personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
-                                  perfect = "allowed", fpr = 0.05,
+                                  perfect = "allowed", level = 0.05,
                                   nreps = 1000L, breps = 1000L) {
   null <- personfit_model_null_matrix(personfit_model_fit(z, ncat), nreps)
   if (identical(perfect, "excluded")) {
@@ -343,20 +344,20 @@ personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
   if (length(pfs) < 1L) {
     return(NA_real_)
   }
-  bootstrap_tail_cutoff(pfs, tail, fpr, breps)
+  bootstrap_tail_cutoff(pfs, tail, level, breps)
 }
 
 # Resolve a person-fit Monte-Carlo null cutoff: fit the model-conforming null to the scored
 # block `z`, score its draws with the same closed form the index uses, and take the `tail`
-# bootstrap quantile at level `fpr`. `score`/`tail`/`perfect` are the only per-index choices
+# bootstrap quantile at `level`. `score`/`tail`/`perfect` are the only per-index choices
 # (Gnormed: gnormed_scores / "upper" / "allowed"; Ht: ht_scores / "lower" / "excluded",
 # constant vectors being unscalable). A non-NULL `seed` is applied locally via
 # with_local_seed() (the caller's global .Random.seed is restored on exit); a NULL seed draws
 # from the ambient stream.
-resolve_personfit_null_cutoff <- function(z, ncat, fpr, seed, score, tail, perfect) {
+resolve_personfit_null_cutoff <- function(z, ncat, level, seed, score, tail, perfect) {
   with_local_seed(seed, function() {
     personfit_null_cutoff(z, ncat, score = score, tail = tail,
-                          perfect = perfect, fpr = fpr)
+                          perfect = perfect, level = level)
   })
 }
 
@@ -387,10 +388,10 @@ warn_gnormed_abstention <- function(abstain, call) {
 
 # Resolve the flagging cutoff for cier_gnormed from the kernel result `res`: a literal
 # `cutoff` passes through verbatim (already validated by the wrapper); otherwise the
-# Monte-Carlo null at level `fpr` (NULL `fpr` uses the package default). On wholesale
+# Monte-Carlo null at nominal `alpha` (NULL `alpha` uses the package default). On wholesale
 # abstention (no scored block) there is no null to build, so the cutoff is NA -- flagging no
 # one -- and the warning names the cause `res$abstain` carries.
-resolve_gnormed_cutoff <- function(res, fpr, cutoff, default_fpr, seed,
+resolve_gnormed_cutoff <- function(res, alpha, cutoff, default_alpha, seed,
                                    call = rlang::caller_env()) {
   if (!is.null(cutoff)) {
     return(cutoff)
@@ -401,7 +402,7 @@ resolve_gnormed_cutoff <- function(res, fpr, cutoff, default_fpr, seed,
   }
   # Gnormed flags high misfit (upper tail), perfect-ALLOWED (straightliners score).
   resolve_personfit_null_cutoff(
-    res$z, res$ncat, if (is.null(fpr)) default_fpr else fpr, seed,
+    res$z, res$ncat, if (is.null(alpha)) default_alpha else alpha, seed,
     score = function(null) gnormed_scores(null, res$ncat),
     tail = "upper", perfect = "allowed"
   )
@@ -577,10 +578,11 @@ warn_ht_abstention <- function(abstain, call) {
 
 # Resolve the opt-in Ht Monte-Carlo null cutoff from the kernel result `res`. On wholesale
 # abstention (no scored block) the cutoff is NA -- flagging no one -- and the warning names
-# the cause `res$abstain` carries; otherwise build the null from the scored block at level
-# `fpr`. The literal-`cutoff` override is handled in the wrapper. A scored block can still
-# yield no cutoff when the null degenerates; surface that as the same typed abstention.
-resolve_ht_cutoff <- function(res, fpr, seed, call = rlang::caller_env()) {
+# the cause `res$abstain` carries; otherwise build the null from the scored block at
+# `level` (the wrapper's `share`). The literal-`cutoff` override is handled in the wrapper.
+# A scored block can still yield no cutoff when the null degenerates; surface that as the
+# same typed abstention.
+resolve_ht_cutoff <- function(res, level, seed, call = rlang::caller_env()) {
   if (is.null(res$z)) {
     warn_ht_abstention(res$abstain, call)
     return(NA_real_)
@@ -588,7 +590,7 @@ resolve_ht_cutoff <- function(res, fpr, seed, call = rlang::caller_env()) {
   # Ht flags low scalability (lower tail), perfect-excluded (constant vectors are
   # unscalable).
   cutoff <- resolve_personfit_null_cutoff(
-    res$z, res$ncat, fpr, seed,
+    res$z, res$ncat, level, seed,
     score = ht_scores, tail = "lower", perfect = "excluded"
   )
   if (is.na(cutoff)) {

@@ -4,18 +4,22 @@
 \alias{cier_person_total}
 \title{Person-total correlation (r_pbis) C/IER index}
 \usage{
-cier_person_total(responses, fpr = NULL, cutoff = NULL)
+cier_person_total(responses, share = NULL, cutoff = NULL)
 }
 \arguments{
 \item{responses}{A numeric matrix (or a data.frame / tibble coerced
 internally) of responses, one row per respondent and one column per item.
 \code{NA} marks a missing response.}
 
-\item{fpr}{Optional lower-tail mass for the percentile cutoff, in \verb{(0, 1)}; \code{NULL}
-(default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the correlation, in \verb{[-1, 1]}; respondents
-at or below it are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"} for scores
+at or below it are flagged. Mutually exclusive with \code{share}. Or \code{"none"} for scores
 with no cutoff at all.}
 }
 \value{
@@ -40,9 +44,8 @@ one): numerically near-identical to the item-rest leave-one-out variant on real
 data and far cheaper to vectorise. Keying-insensitive because the per-item means
 are empirical, so it takes no item metadata.
 
-The default flags the lowest-correlation respondents at the \code{fpr} quantile (a
-ranking convention that flags at least \code{fpr} of respondents, not a calibrated
-false-positive rate). Adjust with \code{fpr}, or pass an absolute \code{cutoff} in \verb{[-1, 1]}.
+The default flags the lowest-correlation respondents at the 5th sample percentile.
+Adjust with \code{share}, or pass an absolute \code{cutoff} in \verb{[-1, 1]}.
 
 A respondent answering fewer than three items, or whose answered responses have
 zero variance (a straightliner), has no defined correlation (\code{value} and \code{flagged}

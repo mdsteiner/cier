@@ -6,7 +6,7 @@
       -- cier_personal_reliability ---------------------------------------------------
       Direction: upper -- higher values flag carelessness.
       Cutoff: 1 -- respondents with value >= 1 are flagged.
-      Cutoff method: 95th sample percentile (fpr = 0.05).
+      Cutoff method: 95th sample percentile (share = 0.05).
       Flagged: 12 of 23 scored respondents (52.2%).
       Abstained: 1 (no score).
       i Per-respondent scores in `$value`, flags in `$flagged`.
@@ -20,7 +20,7 @@
       -- cier_personal_reliability ---------------------------------------------------
       Direction: upper -- higher values flag carelessness.
       Cutoff: 1 -- respondents with value >= 1 are flagged.
-      Cutoff method: 95th sample percentile (fpr = 0.05).
+      Cutoff method: 95th sample percentile (share = 0.05).
       Flagged: 12 of 23 scored respondents (52.2%).
       Abstained: 2 (no score).
       i Per-respondent scores in `$value`, flags in `$flagged`.

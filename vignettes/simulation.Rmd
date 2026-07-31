@@ -318,7 +318,7 @@ round(res, 3)
 round(rowMeans(res), 3)
 ```
 
-Sweep `prevalence`, `n`, the `patterns` mix, or `fpr` (through `control`) across
+Sweep `prevalence`, `n`, the `patterns` mix, or `share` (through `control`) across
 such a loop to map the operating characteristics of a design before collecting
 any data.
 

@@ -96,7 +96,7 @@ test_that("cier_screen method and control errors render glue-token names literal
                        "boom{1+1}")
   # Control keyed by a not-selected method whose name carries braces.
   expect_literal_token(
-    cier_screen(r, control = stats::setNames(list(list(fpr = 0.1)), "evil{q}")),
+    cier_screen(r, control = stats::setNames(list(list(share = 0.1)), "evil{q}")),
     "evil{q}"
   )
   # Control argument name with braces for a real, selected method.

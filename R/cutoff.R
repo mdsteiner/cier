@@ -15,30 +15,30 @@
 # print renders them as "(n_used available, n_required needed)" beside the reason. Omitting
 # `reason` is not an error -- it silently degrades to a generic string.
 
-# Empirical-percentile cutoff at the target false-positive tail mass. Upper flags the
-# high tail (probs = 1 - fpr), lower the low tail (probs = fpr). Drops non-finite
-# values, then three degeneracy guards abstain.
-resolve_percentile_cutoff <- function(values, direction, fpr, call) {
+# Empirical-percentile cutoff at the requested tail mass -- a share of the sample, not a
+# calibrated rate. Upper flags the high tail (probs = 1 - share), lower the low tail
+# (probs = share). Drops non-finite values, then three degeneracy guards abstain.
+resolve_percentile_cutoff <- function(values, direction, share, call) {
   finite <- values[is.finite(values)]
   n_used <- length(finite)
-  # round() before ceiling() neutralises sub-1e-9 IEEE noise in 1 / fpr so a
+  # round() before ceiling() neutralises sub-1e-9 IEEE noise in 1 / share so a
   # reciprocal a hair above an integer is not pushed up.
-  min_n <- ceiling(round(1 / fpr, 9L))
+  min_n <- ceiling(round(1 / share, 9L))
   if (n_used < min_n) {
     cier_warn(
       "cier_warning_insufficient_items",
-      c("Cannot resolve a percentile cutoff at fpr = {fpr}: only {n_used} \\
-         finite score{?s} (at least {min_n} are needed for a {fpr} tail).",
+      c("Cannot resolve a percentile cutoff at share = {share}: only {n_used} \\
+         finite score{?s} (at least {min_n} are needed for a {share} tail).",
         "i" = "Returning {.val NA} as the cutoff; no respondent is flagged."),
       # `reason` is the short machine-readable cause cier_screen() records in
       # $unresolved; the counts travel alongside it.
-      data = list(reason = "too few finite scores to cut the fpr tail",
-                  n_used = n_used, n_required = min_n, fpr = fpr), call = call
+      data = list(reason = "too few finite scores to cut the share tail",
+                  n_used = n_used, n_required = min_n, share = share), call = call
     )
     return(NA_real_)
   }
   upper <- identical(direction, "upper")
-  probs <- if (upper) 1 - fpr else fpr
+  probs <- if (upper) 1 - share else share
   cutoff <- as.numeric(stats::quantile(finite, probs = probs, names = FALSE,
                                        type = 7L))
   flags_all <- if (upper) cutoff <= min(finite) else cutoff >= max(finite)
@@ -59,11 +59,11 @@ resolve_percentile_cutoff <- function(values, direction, fpr, call) {
     cier_warn(
       "cier_warning_saturated_cutoff",
       c("The percentile cutoff ({.val {cutoff}}) equals the score {extreme}; \\
-         a tie mass at the cutoff flags more than fpr = {fpr} of respondents.",
-        "i" = "Ties at the cutoff can substantially exceed the target tail \\
+         a tie mass at the cutoff flags more than share = {share} of respondents.",
+        "i" = "Ties at the cutoff can substantially exceed the requested share \\
                (the documented ranking convention). Inspect the realised flag \\
                rate, or set an explicit {.arg cutoff}."),
-      data = list(cutoff = cutoff, fpr = fpr, direction = direction),
+      data = list(cutoff = cutoff, share = share, direction = direction),
       call = call
     )
   }
@@ -147,7 +147,7 @@ resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
         "i" = "A majority flag rate can reflect a genuinely low-quality sample, \\
                but also arises when the knee sits at or below the careful bulk \\
                of a strongly bimodal distribution. Inspect the realised rate, or \\
-               set a fixed top-tail share with {.arg fpr}."),
+               set a fixed top-tail share with {.arg share}."),
       data = list(cutoff = knee, n_flagged = n_flagged, n_scored = n_scored,
                   rate = rate),
       call = call
@@ -167,11 +167,11 @@ resolve_fixed_cutoff <- function(value, n_items) {
 }
 
 # Resolve a flagging cutoff from per-respondent index values. Dispatches on `method`:
-# "percentile" (quantile at `fpr` tail in `direction`), "fixed" (literal threshold, or a
-# fraction of the item count when `n_items` is given), or "chisq" (qchisq tail at
-# `alpha`, df = `df`). Returns a numeric scalar, NA_real_ when percentile abstains.
+# "percentile" (quantile cutting a `share` tail in `direction`), "fixed" (literal
+# threshold, or a fraction of the item count when `n_items` is given), or "chisq" (qchisq
+# tail at `alpha`, df = `df`). Returns a numeric scalar, NA_real_ when percentile abstains.
 resolve_cutoff <- function(values = NULL, direction = "upper",
-                           method = "percentile", fpr = 0.05,
+                           method = "percentile", share = 0.05,
                            df = NULL, alpha = 0.001, value = NULL,
                            n_items = NULL, call = rlang::caller_env()) {
   if (identical(method, "fixed")) {
@@ -181,7 +181,7 @@ resolve_cutoff <- function(values = NULL, direction = "upper",
     return(as.numeric(stats::qchisq(1 - alpha, df = df)))
   }
   if (identical(method, "percentile")) {
-    return(resolve_percentile_cutoff(values, direction, fpr, call))
+    return(resolve_percentile_cutoff(values, direction, share, call))
   }
   # Other methods (e.g. "mc_null") are null-referenced and resolved at their bridge from
   # the scored response block; erroring guards a future caller that wires one here.
@@ -265,10 +265,10 @@ flag_and_assemble <- function(value, cutoff_value, row, cutoff,
 # Resolve the cutoff and assemble the cier_index for a percentile index -- the shared
 # cutoff -> flag -> assemble tail of cier_irv, cier_even_odd, cier_person_total,
 # cier_personal_reliability. A literal `cutoff` passes through verbatim, otherwise the
-# empirical `fpr` percentile. `provenance` optionally overrides the recorded label/rate
-# (total_time / lazr pass it for their median-relative / chord overrides, which arrive
-# as `cutoff`).
-resolve_index_cutoff <- function(value, row, fpr, cutoff, provenance = NULL,
+# empirical percentile cutting a `share` tail. `provenance` optionally overrides the
+# recorded label/rate (total_time / lazr pass it for their median-relative / chord
+# overrides, which arrive as `cutoff`).
+resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
                                  call = rlang::caller_env()) {
   # Score-only for the wrappers that pass `cutoff` straight through (irv, even-odd,
   # person-total, personal reliability, psychsyn, psychant, autocorrelation); the rest
@@ -276,12 +276,12 @@ resolve_index_cutoff <- function(value, row, fpr, cutoff, provenance = NULL,
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  rate <- if (is.null(fpr)) row$default_cutoff_value else fpr
+  rate <- if (is.null(share)) row$default_cutoff_value else share
   cutoff_value <- if (!is.null(cutoff)) {
     cutoff
   } else {
     resolve_cutoff(values = value, direction = row$flag_direction,
-                   method = row$default_cutoff_method, fpr = rate, call = call)
+                   method = row$default_cutoff_method, share = rate, call = call)
   }
   prov <- if (!is.null(provenance)) {
     provenance

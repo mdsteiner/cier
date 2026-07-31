@@ -262,10 +262,10 @@ test_that("cutoff = 'none' is mutually exclusive with every rival cutoff knob", 
   resp <- none_responses()
   items <- none_items()
   pay <- none_payloads()
-  expect_error(cier_irv(resp, fpr = 0.1, cutoff = "none"), class = "cier_error_input")
-  expect_error(cier_even_odd(resp, items, fpr = 0.1, cutoff = "none"),
+  expect_error(cier_irv(resp, share = 0.1, cutoff = "none"), class = "cier_error_input")
+  expect_error(cier_even_odd(resp, items, share = 0.1, cutoff = "none"),
                class = "cier_error_input")
-  expect_error(cier_gnormed(resp, items, fpr = 0.1, cutoff = "none"),
+  expect_error(cier_gnormed(resp, items, alpha = 0.1, cutoff = "none"),
                class = "cier_error_input")
   expect_error(cier_longstring(resp, frac = 0.4, cutoff = "none"),
                class = "cier_error_input")

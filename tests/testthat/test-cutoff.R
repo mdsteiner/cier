@@ -8,35 +8,35 @@ test_that("percentile cutoff applies exactly one direction flip (NO-FLIP)", {
   q_lo <- as.numeric(stats::quantile(x, 0.05, names = FALSE, type = 7L))
   q_hi <- as.numeric(stats::quantile(x, 0.95, names = FALSE, type = 7L))
 
-  # lower flags the low tail -> probs = fpr; upper flags the high tail ->
-  # probs = 1 - fpr (the 0.95 analogue). The registry stores these literal
+  # lower flags the low tail -> probs = share; upper flags the high tail ->
+  # probs = 1 - share (the 0.95 analogue). The registry stores these literal
   # directional quantiles, so the kernel must flip ONCE here, never twice.
-  expect_identical(resolve_cutoff(x, "lower", fpr = 0.05), q_lo)
-  expect_identical(resolve_cutoff(x, "upper", fpr = 0.05), q_hi)
+  expect_identical(resolve_cutoff(x, "lower", share = 0.05), q_lo)
+  expect_identical(resolve_cutoff(x, "upper", share = 0.05), q_hi)
 
-  # Exactly one flip: upper != lower at the same fpr. A missing-flip mutant
+  # Exactly one flip: upper != lower at the same share. A missing-flip mutant
   # returns q_lo for both; a double-flip mutant returns q_lo for upper. Either
   # collapses this inequality.
-  expect_false(identical(resolve_cutoff(x, "upper", fpr = 0.05),
-                         resolve_cutoff(x, "lower", fpr = 0.05)))
+  expect_false(identical(resolve_cutoff(x, "upper", share = 0.05),
+                         resolve_cutoff(x, "lower", share = 0.05)))
 
-  # The flip lives only in the value; a non-default fpr still maps cleanly.
-  expect_identical(resolve_cutoff(x, "upper", fpr = 0.10),
+  # The flip lives only in the value; a non-default share still maps cleanly.
+  expect_identical(resolve_cutoff(x, "upper", share = 0.10),
                    as.numeric(stats::quantile(x, 0.90, names = FALSE, type = 7L)))
-  expect_identical(resolve_cutoff(x, "lower", fpr = 0.01),
+  expect_identical(resolve_cutoff(x, "lower", share = 0.01),
                    as.numeric(stats::quantile(x, 0.01, names = FALSE, type = 7L)))
 })
 
-test_that("every percentile method default stores the fpr (0.05), direction-agnostic", {
+test_that("every percentile method default stores the share (0.05), direction-agnostic", {
   specs <- cier_method_specs()
   pct <- specs[specs$default_cutoff_method == "percentile", , drop = FALSE]
   expect_gt(nrow(pct), 0L)
-  # The method spec stores the tail mass (fpr), NOT the post-flip quantile, so a
+  # The method spec stores the tail mass (share), NOT the post-flip quantile, so a
   # lower-tail index and an upper-tail index both store 0.05; resolve_cutoff
   # applies the single direction flip.
   expect_equal(pct$default_cutoff_value, rep(0.05, nrow(pct)))
 
-  # Fed that one fpr with the row's direction, the cutoff lands on the correct
+  # Fed that one share with the row's direction, the cutoff lands on the correct
   # tail: lower -> q05, upper -> q95. (Guards the inversion an upper index would
   # suffer if its method default were passed through the flip as if it were the
   # post-flip 0.95 quantile.)
@@ -45,7 +45,7 @@ test_that("every percentile method default stores the fpr (0.05), direction-agno
   q95 <- as.numeric(stats::quantile(x, 0.95, names = FALSE, type = 7L))
   for (i in seq_len(nrow(pct))) {
     got <- resolve_cutoff(x, pct$flag_direction[i],
-                          fpr = pct$default_cutoff_value[i])
+                          share = pct$default_cutoff_value[i])
     want <- if (identical(pct$flag_direction[i], "upper")) q95 else q05
     expect_identical(got, want, info = pct$method[i])
   }
@@ -61,8 +61,9 @@ test_that("chisq cutoff equals qchisq(1 - alpha, df)", {
 })
 
 # resolve_cutoff() is an internal resolver that trusts its inputs (df, alpha, method, direction,
-# fpr). The public wrappers validate the user rate / cutoff first -- cier_irv() rejects fpr outside
-# (0, 1), cier_mahalanobis() rejects alpha outside (0, 1) -- so input-error cases are tested there.
+# share). The public wrappers validate the user rate / cutoff first -- cier_irv() rejects share
+# outside (0, 1), cier_mahalanobis() rejects alpha outside (0, 1) -- so input-error cases are
+# tested there.
 
 # ---- resolve_cutoff: fixed ---------------------------------------------------
 
@@ -101,7 +102,7 @@ test_that("an unknown cutoff method is a typed state error, not a silent percent
 
 test_that("percentile abstains (NA + typed warning) when no finite values", {
   expect_warning(
-    res <- resolve_cutoff(rep(NA_real_, 5L), "lower", fpr = 0.05),
+    res <- resolve_cutoff(rep(NA_real_, 5L), "lower", share = 0.05),
     class = "cier_warning_insufficient_items"
   )
   expect_identical(res, NA_real_)
@@ -113,7 +114,7 @@ test_that("percentile drops NaN/Inf before the quantile", {
   x <- c(1, 2, 3, 4, Inf, NaN, NA)
   finite <- c(1, 2, 3, 4)
   expect_identical(
-    resolve_cutoff(x, "lower", fpr = 0.25),
+    resolve_cutoff(x, "lower", share = 0.25),
     as.numeric(stats::quantile(finite, 0.25, names = FALSE, type = 7L))
   )
 })
@@ -122,41 +123,41 @@ test_that("percentile drops NaN/Inf before the quantile", {
 # A percentile cutoff is meaningless on a degenerate distribution. Three guards in the order
 # small-n -> constant -> saturation (mutually exclusive). The chord resolver abstains on
 # the same degeneracy; these align the percentile path. Expectations are re-derived by hand (the
-# threshold ceiling(1/fpr) and quantile order statistics), never by calling the resolver.
+# threshold ceiling(1/share) and quantile order statistics), never by calling the resolver.
 
-test_that("percentile abstains below ceiling(1/fpr) finite scores", {
+test_that("percentile abstains below ceiling(1/share) finite scores", {
   # The 5%-tail cutoff is undefined until at least ceiling(1/0.05) = 20 scores exist; 19 abstains,
   # 20 resolves. (A single finite value flagging a perfect score -- the old behaviour -- is wrong.)
-  expect_warning(res <- resolve_cutoff(as.numeric(1:19), "upper", fpr = 0.05),
+  expect_warning(res <- resolve_cutoff(as.numeric(1:19), "upper", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(res, NA_real_)
   # n = 20 clears the threshold and resolves to the hand-computed 95th percentile.
-  expect_identical(resolve_cutoff(as.numeric(1:20), "upper", fpr = 0.05),
+  expect_identical(resolve_cutoff(as.numeric(1:20), "upper", share = 0.05),
                    as.numeric(stats::quantile(1:20, 0.95, names = FALSE,
                                               type = 7L)))      # = 19.05
   # ...silently: the interior quantile must not trip the saturation warning.
-  expect_no_warning(resolve_cutoff(as.numeric(1:20), "upper", fpr = 0.05))
-  # The threshold scales with fpr: 1/0.10 -> 10, 1/0.01 -> 100. Both directions.
-  expect_warning(resolve_cutoff(as.numeric(1:9), "upper", fpr = 0.10),
+  expect_no_warning(resolve_cutoff(as.numeric(1:20), "upper", share = 0.05))
+  # The threshold scales with share: 1/0.10 -> 10, 1/0.01 -> 100. Both directions.
+  expect_warning(resolve_cutoff(as.numeric(1:9), "upper", share = 0.10),
                  class = "cier_warning_insufficient_items")
-  expect_identical(resolve_cutoff(as.numeric(1:10), "lower", fpr = 0.10),
+  expect_identical(resolve_cutoff(as.numeric(1:10), "lower", share = 0.10),
                    as.numeric(stats::quantile(1:10, 0.10, names = FALSE,
                                               type = 7L)))
-  expect_warning(resolve_cutoff(as.numeric(1:99), "lower", fpr = 0.01),
+  expect_warning(resolve_cutoff(as.numeric(1:99), "lower", share = 0.01),
                  class = "cier_warning_insufficient_items")
-  expect_identical(resolve_cutoff(as.numeric(1:100), "lower", fpr = 0.01),
+  expect_identical(resolve_cutoff(as.numeric(1:100), "lower", share = 0.01),
                    as.numeric(stats::quantile(1:100, 0.01, names = FALSE,
                                               type = 7L)))
 })
 
-test_that("the threshold is ceiling(1/fpr), not floor (non-integer reciprocal)", {
-  # fpr = 0.03 -> 1/fpr = 33.33..; ceiling = 34. n = 33 must abstain (a floor=33 mutant resolves
+test_that("the threshold is ceiling(1/share), not floor (non-integer reciprocal)", {
+  # share = 0.03 -> 1/share = 33.33..; ceiling = 34. n = 33 must abstain (a floor=33 mutant resolves
   # it); n = 34 resolves. The {0.05, 0.10, 0.01} fixtures all have an integer reciprocal, so this
   # is the only test that separates the two.
-  expect_warning(res <- resolve_cutoff(as.numeric(1:33), "upper", fpr = 0.03),
+  expect_warning(res <- resolve_cutoff(as.numeric(1:33), "upper", share = 0.03),
                  class = "cier_warning_insufficient_items")
   expect_identical(res, NA_real_)
-  expect_identical(resolve_cutoff(as.numeric(1:34), "upper", fpr = 0.03),
+  expect_identical(resolve_cutoff(as.numeric(1:34), "upper", share = 0.03),
                    as.numeric(stats::quantile(1:34, 0.97, names = FALSE,
                                               type = 7L)))
 })
@@ -165,18 +166,18 @@ test_that("small-n guard counts finite scores, not total length (NA padding does
   # 19 finite values padded with 10 NAs: total length 29 (>= 20) but finite count 19 (< 20). A
   # mutant comparing length(values) to min_n would resolve; the spec counts finite scores only.
   padded <- c(as.numeric(1:19), rep(NA_real_, 10L))
-  expect_warning(res <- resolve_cutoff(padded, "upper", fpr = 0.05),
+  expect_warning(res <- resolve_cutoff(padded, "upper", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(res, NA_real_)
 })
 
 test_that("a single finite value (was 5/7) now abstains, both directions", {
   # Pinned change from the earlier behaviour (deliberately replaces the old `-> 5` / `-> 7` pin):
-  # one finite value, or ten, is below the 20-score floor at fpr = 0.05.
-  expect_warning(res1 <- resolve_cutoff(c(5, NA), "lower", fpr = 0.05),
+  # one finite value, or ten, is below the 20-score floor at share = 0.05.
+  expect_warning(res1 <- resolve_cutoff(c(5, NA), "lower", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(res1, NA_real_)
-  expect_warning(res2 <- resolve_cutoff(rep(7, 10L), "upper", fpr = 0.05),
+  expect_warning(res2 <- resolve_cutoff(rep(7, 10L), "upper", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(res2, NA_real_)
 })
@@ -185,10 +186,10 @@ test_that("a constant distribution abstains even above the small-n floor", {
   # 25 finite values clears the small-n floor (>= 20), isolating the constant guard: a high/low
   # quantile of a constant equals that constant, so the cutoff flags EVERY respondent (upper:
   # cutoff <= min; lower: cutoff >= max). Abstain, do not flag 100%. Both directions.
-  expect_warning(up <- resolve_cutoff(rep(7, 25L), "upper", fpr = 0.05),
+  expect_warning(up <- resolve_cutoff(rep(7, 25L), "upper", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(up, NA_real_)
-  expect_warning(lo <- resolve_cutoff(rep(7, 25L), "lower", fpr = 0.05),
+  expect_warning(lo <- resolve_cutoff(rep(7, 25L), "lower", share = 0.05),
                  class = "cier_warning_insufficient_items")
   expect_identical(lo, NA_real_)
 })
@@ -200,7 +201,7 @@ test_that("the constant guard fires as insufficient_items, never the saturation 
   seen <- new.env()
   seen$classes <- character(0)
   withCallingHandlers(
-    res <- resolve_cutoff(rep(2, 30L), "upper", fpr = 0.05),
+    res <- resolve_cutoff(rep(2, 30L), "upper", share = 0.05),
     warning = function(w) {
       seen$classes <- c(seen$classes, class(w))
       invokeRestart("muffleWarning")
@@ -214,9 +215,9 @@ test_that("the constant guard fires as insufficient_items, never the saturation 
 test_that("a partial tie mass at the extreme warns but resolves the cutoff", {
   # Upper: 5 of 40 values tie at the maximum (100), > 5%, so the 95th percentile lands ON the max.
   # The cutoff IS resolvable (finite), but flagging >= it flags the whole 12.5% tie mass -- more
-  # than fpr. Warn, do not abstain.
+  # than share. Warn, do not abstain.
   up_vals <- c(as.numeric(1:35), rep(100, 5L))                # n = 40
-  expect_warning(cut_up <- resolve_cutoff(up_vals, "upper", fpr = 0.05),
+  expect_warning(cut_up <- resolve_cutoff(up_vals, "upper", share = 0.05),
                  class = "cier_warning_saturated_cutoff")
   expect_identical(cut_up, 100)                               # == max, finite
   expect_identical(cut_up,
@@ -224,7 +225,7 @@ test_that("a partial tie mass at the extreme warns but resolves the cutoff", {
                                               type = 7L)))
   # Lower mirror: 5 of 40 tie at the minimum (0); the 5th percentile lands on min.
   lo_vals <- c(rep(0, 5L), as.numeric(1:35))                  # n = 40
-  expect_warning(cut_lo <- resolve_cutoff(lo_vals, "lower", fpr = 0.05),
+  expect_warning(cut_lo <- resolve_cutoff(lo_vals, "lower", share = 0.05),
                  class = "cier_warning_saturated_cutoff")
   expect_identical(cut_lo, 0)                                 # == min, finite
 })
@@ -233,7 +234,7 @@ test_that("healthy continuous data resolves silently (no saturation warning)", {
   # Continuous scores with no tie at the extreme: the quantile interpolates strictly inside the
   # range, so neither the constant nor the saturation guard fires.
   vals <- withr::with_seed(20260612L, stats::runif(60L))
-  expect_no_warning(out <- resolve_cutoff(vals, "upper", fpr = 0.05))
+  expect_no_warning(out <- resolve_cutoff(vals, "upper", share = 0.05))
   expect_false(is.na(out))
   expect_gt(out, min(vals))
   expect_lt(out, max(vals))
@@ -341,7 +342,7 @@ test_that("resolve_chord_cutoff is deterministic (no RNG, no jitter)", {
   expect_identical(resolve_chord_cutoff(vals), resolve_chord_cutoff(vals))
 })
 
-test_that("the chord knee differs from the fpr=0.05 percentile (a distinct rule)", {
+test_that("the chord knee differs from the share=0.05 percentile (a distinct rule)", {
   # A 40-point bulk at 0.30 then a graded 20-point ramp 0.50..1.00. The knee sits at the bulk/ramp
   # boundary (~0.3-0.5); the 95th percentile sits high in the ramp (~0.92). Different cutoff rules,
   # so a mutant aliasing chord to the percentile cannot survive: the knee is strictly the lower.
@@ -349,7 +350,7 @@ test_that("the chord knee differs from the fpr=0.05 percentile (a distinct rule)
   # test below); muffled here, where only the cutoff is asserted.
   v <- c(rep(0.30, 40L), seq(0.50, 1.00, length.out = 20L))
   expect_lt(suppressWarnings(resolve_chord_cutoff(v)),
-            resolve_cutoff(v, "upper", fpr = 0.05))
+            resolve_cutoff(v, "upper", share = 0.05))
 })
 
 # ---- chord is NOT Satopaa's Kneedle (the attribution the rename records) -----
@@ -482,11 +483,11 @@ test_that("resolve_chord_cutoff warns when the knee flags just over half (60%)",
   expect_match(msg, "60%", fixed = TRUE)             # percent of scored respondents
 })
 
-test_that("chord saturation reports finite-score counts and points to fpr", {
+test_that("chord saturation reports finite-score counts and points to share", {
   # The realised rate / count is over the FINITE scores only: non-finite values are dropped before
   # both the elbow and the rate. With two non-finite values prepended to the 10-value plateau, the
   # message must read "10 of 10" (scored count), not "10 of 12" (vector length). The wording reports
-  # count + percent and steers to the percentile `fpr` cutoff.
+  # count + percent and steers to the percentile `share` cutoff.
   v <- c(NA_real_, Inf, rep(0.30, 6L), 0.7, 0.8, 0.9, 1.0)
   w <- tryCatch(resolve_chord_cutoff(v),
                 cier_warning_saturated_cutoff = function(w) w)
@@ -494,7 +495,7 @@ test_that("chord saturation reports finite-score counts and points to fpr", {
   expect_match(msg, "10 of 10 scored", fixed = TRUE)   # finite-only denominator
   expect_match(msg, "100%", fixed = TRUE)              # the realised majority
   expect_match(msg, "more than half", fixed = TRUE)
-  expect_match(msg, "fpr", fixed = TRUE)               # the remedy
+  expect_match(msg, "share", fixed = TRUE)               # the remedy
 })
 
 test_that("saturation_pct never reports 100% unless every scored respondent is flagged", {

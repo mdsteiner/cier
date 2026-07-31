@@ -364,22 +364,22 @@ test_that("bad min_lag / max_lag are typed input errors", {
   expect_error(cier_autocorrelation(x, max_lag = 0L), class = "cier_error_input")
 })
 
-# ---- Cutoff: default, fpr override, NO double-flip, direction ---------------
+# ---- Cutoff: default, share override, NO double-flip, direction -------------
 
 test_that("default cutoff is the upper-tail 95th percentile (NO double-flip)", {
   withr::with_seed(5L, x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L))
   out <- cier_autocorrelation(x)
-  # Upper direction takes the 1 - fpr quantile directly (NOT fpr): the registry
-  # stores the literal fpr tail mass and the resolver must not re-flip.
+  # Upper direction takes the 1 - share quantile directly (NOT share): the registry
+  # stores the literal share tail mass and the resolver must not re-flip.
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.95,
                                           names = FALSE, type = 7L)),
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   withr::with_seed(5L, x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L))
-  out <- cier_autocorrelation(x, fpr = 0.10)
+  out <- cier_autocorrelation(x, share = 0.10)
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.90,
                                           names = FALSE, type = 7L)),
@@ -409,8 +409,8 @@ test_that("a literal cutoff passes through and flags via the upper direction", {
   expect_identical(out$flagged, !is.na(out$value) & out$value >= 0.95)
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
-  expect_error(cier_autocorrelation(ac_fixture(n = 6L), fpr = 0.1, cutoff = 0.5),
+test_that("supplying both share and cutoff is a typed input error", {
+  expect_error(cier_autocorrelation(ac_fixture(n = 6L), share = 0.1, cutoff = 0.5),
                class = "cier_error_input")
 })
 
@@ -425,15 +425,15 @@ test_that("an invalid literal cutoff is a typed input error", {
   expect_error(cier_autocorrelation(x, cutoff = "x"), class = "cier_error_input")
 })
 
-test_that("invalid fpr values are typed input errors", {
+test_that("invalid share values are typed input errors", {
   x <- ac_fixture(n = 6L)
-  expect_error(cier_autocorrelation(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_autocorrelation(x, fpr = 1), class = "cier_error_input")
-  expect_error(cier_autocorrelation(x, fpr = -0.1), class = "cier_error_input")
-  expect_error(cier_autocorrelation(x, fpr = NA_real_), class = "cier_error_input")
-  expect_error(cier_autocorrelation(x, fpr = c(0.05, 0.1)),
+  expect_error(cier_autocorrelation(x, share = 0), class = "cier_error_input")
+  expect_error(cier_autocorrelation(x, share = 1), class = "cier_error_input")
+  expect_error(cier_autocorrelation(x, share = -0.1), class = "cier_error_input")
+  expect_error(cier_autocorrelation(x, share = NA_real_), class = "cier_error_input")
+  expect_error(cier_autocorrelation(x, share = c(0.05, 0.1)),
                class = "cier_error_input")
-  expect_error(cier_autocorrelation(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_autocorrelation(x, share = "x"), class = "cier_error_input")
 })
 
 # ---- Input validation -------------------------------------------------------

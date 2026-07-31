@@ -128,9 +128,9 @@ test_that("the scale base (items$min) is honoured for keying and zero-basing", {
 
 # ---- Cutoff: empirical lower-tail percentile --------------------------------
 
-test_that("the default cutoff is the lower-tail empirical percentile (fpr 0.05)", {
-  # The single direction flip: a LOWER index takes the `fpr` quantile (not the
-  # 1 - fpr quantile). A mutant flipping to the upper tail differs.
+test_that("the default cutoff is the lower-tail empirical percentile (share 0.05)", {
+  # The single direction flip: a LOWER index takes the `share` quantile (not the
+  # 1 - share quantile). A mutant flipping to the upper tail differs.
   m <- poly_matrix(n = 60L, p = 12L, seed = 21L)
   out <- cier_ht(m, poly_items(12L))
   fin <- out$value[is.finite(out$value)]
@@ -139,9 +139,9 @@ test_that("the default cutoff is the lower-tail empirical percentile (fpr 0.05)"
                tolerance = 0)
 })
 
-test_that("the fpr argument moves the percentile tail mass", {
+test_that("the share argument moves the percentile tail mass", {
   m <- poly_matrix(n = 60L, p = 12L, seed = 21L)
-  out <- cier_ht(m, poly_items(12L), fpr = 0.10)
+  out <- cier_ht(m, poly_items(12L), share = 0.10)
   fin <- out$value[is.finite(out$value)]
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(fin, 0.10, names = FALSE, type = 7L)),
@@ -199,17 +199,17 @@ test_that("a NULL-seed mc_null cutoff draws from (and advances) the ambient stre
   expect_false(identical(a, b))            # consecutive NULL-seed draws differ (not fixed)
 })
 
-test_that("a larger fpr raises the lower-tail mc_null cutoff (same seed)", {
-  # Ht is LOWER-tail, so the null cutoff is the `fpr` (not 1 - fpr) quantile. With the
-  # null generation and bootstrap seed-fixed and independent of fpr, a larger fpr can
-  # only RAISE the cutoff. An upper-tail mutant (blvl.use = 1 - fpr) would invert this.
+test_that("a larger share raises the lower-tail mc_null cutoff (same seed)", {
+  # Ht is LOWER-tail, so the null cutoff is the `share` (not 1 - share) quantile. With the
+  # null generation and bootstrap seed-fixed and independent of share, a larger share can
+  # only RAISE the cutoff. An upper-tail mutant (blvl.use = 1 - share) would invert this.
   m <- poly_matrix(n = 60L, p = 12L, seed = 5L)
   items <- poly_items(12L)
-  o05 <- cier_ht(m, items, method = "mc_null", fpr = 0.05, seed = 7L)
-  o10 <- cier_ht(m, items, method = "mc_null", fpr = 0.10, seed = 7L)
+  o05 <- cier_ht(m, items, method = "mc_null", share = 0.05, seed = 7L)
+  o10 <- cier_ht(m, items, method = "mc_null", share = 0.10, seed = 7L)
   expect_gt(o10$cutoff, o05$cutoff)
-  # The user fpr is recorded as the null's nominal rate (not hardcoded to the 0.05
-  # default): a mutant fixing provenance$rate = 0.05 passes every default-fpr test but
+  # The user share is recorded as the null's nominal rate (not hardcoded to the 0.05
+  # default): a mutant fixing provenance$rate = 0.05 passes every default-share test but
   # dies here.
   expect_identical(o05$cutoff_rate, 0.05)
   expect_identical(o10$cutoff_rate, 0.10)
@@ -228,7 +228,7 @@ test_that("the Ht null engine is reproducible, lower-tailed, and perfect-exclude
   score <- function(null) ht_scores(null)
   run <- function(tl) {
     personfit_null_cutoff(z, ncat, score, tail = tl, perfect = "excluded",
-                          fpr = 0.05)
+                          level = 0.05)
   }
   c1 <- with_local_seed(9L, function() run("lower"))
   c2 <- with_local_seed(9L, function() run("lower"))
@@ -248,7 +248,7 @@ test_that("the null engine returns NA (not a crash) when exclusion empties the n
   z <- matrix(2L, 100L, 2L)                # every item pinned to one category
   cut <- with_local_seed(1L, function() {
     personfit_null_cutoff(z, ncat = 5L, score = function(null) ht_scores(null),
-                          tail = "lower", perfect = "excluded", fpr = 0.05)
+                          tail = "lower", perfect = "excluded", level = 0.05)
   })
   expect_true(is.na(cut))                  # clean NA, no error
 })
@@ -262,7 +262,7 @@ test_that("resolve_ht_cutoff warns (not silently NA) when the null degenerates",
   z <- matrix(2L, 100L, 2L)
   res <- list(value = rep(NA_real_, 100L), z = z, ncat = 5L, abstain = NULL)
   expect_warning(
-    cut <- resolve_ht_cutoff(res, fpr = 0.05, seed = 1L),
+    cut <- resolve_ht_cutoff(res, level = 0.05, seed = 1L),
     class = "cier_warning_insufficient_items"
   )
   expect_true(is.na(cut))
@@ -693,20 +693,20 @@ test_that("a non-data.frame items or a non-integer min (reverse item) is a typed
   expect_error(cier_ht(m, bad_min), class = "cier_error_input")
 })
 
-test_that("invalid fpr / cutoff values are typed input errors", {
+test_that("invalid share / cutoff values are typed input errors", {
   m <- poly_matrix(n = 10L, p = 6L)
   items <- poly_items(6L)
-  expect_error(cier_ht(m, items, fpr = 0), class = "cier_error_input")
-  expect_error(cier_ht(m, items, fpr = 1), class = "cier_error_input")
-  expect_error(cier_ht(m, items, fpr = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(cier_ht(m, items, share = 0), class = "cier_error_input")
+  expect_error(cier_ht(m, items, share = 1), class = "cier_error_input")
+  expect_error(cier_ht(m, items, share = c(0.05, 0.1)), class = "cier_error_input")
   # An Ht value is in [-1, 1]; a threshold outside that flags everyone or no one.
   expect_error(cier_ht(m, items, cutoff = -1.5), class = "cier_error_input")
   expect_error(cier_ht(m, items, cutoff = 1.5), class = "cier_error_input")
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
+test_that("supplying both share and cutoff is a typed input error", {
   m <- poly_matrix(n = 10L, p = 6L)
-  expect_error(cier_ht(m, poly_items(6L), fpr = 0.1, cutoff = 0),
+  expect_error(cier_ht(m, poly_items(6L), share = 0.1, cutoff = 0),
                class = "cier_error_input")
 })
 

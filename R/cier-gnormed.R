@@ -18,24 +18,24 @@
 #' skips Gnormed rather than aborting the battery -- score homogeneous subsets
 #' separately.
 #'
-#' **Cutoff -- a Monte-Carlo null.** A percentile rule always flags the worst `fpr` of
+#' **Cutoff -- a Monte-Carlo null.** A percentile rule always cuts the worst `share` of
 #' a sample, whether or not anyone in it responded carelessly. This cutoff instead
 #' marks the score that would be surprising for a careful respondent: it fits a
 #' response model to your data -- matching each item's answer distribution and the
 #' correlations between items -- simulates careful respondents from it, scores them the
-#' same way, and cuts at their upper `fpr` tail. The share of your sample flagged is
+#' same way, and cuts at their upper `alpha` tail. The share of your sample flagged is
 #' then a finding about the sample, not a quantity you set. With `seed = NULL` the
 #' cutoff and flags can vary run to run; pass an integer `seed` to fix them. Override
-#' with one of `fpr` or `cutoff`.
+#' with one of `alpha` or `cutoff`.
 #'
-#' **How closely `fpr` is met.** On simulated samples with no careless respondents,
-#' `fpr = 0.05` flagged 4.4% of them on average (2.4-7.7% across batteries of 20-60
+#' **How closely `alpha` is met.** On simulated samples with no careless respondents,
+#' `alpha = 0.05` flagged 4.4% of them on average (2.4-7.7% across batteries of 20-60
 #' items, 4-7 response options, and samples of 300 or 2000). The simulated careful
 #' respondents are modelled on the sample being screened, so genuine careless answering
 #' makes that model looser and the cutoff more lenient: with 5%, 20% and 40% of a
 #' sample careless, the share of its *careful* respondents flagged fell to 4.1%, 3.2%
-#' and 2.1%. Read `fpr` as the rate to expect on a clean sample, and a conservative one
-#' on a contaminated sample -- not as a guaranteed false-positive rate.
+#' and 2.1%. Read `alpha` as the rate to expect on a clean sample, and a conservative
+#' one on a contaminated sample -- not as a guaranteed false-positive rate.
 #'
 #' **The sample must span the declared scale.** Item-step popularities are undefined
 #' when a scale end never occurs, so the complete-case block must attain both the
@@ -60,8 +60,11 @@
 #'   logical `reverse_keyed` (default none) and integer `min` (scale base, default
 #'   `1`). When `responses` has column names, an optional `item` column (or matching
 #'   row names) is cross-checked, so a reordered frame is a typed error.
-#' @param fpr Optional nominal level for the Monte-Carlo null cutoff, a number in
-#'   `(0, 1)`; `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
+#' @param alpha Optional nominal level for the Monte-Carlo null cutoff, a number in
+#'   `(0, 1)`; `NULL` (default) uses `0.05`. Unlike the percentile family's `share`
+#'   this is a calibrated level: it is read off the simulated null, not off your
+#'   sample, so the realised flag rate is free to differ (see above). Mutually
+#'   exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the score, a number in `[0, 1]`;
 #'   respondents at or above it are flagged. Or `"none"` for scores with no cutoff at
 #'   all -- which skips the Monte-Carlo null, most of the cost of this call.
@@ -93,14 +96,18 @@
 #' out <- cier_gnormed(bfi_careless[, 1:44], items, seed = 1)
 #' out
 #' head(as.data.frame(out))
-cier_gnormed <- function(responses, items, fpr = NULL, cutoff = NULL,
+cier_gnormed <- function(responses, items, alpha = NULL, cutoff = NULL,
                          seed = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items_personfit(items, ncol(responses), call = call,
                                  response_names = colnames(responses))
-  check_percentile_overrides(fpr, cutoff, lower = 0, upper = 1, call = call)
+  # Spelt out rather than routed through check_percentile_overrides(): Gnormed cuts
+  # against a simulated null, so its rate is a calibrated `alpha`, not a `share`.
+  if (!is.null(alpha)) check_open_unit(alpha, "alpha", call = call)
+  check_cutoff(cutoff, lower = 0, upper = 1, call = call)
+  assert_single_cutoff(list(alpha = alpha, cutoff = cutoff), call = call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
   row <- cier_method_spec("cier_gnormed")
   # Reverse-score keyed items, then score the complete-case block. The kernel returns
@@ -112,10 +119,10 @@ cier_gnormed <- function(responses, items, fpr = NULL, cutoff = NULL,
   if (cutoff_none(cutoff)) {
     return(score_only_index(res$value, row))
   }
-  cutoff_value <- resolve_gnormed_cutoff(res, fpr, cutoff,
+  cutoff_value <- resolve_gnormed_cutoff(res, alpha, cutoff,
                                          row$default_cutoff_value, seed,
                                          call = call)
   flag_and_assemble(res$value, cutoff_value, row, cutoff, "mc_null",
-                    if (is.null(fpr)) row$default_cutoff_value else fpr,
+                    if (is.null(alpha)) row$default_cutoff_value else alpha,
                     call = call)
 }

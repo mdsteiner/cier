@@ -9,7 +9,7 @@ cier_autocorrelation(
   min_lag = 1L,
   max_lag = NULL,
   na_rm = FALSE,
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL
 )
 }
@@ -27,12 +27,15 @@ satisfy \verb{min_lag <= max_lag <= ncol(responses) - 3}.}
 \item{na_rm}{Single \code{TRUE} / \code{FALSE}. \code{TRUE} strips each row's missing responses
 before lagging; \code{FALSE} (default) handles missingness pairwise within each lag.}
 
-\item{fpr}{Optional false-positive tail mass for the percentile cutoff; finite
-number in \verb{(0, 1)}, \code{NULL} (default) uses \code{0.05}. Mutually exclusive with
-\code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional \strong{literal} cutoff on the autocorrelation magnitude, in
-\verb{[0, 1]}, supplied instead of \code{fpr}; scores at or above it are flagged. Or
+\verb{[0, 1]}, supplied instead of \code{share}; scores at or above it are flagged. Or
 \code{"none"} for scores with no cutoff at all.}
 }
 \value{
@@ -52,9 +55,8 @@ no reverse-keying or scale blocking) and its lag-shifted self over a range of la
 flag carelessness.
 }
 \details{
-\strong{Cutoff.} The default flags the upper \code{fpr} quantile of observed scores (95th
-percentile), the paper's relative-ranking recommendation; or pass an absolute
-\code{cutoff} in \verb{[0, 1]} instead.
+\strong{Cutoff.} The default flags the 95th sample percentile, the paper's
+relative-ranking recommendation; or pass an absolute \code{cutoff} in \verb{[0, 1]} instead.
 
 \strong{Zero-variance convention.} A constant lag slice (a straightliner) has an
 undefined correlation and scores \code{1} rather than abstaining, so it is flagged.

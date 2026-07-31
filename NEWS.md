@@ -19,9 +19,9 @@ vote -- the detection signal lives in multi-index agreement, not any single inde
   with no backend required (`PerFit` and `mokken` are retained only as the tests'
   independent parity oracles).
 
-Most cutoffs default to an empirical percentile at a user-set target flag rate
-(`fpr`, 5%), documented as a ranking convention -- not a calibrated false-positive
-rate. Longstring keeps a fixed default (half the item count); Mahalanobis distance
+Most cutoffs default to an empirical percentile cutting a user-set share of the
+sample (`share`, 5%), documented as a ranking convention -- not a calibrated
+false-positive rate. Longstring keeps a fixed default (half the item count); Mahalanobis distance
 (chi-square) and Gnormed (Monte-Carlo null) reference a proper null instead. The
 battery follows the indirect indices evaluated by Goldammer et al. (2024).
 
@@ -44,7 +44,7 @@ the battery in ways still being evaluated:
 
 ## Interface and behaviour
 
-- `cier_screen(fpr = )` sweeps the percentile family's target flag rate in one call.
+- `cier_screen(share = )` sweeps the percentile family's target flag rate in one call.
 - `summary()` methods for `cier_index`, `cier_screen`, and `cier_sim`; the resolved
   cutoff and its provenance now print alongside each index.
 - `cier_psychsyn()` / `cier_psychant()` gain an opt-in `reference` argument that

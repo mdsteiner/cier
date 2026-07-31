@@ -38,7 +38,7 @@ test_that("per_vote reports observed rates; null_rate drives excess + informativ
   p <- as.numeric(colMeans(flags))
 
   # No null supplied: every column is tautological (an empirical percentile flags
-  # fpr by construction), so nothing is informative.
+  # share by construction), so nothing is informative.
   pv0 <- flag_agreement(flags)$per_vote
   expect_equal(pv0$observed, p)
   expect_identical(pv0$null, rep(NA_real_, 3L))

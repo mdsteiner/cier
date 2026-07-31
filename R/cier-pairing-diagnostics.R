@@ -114,14 +114,14 @@ warn_no_pairs <- function(pairing, critical_r, cor_mat,
 # Shared cutoff tail for the two pair-based indices. With qualifying pairs it is the
 # ordinary percentile tail; with none it swaps the generic percentile abstention for the
 # actionable no-pairs warning above (muffling the redundant generic one).
-resolve_pair_index_cutoff <- function(value, row, fpr, cutoff, no_pairs,
+resolve_pair_index_cutoff <- function(value, row, share, cutoff, no_pairs,
                                       pairing, critical_r, cor_mat, call) {
   if (!no_pairs) {
-    return(resolve_index_cutoff(value, row, fpr, cutoff, call = call))
+    return(resolve_index_cutoff(value, row, share, cutoff, call = call))
   }
   warn_no_pairs(pairing, critical_r, cor_mat, call = call)
   withCallingHandlers(
-    resolve_index_cutoff(value, row, fpr, cutoff, call = call),
+    resolve_index_cutoff(value, row, share, cutoff, call = call),
     cier_warning_insufficient_items = function(w) invokeRestart("muffleWarning")
   )
 }

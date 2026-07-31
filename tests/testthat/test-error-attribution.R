@@ -98,12 +98,12 @@ test_that("cier_screen's own validators blame cier_screen", {
   it <- keyed_items()
   own <- list(
     methods    = function() cier_screen(m, it, methods = "nope"),
-    control    = function() cier_screen(m, it, control = list(nope = list(fpr = 0.1))),
+    control    = function() cier_screen(m, it, control = list(nope = list(share = 0.1))),
     control_arg = function() {
       cier_screen(m, methods = "cier_irv", control = list(cier_irv = list(zz = 1)))
     },
     vote_group = function() cier_screen(m, it, vote_group = c(bad = "g")),
-    fpr        = function() cier_screen(m, it, fpr = 2),
+    share        = function() cier_screen(m, it, share = 2),
     payload    = function() cier_screen(m, it, seconds = 1:3),
     pair       = function() cier_screen(m, it, page_seconds = matrix(1, 12L, 2L)),
     cutoff     = function() cier_screen(m, it, cutoff = "nope"),

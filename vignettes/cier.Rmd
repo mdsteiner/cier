@@ -124,7 +124,7 @@ synonym or antonym pairs to score. `cier_psychsyn_critval()` and
 The agreement block shows how much the votes overlap: the observed share flagged by
 at least *k* votes, beside the share you would see if each vote fired at its
 realised rate but on unrelated people. **Read the gap as description, not as
-evidence.** Because every percentile cutoff pins its vote's rate at `fpr` of this
+evidence.** Because every percentile cutoff pins its vote's rate at `share` of this
 sample, the only quantity left free is the overlap -- and correlated indices
 overlap whether or not anyone is careless. On a simulated sample with *zero*
 careless respondents (n = 2000) the same battery flags 4.5% by two or more votes
@@ -312,7 +312,7 @@ one, so it earns a vote rather than the last word.
 
 ## Choosing a cutoff is a ranking decision, not a calibration
 
-Every percentile index cuts the tail at a target fraction (`fpr`, default 0.05). It
+Every percentile index cuts the tail at a target fraction (`share`, default 0.05). It
 is essential to be clear on what that does **not** mean: it is a **ranking
 convention**, not a calibrated false-positive rate. A sample percentile flags about
 that fraction *by construction* -- exactly so for a continuous score, approximately
@@ -320,12 +320,12 @@ when scores tie (common with coarse Likert items):
 
 ```{r}
 for (f in c(0.01, 0.05, 0.10)) {
-  fl <- cier_irv(resp, fpr = f)$flagged
-  cat(sprintf("fpr %.2f  ->  %.1f%% flagged\n", f, 100 * mean(fl, na.rm = TRUE)))
+  fl <- cier_irv(resp, share = f)$flagged
+  cat(sprintf("share %.2f  ->  %.1f%% flagged\n", f, 100 * mean(fl, na.rm = TRUE)))
 }
 ```
 
-The rate tracks `fpr` because you *defined* it to. This is *not* Goldammer et
+The rate tracks `share` because you *defined* it to. This is *not* Goldammer et
 al.'s Sen95 operating point, which is estimated against a simulated null of honest
 responding; `cier`'s percentile makes no claim about the true false-positive rate.
 Use it to rank respondents and cut a tail of the size you choose.
@@ -339,10 +339,10 @@ fact the data hands you. Two habits keep that honest:
 
 - **Report results before and after exclusion.** If a conclusion only holds once
   flagged respondents are removed, that is itself a finding to disclose.
-- **Show the flag rate across `fpr`** (for example 0.01, 0.05, 0.10, as above) so
+- **Show the flag rate across `share`** (for example 0.01, 0.05, 0.10, as above) so
   readers can see how sensitive the exclusion is to a threshold you picked.
 
-The same sweep runs at the battery level: `cier_screen(fpr = )` forwards the
+The same sweep runs at the battery level: `cier_screen(share = )` forwards the
 target tail to the percentile family in one call, so you can show how the
 vote-based exclusion moves with the threshold. (Mahalanobis's `alpha`, longstring's
 `frac`, and Gnormed's Monte-Carlo nominal sit on their own scales and are left in
@@ -350,8 +350,8 @@ place -- tune them through `control`.)
 
 ```{r}
 for (f in c(0.01, 0.05, 0.10)) {
-  sc <- cier_screen(resp, items, fpr = f, seed = 1)
-  cat(sprintf("fpr %.2f  ->  %d flagged by >= 2 votes\n",
+  sc <- cier_screen(resp, items, share = f, seed = 1)
+  cat(sprintf("share %.2f  ->  %d flagged by >= 2 votes\n",
               f, length(cier_flagged_cases(sc, min_votes = 2))))
 }
 ```

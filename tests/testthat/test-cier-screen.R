@@ -89,8 +89,8 @@ test_that("cier_screen returns a cier_screen object with the pinned schema", {
   expect_s3_class(sc$unresolved, "data.frame")
   expect_identical(names(sc$unresolved),
                    c("method", "reason", "n_used", "n_required"))
-  # Double, not integer: a percentile n_required is ceiling(1 / fpr), which leaves the
-  # integer range for a tiny fpr.
+  # Double, not integer: a percentile n_required is ceiling(1 / share), which leaves the
+  # integer range for a tiny share.
   expect_type(sc$unresolved$n_used, "double")
   expect_type(sc$unresolved$n_required, "double")
   expect_identical(sc$n_respondents, 80L)
@@ -420,28 +420,28 @@ test_that("control reaches a payload member and rejects its unknown arguments", 
   )
 })
 
-test_that("a battery-wide fpr reaches cier_total_time but yields to a rival knob", {
+test_that("a battery-wide share reaches cier_total_time but yields to a rival knob", {
   x <- screen_matrix(60L, 20L, 30L)
   pl <- screen_payloads(60L)
-  sc <- q(cier_screen(x, methods = "cier_total_time", fpr = 0.2,
+  sc <- q(cier_screen(x, methods = "cier_total_time", share = 0.2,
                       seconds = pl$seconds))
   expect_identical(sc$indices$cier_total_time,
-                   q(cier_total_time(pl$seconds, fpr = 0.2)))
-  # frac_median sets the cutoff another way; splicing fpr alongside it would trip the
+                   q(cier_total_time(pl$seconds, share = 0.2)))
+  # frac_median sets the cutoff another way; splicing share alongside it would trip the
   # wrapper's mutually-exclusive guard instead of honouring the override.
-  sc2 <- q(cier_screen(x, methods = "cier_total_time", fpr = 0.2,
+  sc2 <- q(cier_screen(x, methods = "cier_total_time", share = 0.2,
                        seconds = pl$seconds,
                        control = list(cier_total_time = list(frac_median = 0.5))))
   expect_identical(sc2$indices$cier_total_time,
                    q(cier_total_time(pl$seconds, frac_median = 0.5)))
   # Same for the chord knee -- the third rival knob.
-  sc3 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
+  sc3 <- q(cier_screen(x, methods = "cier_lazr", share = 0.2,
                        control = list(cier_lazr = list(cutoff_method = "chord"))))
   expect_identical(sc3$indices$cier_lazr, q(cier_lazr(x, cutoff_method = "chord")))
   # `cutoff_method = "percentile"` sets no cutoff, so it must NOT block the forward.
-  sc4 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
+  sc4 <- q(cier_screen(x, methods = "cier_lazr", share = 0.2,
                        control = list(cier_lazr = list(cutoff_method = "percentile"))))
-  expect_identical(sc4$indices$cier_lazr, q(cier_lazr(x, fpr = 0.2)))
+  expect_identical(sc4$indices$cier_lazr, q(cier_lazr(x, share = 0.2)))
 })
 
 # ---- Redundancy collapse (the headline; enforced + tested) ------------------
@@ -718,10 +718,10 @@ test_that("a method = 'mc_null' control override hooks cier_ht's calibrated null
   row <- sc$agreement$per_vote[sc$agreement$per_vote$vote == "cier_ht", ]
   expect_true(row$informative)
   expect_equal(row$null, 0.05)               # the registry-default nominal
-  # A non-default fpr on the override is honoured (not the registry 0.05).
+  # A non-default share on the override is honoured (not the registry 0.05).
   sc2 <- q(cier_screen(x, it, methods = c("cier_irv", "cier_ht"),
                        control = list(cier_ht = list(method = "mc_null",
-                                                     fpr = 0.10, seed = 1))))
+                                                     share = 0.10, seed = 1))))
   pv2 <- sc2$agreement$per_vote
   expect_equal(pv2$null[pv2$vote == "cier_ht"], 0.10)
   # The default (no override) path stays the tautological percentile vote.
@@ -811,8 +811,8 @@ test_that("an unattained scale extreme skips Gnormed with a reason; the battery 
 test_that("a control override is forwarded to the index verbatim", {
   x <- screen_matrix(60L, 20L, 17L)
   sc <- q(cier_screen(x, methods = "cier_irv",
-                      control = list(cier_irv = list(fpr = 0.10))))
-  expect_identical(sc$indices$cier_irv, q(cier_irv(x, fpr = 0.10)))
+                      control = list(cier_irv = list(share = 0.10))))
+  expect_identical(sc$indices$cier_irv, q(cier_irv(x, share = 0.10)))
 })
 
 test_that("a control seed makes the screen reproducible", {
@@ -879,7 +879,7 @@ test_that("on real contaminated data the votes concentrate above the baseline", 
 test_that("a 100%-attentive sample raises no excess marker at any k", {
   # S3's headline finding, pinned as a regression. On a cier_simulate() sample with NO
   # careless respondents the observed >= 2-vote share still exceeds the no-alignment
-  # baseline -- percentile cutoffs pin every vote's rate at fpr of this sample, so the
+  # baseline -- percentile cutoffs pin every vote's rate at share of this sample, so the
   # only free quantity is the overlap, and correlated indices always overlap. A marker
   # gated on that gap would fire here, on data where there is nothing to detect.
   items <- data.frame(scale = rep(c("E", "A", "C"), each = 8L),
@@ -952,7 +952,7 @@ test_that("a malformed control argument is a typed input error", {
   expect_error(cier_screen(x, methods = "cier_irv", control = "nope"),
                class = "cier_error_input")
   expect_error(cier_screen(x, methods = "cier_irv",
-                           control = list(list(fpr = 0.1))),   # unnamed element
+                           control = list(list(share = 0.1))),   # unnamed element
                class = "cier_error_input")
   expect_error(cier_screen(x, methods = "cier_irv",
                            control = list(cier_irv = "nope")), # entry not a list
@@ -961,12 +961,12 @@ test_that("a malformed control argument is a typed input error", {
 
 test_that("duplicate control names are a typed input error", {
   x <- screen_matrix(20L, 20L, 22L)
-  dup_outer <- list(cier_irv = list(fpr = 0.10),
-                    cier_irv = list(fpr = 0.20))
+  dup_outer <- list(cier_irv = list(share = 0.10),
+                    cier_irv = list(share = 0.20))
   expect_error(cier_screen(x, methods = "cier_irv", control = dup_outer),
                class = "cier_error_input")
 
-  dup_inner <- list(cier_irv = list(fpr = 0.10, fpr = 0.20))
+  dup_inner <- list(cier_irv = list(share = 0.10, share = 0.20))
   expect_error(cier_screen(x, methods = "cier_irv", control = dup_inner),
                class = "cier_error_input")
 })
@@ -998,7 +998,7 @@ test_that("an NA-named or non-character control / methods argument is a typed er
   # nzchar(NA) is TRUE, so the NA-named entry must be caught explicitly.
   expect_error(
     cier_screen(x, methods = "cier_irv",
-                control = stats::setNames(list(list(fpr = 0.1)), NA_character_)),
+                control = stats::setNames(list(list(share = 0.1)), NA_character_)),
     class = "cier_error_input"
   )
 })
@@ -1179,15 +1179,15 @@ test_that("cier_screen stays silent when reverse_keyed is declared", {
   )
 })
 
-# ---- battery-wide fpr -------------------------------------------------------
+# ---- battery-wide share -----------------------------------------------------
 
-test_that("fpr forwards to the percentile family only, leaving the rest", {
-  # The percentile-default indices pick up the battery fpr in their recorded
+test_that("share forwards to the percentile family only, leaving the rest", {
+  # The percentile-default indices pick up the battery share in their recorded
   # provenance rate; mahalanobis (chisq alpha), longstring (fixed fraction) and
   # gnormed (mc_null nominal) are on their own scales and hold.
   x <- clean_matrix()
   it <- clean_items()
-  sc <- q(cier_screen(x, it, methods = base_methods(), fpr = 0.10,
+  sc <- q(cier_screen(x, it, methods = base_methods(), share = 0.10,
                       control = list(cier_personal_reliability = list(seed = 1))))
   percentile7 <- c("cier_irv", "cier_even_odd", "cier_personal_reliability",
                    "cier_psychsyn", "cier_psychant", "cier_person_total")
@@ -1195,17 +1195,17 @@ test_that("fpr forwards to the percentile family only, leaving the rest", {
     expect_identical(sc$indices[[m]]$cutoff_method, "percentile")
     expect_identical(sc$indices[[m]]$cutoff_rate, 0.10)
   }
-  # Excluded from fpr forwarding: method and rate unchanged from the default.
+  # Excluded from share forwarding: method and rate unchanged from the default.
   expect_identical(sc$indices$cier_mahalanobis$cutoff_method, "chisq")
   expect_identical(sc$indices$cier_mahalanobis$cutoff_rate, 0.001)
   expect_identical(sc$indices$cier_longstring$cutoff_method, "fixed_fraction")
   expect_identical(sc$indices$cier_longstring$cutoff_rate, 0.5)
 })
 
-test_that("fpr leaves cier_ht (percentile) moving but cier_gnormed (mc_null) fixed", {
+test_that("share leaves cier_ht (percentile) moving but cier_gnormed (mc_null) fixed", {
   x <- screen_matrix(120L, 20L, 13L)
   it <- screen_items()
-  sc <- q(cier_screen(x, it, fpr = 0.10,
+  sc <- q(cier_screen(x, it, share = 0.10,
                       control = list(cier_personal_reliability = list(seed = 1),
                                      cier_gnormed = list(seed = 1))))
   expect_identical(sc$indices$cier_ht$cutoff_rate, 0.10)
@@ -1213,40 +1213,40 @@ test_that("fpr leaves cier_ht (percentile) moving but cier_gnormed (mc_null) fix
   expect_identical(sc$indices$cier_gnormed$cutoff_rate, 0.05)   # NOT 0.10
 })
 
-test_that("a per-index control fpr wins over the battery fpr", {
+test_that("a per-index control share wins over the battery share", {
   x <- clean_matrix()
   it <- clean_items()
   sc <- q(cier_screen(x, it, methods = c("cier_irv", "cier_person_total"),
-                      fpr = 0.10, control = list(cier_irv = list(fpr = 0.20))))
+                      share = 0.10, control = list(cier_irv = list(share = 0.20))))
   expect_identical(sc$indices$cier_irv$cutoff_rate, 0.20)         # control wins
-  expect_identical(sc$indices$cier_person_total$cutoff_rate, 0.10)  # battery fpr
+  expect_identical(sc$indices$cier_person_total$cutoff_rate, 0.10)  # battery share
 })
 
-test_that("a per-index control cutoff blocks the battery fpr splice (no error)", {
-  # fpr and cutoff are mutually exclusive in the wrapper; splicing the battery fpr
+test_that("a per-index control cutoff blocks the battery share splice (no error)", {
+  # share and cutoff are mutually exclusive in the wrapper; splicing the battery share
   # onto an index already carrying a literal cutoff would error, so the splice must
   # skip it. The literal override stands.
   x <- clean_matrix()
-  sc <- q(cier_screen(x, methods = "cier_irv", fpr = 0.10,
+  sc <- q(cier_screen(x, methods = "cier_irv", share = 0.10,
                       control = list(cier_irv = list(cutoff = 0.5))))
   expect_identical(sc$indices$cier_irv$cutoff_method, "literal")
   expect_identical(sc$indices$cier_irv$cutoff, 0.5)
 })
 
-test_that("the battery fpr actually moves the realised flag count", {
+test_that("the battery share actually moves the realised flag count", {
   x <- clean_matrix()
-  lo <- q(cier_screen(x, methods = "cier_irv", fpr = 0.01))
-  hi <- q(cier_screen(x, methods = "cier_irv", fpr = 0.10))
+  lo <- q(cier_screen(x, methods = "cier_irv", share = 0.01))
+  hi <- q(cier_screen(x, methods = "cier_irv", share = 0.10))
   expect_gt(sum(hi$indices$cier_irv$flagged, na.rm = TRUE),
             sum(lo$indices$cier_irv$flagged, na.rm = TRUE))
 })
 
-test_that("an invalid battery fpr is a typed input error", {
+test_that("an invalid battery share is a typed input error", {
   x <- screen_matrix(40L, 20L, 1L)
-  expect_error(cier_screen(x, fpr = 1.5), class = "cier_error_input")
-  expect_error(cier_screen(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_screen(x, fpr = c(0.05, 0.1)), class = "cier_error_input")
-  expect_error(cier_screen(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_screen(x, share = 1.5), class = "cier_error_input")
+  expect_error(cier_screen(x, share = 0), class = "cier_error_input")
+  expect_error(cier_screen(x, share = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(cier_screen(x, share = "x"), class = "cier_error_input")
 })
 
 # ---- battery-wide seed ------------------------------------------------------
@@ -1375,18 +1375,18 @@ test_that("battery cutoff rejects a non-'none' value and every rival knob", {
   it <- screen_items()
   expect_error(cier_screen(x, it, cutoff = 0.5), class = "cier_error_input")
   expect_error(cier_screen(x, it, cutoff = "auto"), class = "cier_error_input")
-  expect_error(cier_screen(x, it, cutoff = "none", fpr = 0.1),
+  expect_error(cier_screen(x, it, cutoff = "none", share = 0.1),
                class = "cier_error_input")
   # A per-index cutoff knob would leave half the battery flagging: named, not silently
   # honoured.
   err <- expect_error(
     cier_screen(x, it, cutoff = "none",
-                control = list(cier_irv = list(fpr = 0.1))),
+                control = list(cier_irv = list(share = 0.1))),
     class = "cier_error_input"
   )
   # By payload, not by prose: the message wording is free to change.
   expect_identical(cier_condition_data(err)$method, "cier_irv")
-  expect_identical(cier_condition_data(err)$observed, "fpr")
+  expect_identical(cier_condition_data(err)$observed, "share")
   expect_error(cier_screen(x, it, cutoff = "none",
                            control = list(cier_lazr = list(cutoff_method = "chord"))),
                class = "cier_error_input")
@@ -1463,11 +1463,11 @@ test_that("print marks ONLY the noted indices with * and lists the Notes section
 
 # ---- unresolved cutoffs ------------------------------------------------------
 
-test_that("a percentile index that cannot cut the fpr tail is recorded, not '0 flagged'", {
-  # fpr = 0.01 needs 100 finite scores; on 60 respondents every percentile index
+test_that("a percentile index that cannot cut the share tail is recorded, not '0 flagged'", {
+  # share = 0.01 needs 100 finite scores; on 60 respondents every percentile index
   # resolves NO cutoff and flags nobody. That must never read as a measured 0% rate.
   x <- screen_matrix(60L, 20L, 41L)
-  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_longstring"), fpr = 0.01))
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_longstring"), share = 0.01))
   expect_true(is.na(sc$indices$cier_irv$cutoff))
   expect_identical(sc$unresolved$method, "cier_irv")
   expect_match(sc$unresolved$reason, "finite scores")
@@ -1483,11 +1483,11 @@ test_that("a percentile index that cannot cut the fpr tail is recorded, not '0 f
   expect_match(irv_line, "-- / 60 (cutoff unresolved)", fixed = TRUE)
   expect_false(any(grepl("0.0%", irv_line, fixed = TRUE)))
   # The reason reaches the reader under Notes, with both counts.
-  note <- paste("* cier_irv: too few finite scores to cut the fpr tail",
+  note <- paste("* cier_irv: too few finite scores to cut the share tail",
                 "(60 available, 100 needed)")
   expect_true(any(grepl(note, out, fixed = TRUE)))
   # No warning leaks -- the screen still owns the abstention narrative.
-  expect_no_warning(cier_screen(x, methods = "cier_irv", fpr = 0.01))
+  expect_no_warning(cier_screen(x, methods = "cier_irv", share = 0.01))
 })
 
 test_that("an mc_null index that cannot resolve its cutoff is recorded the same way", {
@@ -1507,12 +1507,12 @@ test_that("an mc_null index that cannot resolve its cutoff is recorded the same 
   expect_identical(sc$unresolved$n_required, 2)
 })
 
-test_that("an fpr whose required count exceeds the integer range stays warning-free", {
-  # n_required is ceiling(1 / fpr): at fpr = 1e-10 that is 1e10, past
+test_that("a share whose required count exceeds the integer range stays warning-free", {
+  # n_required is ceiling(1 / share): at share = 1e-10 that is 1e10, past
   # .Machine$integer.max. Coercing the count to integer would emit a base-R
   # "NAs introduced by coercion" warning THROUGH the screen and record NA.
   x <- screen_matrix(60L, 20L, 46L)
-  expect_no_warning(sc <- cier_screen(x, methods = "cier_irv", fpr = 1e-10))
+  expect_no_warning(sc <- cier_screen(x, methods = "cier_irv", share = 1e-10))
   expect_identical(sc$unresolved$n_required, 1e10)
   withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
     out <- capture.output(print(sc))
@@ -1527,7 +1527,7 @@ test_that("a vote that resolved no cutoff is dropped from the agreement", {
   # cier_flagged_cases() is unaffected.
   x <- screen_matrix(60L, 20L, 42L)
   sc <- q(cier_screen(x, methods = c("cier_longstring", "cier_mahalanobis",
-                                     "cier_person_total"), fpr = 0.01))
+                                     "cier_person_total"), share = 0.01))
   expect_setequal(sc$unresolved$method, "cier_person_total")
   expect_identical(ncol(sc$votes), 3L)                       # vote table intact
   expect_identical(colnames(sc$votes),
@@ -1549,14 +1549,14 @@ test_that("a vote that resolved no cutoff is dropped from the agreement", {
 
 test_that("a multi-member vote is dropped only when EVERY member is unresolved", {
   # The other half of screen_dead_votes' all() rule, and the case the default battery
-  # now makes common: both consistency members are percentile indices, so fpr = 0.01 on
+  # now makes common: both consistency members are percentile indices, so share = 0.01 on
   # 60 respondents leaves the whole construct unresolved and the vote must go. An
   # any()-instead-of-all() mutant would additionally drop the live straightlining vote.
   x <- screen_matrix(60L, 20L, 47L)
   it <- screen_items()
   sc <- q(cier_screen(
     x, it, methods = c("cier_longstring", "cier_even_odd",
-                       "cier_personal_reliability"), fpr = 0.01,
+                       "cier_personal_reliability"), share = 0.01,
     control = list(cier_personal_reliability = list(seed = 1))
   ))
   expect_setequal(sc$unresolved$method,
@@ -1573,7 +1573,7 @@ test_that("a multi-member vote survives when one member resolves a cutoff", {
   x <- screen_matrix(60L, 20L, 43L)
   it <- screen_items()
   sc <- q(cier_screen(
-    x, it, methods = c("cier_even_odd", "cier_personal_reliability"), fpr = 0.01,
+    x, it, methods = c("cier_even_odd", "cier_personal_reliability"), share = 0.01,
     control = list(cier_even_odd = list(cutoff = 0.5))
   ))
   expect_identical(sc$unresolved$method, "cier_personal_reliability")
@@ -1582,7 +1582,7 @@ test_that("a multi-member vote survives when one member resolves a cutoff", {
 
 test_that("when no vote resolves a cutoff the agreement is NULL, not an error", {
   x <- screen_matrix(60L, 20L, 44L)
-  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_person_total"), fpr = 0.01))
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_person_total"), share = 0.01))
   expect_identical(nrow(sc$unresolved), 2L)
   expect_null(sc$agreement)
   expect_identical(ncol(sc$votes), 2L)

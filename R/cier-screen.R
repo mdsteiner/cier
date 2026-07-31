@@ -73,7 +73,7 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' as the single strongest indirect indicator, so weaker indices can be off-selected
 #' (`methods = "cier_personal_reliability"`). Tune any index through `control`: a named
 #' list keyed by method id whose entries are argument lists spliced into that index's
-#' call -- e.g. `control = list(cier_irv = list(fpr = 0.10))`.
+#' call -- e.g. `control = list(cier_irv = list(share = 0.10))`.
 #'
 #' **Reproducibility.** Two members draw random numbers -- resampled personal
 #' reliability and the person-fit Monte-Carlo nulls -- so pass `seed` to fix them.
@@ -87,7 +87,7 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' evaluated -- not `FALSE`), the printed table reads `-- / n (scores only)`, and there
 #' is no `$agreement`. It is for a pipeline that applies its own cutoff layer and would
 #' otherwise pay for one it discards -- most of a [cier_gnormed()] call is its
-#' Monte-Carlo null. Mutually exclusive with `fpr` and with any per-index cutoff
+#' Monte-Carlo null. Mutually exclusive with `share` and with any per-index cutoff
 #' argument in `control`. To spare one expensive index only, put it in `control`
 #' instead (`control = list(cier_gnormed = list(cutoff = "none"))`): that index is
 #' scored, its vote leaves `$agreement`, and the rest of the battery still flags.
@@ -129,7 +129,7 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' and `$skipped`.
 #'
 #' **Unresolved cutoffs.** An index can score respondents yet resolve no cutoff -- most
-#' often a percentile index on a sample too small for the requested tail (`fpr = 0.01`
+#' often a percentile index on a sample too small for the requested tail (`share = 0.01`
 #' needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
 #' nobody, which is not the same as "flagged nobody". `$unresolved`
 #' (`data.frame(method, reason, n_used, n_required)`) records every such index, `print()`
@@ -148,7 +148,7 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'
 #' **The baseline is descriptive, not a test.** Overlap above it is not evidence of
 #' careless responding, and the printed table carries no significance marker for that
-#' reason. Every percentile cutoff pins its vote's rate at `fpr` of *this* sample, so
+#' reason. Every percentile cutoff pins its vote's rate at `share` of *this* sample, so
 #' the only quantity left free is the overlap -- and any real correlation between
 #' indices makes that overlap positive. On a 100%-attentive [cier_simulate()] sample
 #' (n = 2000, 40 items, zero careless respondents) the default battery flagged 4.5% of
@@ -170,10 +170,10 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' positive `excess` as a lower bound.
 #'
 #' **Interpreting and reporting.** The percentile cutoff is a ranking convention, not a
-#' calibrated false-positive rate: it cuts a tail of the size you choose (`fpr`) and
+#' calibrated false-positive rate: it cuts a tail of the size you choose (`share`) and
 #' flags at least that share of this sample. Treat exclusion as a researcher decision:
 #' report results before and after removing flagged respondents, and show the flag rate
-#' across `fpr` (e.g. 0.01, 0.05, 0.10) -- checking `$unresolved` at the small `fpr`,
+#' across `share` (e.g. 0.01, 0.05, 0.10) -- checking `$unresolved` at the small `share`,
 #' where a modest sample cannot cut the tail at all. `vignette("cier")` walks through
 #' this.
 #'
@@ -196,17 +196,20 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   id is a typed error listing the known ids; a known id whose payload is absent is
 #'   skipped with a reason.
 #' @param control Optional named list of per-index argument overrides, keyed by method
-#'   id; each entry is a list of arguments forwarded to that index (e.g. `fpr`, `alpha`,
+#'   id; each entry is a list of arguments forwarded to that index (e.g. `share`, `alpha`,
 #'   `cutoff`, `cutoff_method`, `seed`, `critical_r`, `n_resamples`). Names must be among
 #'   the selected methods.
-#' @param fpr Optional battery-wide target false-positive tail mass in `(0, 1)`,
+#' @param share Optional battery-wide share of the sample to cut, a number in `(0, 1)`,
 #'   forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
-#'   one call. `NULL` (default) leaves each index at its own default. The Mahalanobis
-#'   chi-square `alpha`, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
-#'   longstring (`frac`), [cier_page_time()] and [cier_attention()] live on their own
-#'   scales and are not moved (tune via `control`). A per-index `control` entry setting
-#'   `fpr`, a literal `cutoff`, or another cutoff knob (`frac_median`, `cutoff_method`)
-#'   wins.
+#'   one call. `NULL` (default) leaves each index at its own default. It is a review
+#'   budget, not an error rate: each percentile cutoff is a quantile of *these* scores,
+#'   so it cuts that share of this sample whatever the sample's quality. The calibrated
+#'   levels -- `alpha` on [cier_mahalanobis()] (chi-square tail) and [cier_gnormed()]
+#'   (Monte-Carlo nominal) -- and the fixed-count cutoffs of longstring (`frac`),
+#'   [cier_page_time()] and [cier_attention()] live on their own scales and are not
+#'   moved (tune via `control`).
+#'   A per-index `control` entry setting `share`, a literal `cutoff`, or another cutoff
+#'   knob (`frac_median`, `cutoff_method`) wins.
 #' @param cutoff Optional `"none"` for score-only mode: run every selected index for its
 #'   `$value` and resolve no cutoff (see *Scores without cutoffs* above). `NULL`
 #'   (default) resolves each index's cutoff as usual. No other value is accepted here --
@@ -281,26 +284,26 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' scores <- cier_screen(bfi_careless[, 1:44], items, cutoff = "none")
 #' head(as.data.frame(scores))
 cier_screen <- function(responses, items = NULL, methods = NULL,
-                        control = list(), fpr = NULL, cutoff = NULL,
+                        control = list(), share = NULL, cutoff = NULL,
                         seed = NULL, vote_group = NULL,
                         seconds = NULL, page_seconds = NULL,
                         items_per_page = NULL, checks = NULL, pass = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
-  # Each knob validated before the exclusivity test, so a bad `fpr` is named as such
+  # Each knob validated before the exclusivity test, so a bad `share` is named as such
   # rather than hidden behind "supply only one of" (mirrors the index wrappers).
-  if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
-  assert_single_cutoff(list(fpr = fpr, cutoff = cutoff), call = call)
+  if (!is.null(share)) check_open_unit(share, "share", call = call)
+  assert_single_cutoff(list(share = share, cutoff = cutoff), call = call)
   payloads <- screen_check_payloads(responses, seconds, page_seconds,
                                     items_per_page, checks, pass, call)
   selected <- screen_resolve_methods(methods, payloads, call)
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
-  # Splice a battery-wide fpr into the percentile family; per-index control or a
-  # literal cutoff wins (see screen_apply_fpr). Score-only mode splices instead into
+  # Splice a battery-wide share into the percentile family; per-index control or a
+  # literal cutoff wins (see screen_apply_share). Score-only mode splices instead into
   # every index and tolerates no per-index cutoff knob.
-  control <- screen_apply_fpr(control, selected, fpr, call)
+  control <- screen_apply_share(control, selected, share, call)
   control <- screen_apply_score_only(control, selected, cutoff, call)
   # Emit the unkeyed warning once here (per-index repeats muffled) when any
   # keying-sensitive index runs.

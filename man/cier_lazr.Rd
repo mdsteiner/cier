@@ -4,27 +4,30 @@
 \alias{cier_lazr}
 \title{Laz.R first-order Markov predictability C/IER index}
 \usage{
-cier_lazr(responses, fpr = NULL, cutoff = NULL, cutoff_method = "percentile")
+cier_lazr(responses, share = NULL, cutoff = NULL, cutoff_method = "percentile")
 }
 \arguments{
 \item{responses}{Numeric matrix (or data.frame / tibble, coerced internally) of
 integer-coded responses, one row per respondent, one column per item, in
 administration order. \code{NA} marks a missing response.}
 
-\item{fpr}{Optional upper-tail mass for the percentile cutoff; \code{NULL} (default) uses
-\code{0.05}, else a finite number in \verb{(0, 1)}. Mutually exclusive with \code{cutoff},
-\code{cutoff_method = "chord"}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff} and \code{cutoff_method = "chord"}.}
 
 \item{cutoff}{Optional literal cutoff on the Laz.R score, finite in \verb{[0, 1]}.
-Mutually exclusive with \code{fpr}, \code{cutoff_method = "chord"}. Or \code{"none"} for scores
+Mutually exclusive with \code{share}, \code{cutoff_method = "chord"}. Or \code{"none"} for scores
 with no cutoff at all.}
 
 \item{cutoff_method}{How to cut when no literal \code{cutoff} is given: \code{"percentile"}
-(default, the upper \code{fpr} quantile) or \code{"chord"}, the sample-specific knee of the
+(default, the upper \code{share} quantile) or \code{"chord"}, the sample-specific knee of the
 sorted scores -- the score of maximum distance below the chord joining the lowest
 and highest score, the rule Biemann et al.'s companion app deploys. \code{"chord"}
 abstains (\code{NA} cutoff, with a warning) when fewer than three finite scores remain
-or all scores are equal, and is mutually exclusive with \code{fpr} and \code{cutoff}.}
+or all scores are equal, and is mutually exclusive with \code{share} and \code{cutoff}.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
@@ -46,14 +49,12 @@ the raw response row in administration order -- no reverse-keying or scale block
 }
 \details{
 \strong{Cutoff.} Respondents at or above the resolved cutoff are flagged. The default is
-the upper \code{fpr} quantile of the scores (95th percentile, the Biemann et al.
-convention); this flags at least \code{fpr} of respondents, not a calibrated
-false-positive rate. Override mutually exclusively with \code{fpr}, a literal \code{cutoff},
-or \code{cutoff_method = "chord"} (the sample-specific knee their companion app deploys:
-sort the scores, draw the chord from the lowest to the highest, and cut at the score
-furthest below it). On a strongly bimodal sample the knee can flag a majority --
-legitimate for a low-quality panel, but cier warns when it flags more than half; for
-a fixed top-tail share prefer \code{fpr}.
+the 95th sample percentile (the Biemann et al. convention). Override mutually
+exclusively with \code{share}, a literal \code{cutoff}, or \code{cutoff_method = "chord"} (the
+sample-specific knee their companion app deploys: sort the scores, draw the chord from
+the lowest to the highest, and cut at the score furthest below it). On a strongly
+bimodal sample the knee can flag a majority -- legitimate for a low-quality panel, but
+cier warns when it flags more than half; for a fixed top-tail share prefer \code{share}.
 
 \strong{Integer anchors.} Laz.R is a first-order Markov chain over discrete anchors, so
 responses must be integer-coded (non-integer input errors). Invariant to anchor

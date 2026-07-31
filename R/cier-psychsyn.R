@@ -18,9 +18,8 @@
 #' value is `NA`, and the index abstains with a warning. Lower `critical_r`, or use a
 #' more homogeneous scale.
 #'
-#' The default cutoff flags the lowest-consistency respondents at the `fpr` quantile
-#' (5th percentile), flagging at least `fpr` of respondents rather than a calibrated
-#' false-positive rate. A respondent with fewer than three complete synonym pairs, or
+#' The default cutoff flags the lowest-consistency respondents at the 5th sample
+#' percentile (see `share`). A respondent with fewer than three complete synonym pairs, or
 #' zero-variance pair values (a straightliner), has no defined correlation
 #' (`value`/`flagged` are `NA`).
 #'
@@ -41,10 +40,10 @@
 #' @template responses
 #' @param critical_r Inter-item correlation a pair must exceed to count as a synonym;
 #'   a number in `(0, 1)`, default `0.60` (Meade & Craig, 2012).
-#' @param fpr Optional lower-tail mass for the percentile cutoff; `NULL` (default) uses
-#'   `0.05`, else a number in `(0, 1)`. Mutually exclusive with `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal cutoff on the correlation in `[-1, 1]`; respondents
-#'   at or below it are flagged. Mutually exclusive with `fpr`. Or `"none"` for scores
+#'   at or below it are flagged. Mutually exclusive with `share`. Or `"none"` for scores
 #'   with no cutoff at all.
 #' @param reference Optional clean source for pair discovery (scoring always uses the
 #'   full `responses`). `NULL` (default) discovers pairs on `responses`. Otherwise a
@@ -73,13 +72,13 @@
 #' # (contaminated-sample workflow; relax critical_r too).
 #' out2 <- cier_psychsyn(bfi_careless[, 1:44], critical_r = 0.4,
 #'                       reference = 1:200)
-cier_psychsyn <- function(responses, critical_r = 0.60, fpr = NULL,
+cier_psychsyn <- function(responses, critical_r = 0.60, share = NULL,
                           cutoff = NULL, reference = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_open_unit(critical_r, "critical_r", call = call)
-  # `fpr` is a tail mass in (0, 1); a literal `cutoff` a correlation in [-1, 1].
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  # `share` is a tail mass in (0, 1); a literal `cutoff` a correlation in [-1, 1].
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   row <- cier_method_spec("cier_psychsyn")
   # `reference` (default NULL = self-pairing) moves only pair DISCOVERY to a clean
   # sample; scoring stays on full `responses`. When no pair qualifies, the shared tail
@@ -87,6 +86,6 @@ cier_psychsyn <- function(responses, critical_r = 0.60, fpr = NULL,
   cor_mat <- resolve_pairing_cor(responses, reference, call)
   pairs <- find_item_pairs(responses, critical_r, "syn", cor_mat = cor_mat)
   value <- kernel_psychsyn(responses, critical_r, "syn", pairs = pairs)
-  resolve_pair_index_cutoff(value, row, fpr, cutoff, nrow(pairs) == 0L, "syn",
+  resolve_pair_index_cutoff(value, row, share, cutoff, nrow(pairs) == 0L, "syn",
                             critical_r, cor_mat, call)
 }

@@ -10,7 +10,7 @@ cier_personal_reliability(
   resample = TRUE,
   n_resamples = 25L,
   seed = NULL,
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL
 )
 }
@@ -36,12 +36,15 @@ cross-checked against them so a reordered frame is a typed error.}
 \item{seed}{Optional integer seed for RPR's splits; \code{NULL} (default) uses the ambient
 session RNG. Unused when \code{resample = FALSE}.}
 
-\item{fpr}{Optional false-positive tail mass in \verb{(0, 1)}; \code{NULL} (default) uses
-\code{0.05}, giving the upper-tail (\code{1 - fpr}) quantile. Mutually exclusive with
-\code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal score cutoff in \verb{[-1, 1]}; respondents at or above it
-are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"} for scores with no cutoff
+are flagged. Mutually exclusive with \code{share}. Or \code{"none"} for scores with no cutoff
 at all.}
 }
 \value{
@@ -78,15 +81,13 @@ deterministic and ignores \code{seed} and \code{n_resamples}.
 with \code{(min + max) - x} before the half-means, so the index sees trait-aligned
 responses. \code{min} defaults to \code{1}; declare \code{items$min} for a 0-based or bipolar scale.
 
-\strong{Cutoff.} The default flags at the \code{1 - fpr} quantile (95th percentile), a ranking
-convention that flags at least \code{fpr} of respondents rather than a calibrated
-false-positive rate. Adjust with \code{fpr}, or pass an absolute \code{cutoff} in \verb{[-1, 1]};
-the two are mutually exclusive.
+\strong{Cutoff.} The default flags at the 95th sample percentile. Adjust with \code{share}, or
+pass an absolute \code{cutoff} in \verb{[-1, 1]}; the two are mutually exclusive.
 
 \strong{Score range.} The Spearman-Brown clamp maps every across-block correlation at or
 below \code{-1/3} to exactly \code{+1}, giving the negated per-iteration score a point mass at
 \code{+1} (PR returns it directly, RPR averages it). A percentile cutoff landing on the
-atom flags more than \code{fpr} of respondents.
+atom flags more than \code{share} of respondents.
 
 \strong{Abstention.} A respondent with fewer than two scorable scale blocks, or whose
 half-mean vectors have no across-scale variance, has no defined correlation (\code{value},

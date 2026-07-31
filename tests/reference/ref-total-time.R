@@ -24,14 +24,14 @@ ref_total_time <- function(seconds) {
 }
 
 # Default cutoff: the empirical lower-tail percentile of the finite values at
-# the target false-positive mass `fpr`. Lower direction takes the `fpr` quantile
-# directly (NO flip to 1 - fpr). type = 7 is R's quantile default.
-ref_total_time_percentile_cutoff <- function(value, fpr = 0.05) {
+# the target false-positive mass `share`. Lower direction takes the `share` quantile
+# directly (NO flip to 1 - share). type = 7 is R's quantile default.
+ref_total_time_percentile_cutoff <- function(value, share = 0.05) {
   finite <- value[is.finite(value)]
   if (length(finite) == 0L) {
     return(NA_real_)
   }
-  as.numeric(stats::quantile(finite, probs = fpr, names = FALSE, type = 7L))
+  as.numeric(stats::quantile(finite, probs = share, names = FALSE, type = 7L))
 }
 
 # Median-relative override: flag respondents faster than `frac` of the sample

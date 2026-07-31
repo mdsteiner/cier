@@ -4,18 +4,22 @@
 \alias{cier_irv}
 \title{Intra-individual response variability (IRV) C/IER index}
 \usage{
-cier_irv(responses, fpr = NULL, cutoff = NULL)
+cier_irv(responses, share = NULL, cutoff = NULL)
 }
 \arguments{
 \item{responses}{A numeric matrix (or a data.frame / tibble coerced
 internally) of responses, one row per respondent and one column per item.
 \code{NA} marks a missing response.}
 
-\item{fpr}{Optional lower-tail mass in \verb{(0, 1)} for the percentile cutoff; \code{NULL}
-(default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal IRV cutoff; respondents at or below it are flagged.
-Mutually exclusive with \code{fpr}. Or \code{"none"} for scores with no cutoff at all.}
+Mutually exclusive with \code{share}. Or \code{"none"} for scores with no cutoff at all.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
@@ -31,9 +35,8 @@ Each respondent's IRV is the sample SD of their answers across items
 blocking). Low values flag carelessness.
 }
 \details{
-The default flags the lowest-variability respondents at the \code{fpr} quantile (5th
-percentile), a ranking convention that flags at least \code{fpr} of respondents, not a
-calibrated false-positive rate. Blank items are dropped; a respondent with fewer
+The default flags the lowest-variability respondents at the 5th sample percentile
+(see \code{share}). Blank items are dropped; a respondent with fewer
 than two answered items has no defined SD (\code{value} and \code{flagged} are \code{NA}), while a
 constant respondent with at least two items scores \code{0} and is flagged.
 }

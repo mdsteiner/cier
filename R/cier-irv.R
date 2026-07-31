@@ -5,9 +5,8 @@
 #' blocking). Low values flag carelessness.
 #'
 #' @details
-#' The default flags the lowest-variability respondents at the `fpr` quantile (5th
-#' percentile), a ranking convention that flags at least `fpr` of respondents, not a
-#' calibrated false-positive rate. Blank items are dropped; a respondent with fewer
+#' The default flags the lowest-variability respondents at the 5th sample percentile
+#' (see `share`). Blank items are dropped; a respondent with fewer
 #' than two answered items has no defined SD (`value` and `flagged` are `NA`), while a
 #' constant respondent with at least two items scores `0` and is flagged.
 #'
@@ -16,10 +15,10 @@
 #' useful against random responding, which inflates variability.
 #'
 #' @template responses
-#' @param fpr Optional lower-tail mass in `(0, 1)` for the percentile cutoff; `NULL`
-#'   (default) uses `0.05`. Mutually exclusive with `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal IRV cutoff; respondents at or below it are flagged.
-#'   Mutually exclusive with `fpr`. Or `"none"` for scores with no cutoff at all.
+#'   Mutually exclusive with `share`. Or `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
 #'
@@ -36,13 +35,13 @@
 #' out <- cier_irv(bfi_careless[, 1:44])
 #' out
 #' head(as.data.frame(out))
-cier_irv <- function(responses, fpr = NULL, cutoff = NULL) {
+cier_irv <- function(responses, share = NULL, cutoff = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
-  check_percentile_overrides(fpr, cutoff, lower = 0, call = call)
+  check_percentile_overrides(share, cutoff, lower = 0, call = call)
   row <- cier_method_spec("cier_irv")
   # rowSds(na.rm = TRUE) returns NA below two answered items, so abstention needs
   # no separate guard.
   value <- kernel_irv(responses)
-  resolve_index_cutoff(value, row, fpr, cutoff, call = call)
+  resolve_index_cutoff(value, row, share, cutoff, call = call)
 }

@@ -23,15 +23,13 @@
 #' with `(min + max) - x` before the half-means, so the index sees trait-aligned
 #' responses. `min` defaults to `1`; declare `items$min` for a 0-based or bipolar scale.
 #'
-#' **Cutoff.** The default flags at the `1 - fpr` quantile (95th percentile), a ranking
-#' convention that flags at least `fpr` of respondents rather than a calibrated
-#' false-positive rate. Adjust with `fpr`, or pass an absolute `cutoff` in `[-1, 1]`;
-#' the two are mutually exclusive.
+#' **Cutoff.** The default flags at the 95th sample percentile. Adjust with `share`, or
+#' pass an absolute `cutoff` in `[-1, 1]`; the two are mutually exclusive.
 #'
 #' **Score range.** The Spearman-Brown clamp maps every across-block correlation at or
 #' below `-1/3` to exactly `+1`, giving the negated per-iteration score a point mass at
 #' `+1` (PR returns it directly, RPR averages it). A percentile cutoff landing on the
-#' atom flags more than `fpr` of respondents.
+#' atom flags more than `share` of respondents.
 #'
 #' **Abstention.** A respondent with fewer than two scorable scale blocks, or whose
 #' half-mean vectors have no across-scale variance, has no defined correlation (`value`,
@@ -51,11 +49,10 @@
 #'   `25`). Unused when `resample = FALSE`.
 #' @param seed Optional integer seed for RPR's splits; `NULL` (default) uses the ambient
 #'   session RNG. Unused when `resample = FALSE`.
-#' @param fpr Optional false-positive tail mass in `(0, 1)`; `NULL` (default) uses
-#'   `0.05`, giving the upper-tail (`1 - fpr`) quantile. Mutually exclusive with
-#'   `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal score cutoff in `[-1, 1]`; respondents at or above it
-#'   are flagged. Mutually exclusive with `fpr`. Or `"none"` for scores with no cutoff
+#'   are flagged. Mutually exclusive with `share`. Or `"none"` for scores with no cutoff
 #'   at all.
 #'
 #' @template return-cier-index
@@ -88,7 +85,7 @@
 #' head(as.data.frame(out))
 cier_personal_reliability <- function(responses, items, resample = TRUE,
                                       n_resamples = 25L, seed = NULL,
-                                      fpr = NULL, cutoff = NULL) {
+                                      share = NULL, cutoff = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
@@ -98,7 +95,7 @@ cier_personal_reliability <- function(responses, items, resample = TRUE,
   check_count(n_resamples, "n_resamples", call = call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
   # cutoff bounds: scores live in [-1, 1].
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   row <- cier_method_spec("cier_personal_reliability")
   responses <- apply_split_half_keying(responses, items, call = call)
   blocks <- scale_block_indices(items)
@@ -108,5 +105,5 @@ cier_personal_reliability <- function(responses, items, resample = TRUE,
   } else {
     kernel_personal_reliability(responses, blocks)
   }
-  resolve_index_cutoff(value, row, fpr, cutoff, call = call)
+  resolve_index_cutoff(value, row, share, cutoff, call = call)
 }

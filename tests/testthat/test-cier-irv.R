@@ -215,7 +215,7 @@ test_that("a single-column matrix abstains for every row and flags nobody", {
 
 test_that("a constant matrix abstains rather than flagging 100%", {
   # The reported bug: a constant score distribution flagged EVERY respondent at
-  # any fpr. With 25 rows the small-sample guard is satisfied, so this
+  # any share. With 25 rows the small-sample guard is satisfied, so this
   # isolates the flag-everyone case: the cutoff would flag everyone, so it
   # abstains (NA + warning) and flags nobody. Values are still the exact IRV
   # scores (0); only the cutoff moves.
@@ -237,25 +237,25 @@ test_that("a single respondent abstains rather than flagging itself", {
   expect_false(out$flagged[[1L]])
 })
 
-test_that("on healthy continuous data the realised rate tracks fpr (no regression)", {
+test_that("on healthy continuous data the realised rate tracks share (no regression)", {
   # The guards must not perturb clean data: on continuous scores the percentile
-  # cutoff still flags about fpr by construction (no tie mass, no degeneracy).
+  # cutoff still flags about share by construction (no tie mass, no degeneracy).
   withr::with_seed(123L,
                    x <- matrix(stats::runif(1000L * 12L, 1, 5), nrow = 1000L))
   for (f in c(0.01, 0.05, 0.10)) {
-    fl <- cier_irv(x, fpr = f)$flagged
+    fl <- cier_irv(x, share = f)$flagged
     expect_lt(abs(mean(fl) - f), 0.015)
   }
 })
 
-# ---- Cutoff: default, fpr override, NO-FLIP direction ------------------------
+# ---- Cutoff: default, share override, NO-FLIP direction ---------------------
 
 test_that("default cutoff is the lower-tail 5th percentile (NO-FLIP)", {
   withr::with_seed(5, {
     x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L)
   })
   out <- cier_irv(x)
-  # Lower direction takes the fpr quantile directly (NOT 1 - fpr): the registry
+  # Lower direction takes the share quantile directly (NOT 1 - share): the registry
   # stores the literal directional quantile and the kernel must not re-flip.
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.05,
@@ -263,25 +263,25 @@ test_that("default cutoff is the lower-tail 5th percentile (NO-FLIP)", {
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   withr::with_seed(5, {
     x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L)
   })
-  out <- cier_irv(x, fpr = 0.10)
+  out <- cier_irv(x, share = 0.10)
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.10,
                                           names = FALSE, type = 7L)),
                tolerance = 1e-12)
 })
 
-test_that("invalid fpr values are typed input errors", {
+test_that("invalid share values are typed input errors", {
   x <- present_fixture()
-  expect_error(cier_irv(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_irv(x, fpr = 1), class = "cier_error_input")
-  expect_error(cier_irv(x, fpr = -0.1), class = "cier_error_input")
-  expect_error(cier_irv(x, fpr = NA_real_), class = "cier_error_input")
-  expect_error(cier_irv(x, fpr = c(0.05, 0.1)), class = "cier_error_input")
-  expect_error(cier_irv(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_irv(x, share = 0), class = "cier_error_input")
+  expect_error(cier_irv(x, share = 1), class = "cier_error_input")
+  expect_error(cier_irv(x, share = -0.1), class = "cier_error_input")
+  expect_error(cier_irv(x, share = NA_real_), class = "cier_error_input")
+  expect_error(cier_irv(x, share = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(cier_irv(x, share = "x"), class = "cier_error_input")
 })
 
 test_that("an absolute cutoff overrides the percentile and flags via direction", {
@@ -292,8 +292,8 @@ test_that("an absolute cutoff overrides the percentile and flags via direction",
   expect_identical(out$flagged, c(FALSE, TRUE, FALSE, TRUE))  # the two sd-0 rows
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
-  expect_error(cier_irv(present_fixture(), fpr = 0.1, cutoff = 0.5),
+test_that("supplying both share and cutoff is a typed input error", {
+  expect_error(cier_irv(present_fixture(), share = 0.1, cutoff = 0.5),
                class = "cier_error_input")
 })
 

@@ -11,14 +11,12 @@
 #'
 #' @details
 #' **Cutoff.** Respondents at or above the resolved cutoff are flagged. The default is
-#' the upper `fpr` quantile of the scores (95th percentile, the Biemann et al.
-#' convention); this flags at least `fpr` of respondents, not a calibrated
-#' false-positive rate. Override mutually exclusively with `fpr`, a literal `cutoff`,
-#' or `cutoff_method = "chord"` (the sample-specific knee their companion app deploys:
-#' sort the scores, draw the chord from the lowest to the highest, and cut at the score
-#' furthest below it). On a strongly bimodal sample the knee can flag a majority --
-#' legitimate for a low-quality panel, but cier warns when it flags more than half; for
-#' a fixed top-tail share prefer `fpr`.
+#' the 95th sample percentile (the Biemann et al. convention). Override mutually
+#' exclusively with `share`, a literal `cutoff`, or `cutoff_method = "chord"` (the
+#' sample-specific knee their companion app deploys: sort the scores, draw the chord from
+#' the lowest to the highest, and cut at the score furthest below it). On a strongly
+#' bimodal sample the knee can flag a majority -- legitimate for a low-quality panel, but
+#' cier warns when it flags more than half; for a fixed top-tail share prefer `share`.
 #'
 #' **Integer anchors.** Laz.R is a first-order Markov chain over discrete anchors, so
 #' responses must be integer-coded (non-integer input errors). Invariant to anchor
@@ -49,18 +47,17 @@
 #' @param responses Numeric matrix (or data.frame / tibble, coerced internally) of
 #'   integer-coded responses, one row per respondent, one column per item, in
 #'   administration order. `NA` marks a missing response.
-#' @param fpr Optional upper-tail mass for the percentile cutoff; `NULL` (default) uses
-#'   `0.05`, else a finite number in `(0, 1)`. Mutually exclusive with `cutoff`,
-#'   `cutoff_method = "chord"`.
+#' @templateVar rivals `cutoff` and `cutoff_method = "chord"`
+#' @template share-cutoff
 #' @param cutoff Optional literal cutoff on the Laz.R score, finite in `[0, 1]`.
-#'   Mutually exclusive with `fpr`, `cutoff_method = "chord"`. Or `"none"` for scores
+#'   Mutually exclusive with `share`, `cutoff_method = "chord"`. Or `"none"` for scores
 #'   with no cutoff at all.
 #' @param cutoff_method How to cut when no literal `cutoff` is given: `"percentile"`
-#'   (default, the upper `fpr` quantile) or `"chord"`, the sample-specific knee of the
+#'   (default, the upper `share` quantile) or `"chord"`, the sample-specific knee of the
 #'   sorted scores -- the score of maximum distance below the chord joining the lowest
 #'   and highest score, the rule Biemann et al.'s companion app deploys. `"chord"`
 #'   abstains (`NA` cutoff, with a warning) when fewer than three finite scores remain
-#'   or all scores are equal, and is mutually exclusive with `fpr` and `cutoff`.
+#'   or all scores are equal, and is mutually exclusive with `share` and `cutoff`.
 #'
 #' @template return-cier-index
 #'
@@ -78,7 +75,7 @@
 #' out <- cier_lazr(bfi_careless[, 1:44])
 #' out
 #' head(as.data.frame(out))
-cier_lazr <- function(responses, fpr = NULL, cutoff = NULL,
+cier_lazr <- function(responses, share = NULL, cutoff = NULL,
                       cutoff_method = "percentile") {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
@@ -86,9 +83,9 @@ cier_lazr <- function(responses, fpr = NULL, cutoff = NULL,
   check_choice(cutoff_method, "cutoff_method", c("percentile", "chord"), call = call)
   use_chord <- identical(cutoff_method, "chord")
   # Validate each cutoff knob, then reject any pair (the three are mutually exclusive).
-  if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
+  if (!is.null(share)) check_open_unit(share, "share", call = call)
   check_cutoff(cutoff, lower = 0, upper = 1, call = call)
-  knobs <- list(fpr = fpr, cutoff = cutoff,
+  knobs <- list(share = share, cutoff = cutoff,
                 cutoff_method = if (use_chord) cutoff_method else NULL)
   assert_single_cutoff(knobs, call = call)
   row <- cier_method_spec("cier_lazr")
@@ -97,7 +94,7 @@ cier_lazr <- function(responses, fpr = NULL, cutoff = NULL,
     return(score_only_index(value, row))
   }
   # Literal `cutoff` or the chord knee is an explicit override; `NULL` lets the shared
-  # percentile tail resolve the `fpr` default.
+  # percentile tail resolve the `share` default.
   override <- if (!is.null(cutoff)) {
     cutoff
   } else if (use_chord) {
@@ -107,6 +104,6 @@ cier_lazr <- function(responses, fpr = NULL, cutoff = NULL,
   }
   # The chord knee arrives as `cutoff`, so tag its provenance explicitly.
   provenance <- if (use_chord) list(method = "chord", rate = NA_real_) else NULL
-  resolve_index_cutoff(value, row, fpr, override, provenance = provenance,
+  resolve_index_cutoff(value, row, share, override, provenance = provenance,
                        call = call)
 }

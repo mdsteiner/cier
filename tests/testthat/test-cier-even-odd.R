@@ -120,7 +120,7 @@ test_that("direction is upper: a careless (high) row flags, a consistent one doe
 })
 
 test_that("default cutoff is the upper-tail 95th percentile (NO-FLIP)", {
-  # Upper takes the 1 - fpr quantile directly; a double-flip mutant uses fpr.
+  # Upper takes the 1 - share quantile directly; a double-flip mutant uses share.
   it <- blocked_items(5L, 4L, reverse_keyed = FALSE)
   out <- suppressWarnings(cier_even_odd(rand_matrix(60L, 20L, 5L), it))
   expect_equal(out$cutoff,
@@ -129,9 +129,9 @@ test_that("default cutoff is the upper-tail 95th percentile (NO-FLIP)", {
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   it <- blocked_items(5L, 4L, reverse_keyed = FALSE)
-  out <- suppressWarnings(cier_even_odd(rand_matrix(60L, 20L, 5L), it, fpr = 0.10))
+  out <- suppressWarnings(cier_even_odd(rand_matrix(60L, 20L, 5L), it, share = 0.10))
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value[is.finite(out$value)],
                                           0.90, names = FALSE, type = 7L)),
@@ -517,7 +517,7 @@ test_that("warn_two_scale_consistency keys on scorable blocks and carries n_scor
 
 # ---- Input validation (typed) ----------------------------------------------
 
-test_that("bad scale structure / payload / fpr / cutoff is a typed input error", {
+test_that("bad scale structure / payload / share / cutoff is a typed input error", {
   # Shared with cier_personal_reliability via helper-split-half.R: identical scale /
   # items / payload validation and the check_percentile_overrides contract (an even-odd
   # value is a correlation in [-1, 1]).

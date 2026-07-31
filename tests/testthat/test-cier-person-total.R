@@ -113,7 +113,7 @@ test_that("the wrapper is matrix-only: no item-metadata channel exists", {
   # a scale-means mutant can be wired in. The whole-sample colMeans definition is
   # enforced by the oracle parity.
   fmls <- names(formals(cier_person_total))
-  expect_setequal(fmls, c("responses", "fpr", "cutoff"))
+  expect_setequal(fmls, c("responses", "share", "cutoff"))
   expect_false(any(c("items", "scale", "reverse_keyed",
                      "max") %in% fmls))
 })
@@ -241,14 +241,14 @@ test_that("a non-matrix / non-numeric payload is a typed input error", {
                class = "cier_error_input")
 })
 
-# ---- Cutoff: default, fpr override, NO-FLIP direction ------------------------
+# ---- Cutoff: default, share override, NO-FLIP direction ---------------------
 
 test_that("default cutoff is the lower-tail 5th percentile (NO-FLIP)", {
   withr::with_seed(5L, {
     x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L)
   })
   out <- cier_person_total(x)
-  # Lower direction takes the fpr quantile directly (NOT 1 - fpr): the registry
+  # Lower direction takes the share quantile directly (NOT 1 - share): the registry
   # stores the literal directional quantile and the kernel must not re-flip.
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.05,
@@ -256,26 +256,26 @@ test_that("default cutoff is the lower-tail 5th percentile (NO-FLIP)", {
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   withr::with_seed(5L, {
     x <- matrix(stats::runif(60L * 12L, 1, 5), nrow = 60L)
   })
-  out <- cier_person_total(x, fpr = 0.10)
+  out <- cier_person_total(x, share = 0.10)
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.10,
                                           names = FALSE, type = 7L)),
                tolerance = 1e-12)
 })
 
-test_that("invalid fpr values are typed input errors", {
+test_that("invalid share values are typed input errors", {
   x <- hand_fixture()
-  expect_error(cier_person_total(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_person_total(x, fpr = 1), class = "cier_error_input")
-  expect_error(cier_person_total(x, fpr = -0.1), class = "cier_error_input")
-  expect_error(cier_person_total(x, fpr = NA_real_), class = "cier_error_input")
-  expect_error(cier_person_total(x, fpr = c(0.05, 0.1)),
+  expect_error(cier_person_total(x, share = 0), class = "cier_error_input")
+  expect_error(cier_person_total(x, share = 1), class = "cier_error_input")
+  expect_error(cier_person_total(x, share = -0.1), class = "cier_error_input")
+  expect_error(cier_person_total(x, share = NA_real_), class = "cier_error_input")
+  expect_error(cier_person_total(x, share = c(0.05, 0.1)),
                class = "cier_error_input")
-  expect_error(cier_person_total(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_person_total(x, share = "x"), class = "cier_error_input")
 })
 
 test_that("an absolute cutoff overrides the percentile and flags via direction", {
@@ -297,8 +297,8 @@ test_that("a respondent exactly at the cutoff is flagged (<= ties, not <)", {
   expect_true(out$flagged[[k]])
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
-  expect_error(cier_person_total(hand_fixture(), fpr = 0.1, cutoff = 0.5),
+test_that("supplying both share and cutoff is a typed input error", {
+  expect_error(cier_person_total(hand_fixture(), share = 0.1, cutoff = 0.5),
                class = "cier_error_input")
 })
 

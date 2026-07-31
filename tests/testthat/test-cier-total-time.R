@@ -7,7 +7,7 @@
 # verified 2026-06-10), so oracle + base-R quantile / median primitives are the
 # parity checks, oracle-only trust like PR / RPR. Conventions under test:
 # bare-numeric-vector input; strictly-positive seconds (zero / negative are input
-# errors, NA abstains); empirical lower percentile (fpr 0.05) default; a third
+# errors, NA abstains); empirical lower percentile (share 0.05) default; a third
 # median-relative override frac_median in (0, 1]; the three cutoff knobs mutually
 # exclusive.
 
@@ -62,12 +62,12 @@ test_that("a single respondent scores, but the percentile cutoff abstains", {
   expect_identical(cier_total_time(120, frac_median = 0.5)$cutoff, 60)
 })
 
-# ---- Cutoff: percentile default, fpr override, NO-FLIP -----------------------
+# ---- Cutoff: percentile default, share override, NO-FLIP --------------------
 
 test_that("default cutoff is the lower-tail 5th percentile (NO double-flip)", {
   x <- spread_seconds(n = 60L)
   out <- cier_total_time(x)
-  # Lower direction takes the fpr quantile DIRECTLY (not 1 - fpr).
+  # Lower direction takes the share quantile DIRECTLY (not 1 - share).
   expect_equal(out$cutoff,
                ref_total_time_percentile_cutoff(x, 0.05),
                tolerance = 1e-12)
@@ -76,9 +76,9 @@ test_that("default cutoff is the lower-tail 5th percentile (NO double-flip)", {
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   x <- spread_seconds(n = 60L)
-  out <- cier_total_time(x, fpr = 0.10)
+  out <- cier_total_time(x, share = 0.10)
   expect_equal(out$cutoff,
                ref_total_time_percentile_cutoff(x, 0.10),
                tolerance = 1e-12)
@@ -147,13 +147,13 @@ test_that("a literal cutoff of 0 is accepted and flags nobody", {
 
 test_that("supplying more than one cutoff knob is a typed input error", {
   x <- small_seconds()
-  expect_error(cier_total_time(x, fpr = 0.1, cutoff = 20),
+  expect_error(cier_total_time(x, share = 0.1, cutoff = 20),
                class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = 0.1, frac_median = 0.5),
+  expect_error(cier_total_time(x, share = 0.1, frac_median = 0.5),
                class = "cier_error_input")
   expect_error(cier_total_time(x, frac_median = 0.5, cutoff = 20),
                class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = 0.1, frac_median = 0.5, cutoff = 20),
+  expect_error(cier_total_time(x, share = 0.1, frac_median = 0.5, cutoff = 20),
                class = "cier_error_input")
 })
 
@@ -255,15 +255,15 @@ test_that("a small-but-positive time is accepted and preserved", {
   expect_identical(out$value[[1L]], 0.001)
 })
 
-test_that("bad fpr values are typed input errors", {
+test_that("bad share values are typed input errors", {
   x <- small_seconds()
-  expect_error(cier_total_time(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = 1), class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = -0.1), class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = NA_real_), class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = c(0.05, 0.1)),
+  expect_error(cier_total_time(x, share = 0), class = "cier_error_input")
+  expect_error(cier_total_time(x, share = 1), class = "cier_error_input")
+  expect_error(cier_total_time(x, share = -0.1), class = "cier_error_input")
+  expect_error(cier_total_time(x, share = NA_real_), class = "cier_error_input")
+  expect_error(cier_total_time(x, share = c(0.05, 0.1)),
                class = "cier_error_input")
-  expect_error(cier_total_time(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_total_time(x, share = "x"), class = "cier_error_input")
 })
 
 test_that("bad frac_median values are typed input errors", {

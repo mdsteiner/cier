@@ -364,14 +364,14 @@ test_that("non-integer responses are a typed input error", {
                class = "cier_error_input")
 })
 
-test_that("bad fpr values are typed input errors", {
+test_that("bad share values are typed input errors", {
   x <- lazr_fixture(n = 6L)
-  expect_error(cier_lazr(x, fpr = 0), class = "cier_error_input")
-  expect_error(cier_lazr(x, fpr = 1), class = "cier_error_input")
-  expect_error(cier_lazr(x, fpr = -0.1), class = "cier_error_input")
-  expect_error(cier_lazr(x, fpr = NA_real_), class = "cier_error_input")
-  expect_error(cier_lazr(x, fpr = c(0.05, 0.1)), class = "cier_error_input")
-  expect_error(cier_lazr(x, fpr = "x"), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = 0), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = 1), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = -0.1), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = NA_real_), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(cier_lazr(x, share = "x"), class = "cier_error_input")
 })
 
 test_that("invalid literal cutoff values are typed input errors", {
@@ -383,12 +383,12 @@ test_that("invalid literal cutoff values are typed input errors", {
   expect_error(cier_lazr(x, cutoff = "x"), class = "cier_error_input")
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
-  expect_error(cier_lazr(lazr_fixture(n = 6L), fpr = 0.1, cutoff = 0.5),
+test_that("supplying both share and cutoff is a typed input error", {
+  expect_error(cier_lazr(lazr_fixture(n = 6L), share = 0.1, cutoff = 0.5),
                class = "cier_error_input")
 })
 
-# ---- Cutoff: default, fpr override, NO double-flip, direction ---------------
+# ---- Cutoff: default, share override, NO double-flip, direction -------------
 
 test_that("default cutoff is the upper-tail 95th percentile (NO double-flip)", {
   x <- lazr_fixture(n = 60L, p = 20L)
@@ -399,9 +399,9 @@ test_that("default cutoff is the upper-tail 95th percentile (NO double-flip)", {
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   x <- lazr_fixture(n = 60L, p = 20L)
-  out <- cier_lazr(x, fpr = 0.10)
+  out <- cier_lazr(x, share = 0.10)
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value, 0.90,
                                           names = FALSE, type = 7L)),
@@ -428,7 +428,7 @@ test_that("a literal cutoff passes through and flags via the upper direction", {
 })
 
 # ---- Cutoff: the chord knee (cutoff_method = "chord") -----------------------
-# Biemann et al.'s studies flag the top 5% (= the fpr default); the chord knee is
+# Biemann et al.'s studies flag the top 5% (= the share default); the chord knee is
 # the sample-specific cutoff their companion app deploys. cier ships it as an
 # opt-in `cutoff_method = "chord"`, oracle-only trust.
 
@@ -465,14 +465,14 @@ test_that("cutoff_method = 'chord' is deterministic (no RNG)", {
                    cier_lazr(x, cutoff_method = "chord")$cutoff)
 })
 
-test_that("cutoff_method = 'chord' is mutually exclusive with fpr and with cutoff", {
+test_that("cutoff_method = 'chord' is mutually exclusive with share and with cutoff", {
   x <- lazr_fixture(n = 12L)
-  expect_error(cier_lazr(x, cutoff_method = "chord", fpr = 0.1),
+  expect_error(cier_lazr(x, cutoff_method = "chord", share = 0.1),
                class = "cier_error_input")
   expect_error(cier_lazr(x, cutoff_method = "chord", cutoff = 0.5),
                class = "cier_error_input")
   # The default names a knob without setting a cutoff, so it clashes with neither.
-  expect_no_error(cier_lazr(x, cutoff_method = "percentile", fpr = 0.1))
+  expect_no_error(cier_lazr(x, cutoff_method = "percentile", share = 0.1))
 })
 
 test_that("an unknown cutoff_method is a typed input error", {

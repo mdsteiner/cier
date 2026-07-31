@@ -7,7 +7,7 @@
 cier_psychsyn(
   responses,
   critical_r = 0.6,
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL,
   reference = NULL
 )
@@ -20,11 +20,15 @@ internally) of responses, one row per respondent and one column per item.
 \item{critical_r}{Inter-item correlation a pair must exceed to count as a synonym;
 a number in \verb{(0, 1)}, default \code{0.60} (Meade & Craig, 2012).}
 
-\item{fpr}{Optional lower-tail mass for the percentile cutoff; \code{NULL} (default) uses
-\code{0.05}, else a number in \verb{(0, 1)}. Mutually exclusive with \code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the correlation in \verb{[-1, 1]}; respondents
-at or below it are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"} for scores
+at or below it are flagged. Mutually exclusive with \code{share}. Or \code{"none"} for scores
 with no cutoff at all.}
 
 \item{reference}{Optional clean source for pair discovery (scoring always uses the
@@ -61,9 +65,8 @@ strongest inter-item correlations can fall below \code{0.60}, so no pairs qualif
 value is \code{NA}, and the index abstains with a warning. Lower \code{critical_r}, or use a
 more homogeneous scale.
 
-The default cutoff flags the lowest-consistency respondents at the \code{fpr} quantile
-(5th percentile), flagging at least \code{fpr} of respondents rather than a calibrated
-false-positive rate. A respondent with fewer than three complete synonym pairs, or
+The default cutoff flags the lowest-consistency respondents at the 5th sample
+percentile (see \code{share}). A respondent with fewer than three complete synonym pairs, or
 zero-variance pair values (a straightliner), has no defined correlation
 (\code{value}/\code{flagged} are \code{NA}).
 }

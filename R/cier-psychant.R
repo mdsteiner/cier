@@ -28,9 +28,8 @@
 #' with fewer than three complete pairs, or zero-variance pair values (a straightliner),
 #' also has `NA` `value` and `flagged`.
 #'
-#' The default cutoff flags the lowest-opposition respondents at the `1 - fpr` quantile
-#' (95th percentile). This ranking flags at least `fpr` of respondents, not a calibrated
-#' false-positive rate; adjust with `fpr`, or pass an absolute `cutoff` in `[-1, 1]`
+#' The default cutoff flags the lowest-opposition respondents at the 95th sample
+#' percentile; adjust with `share`, or pass an absolute `cutoff` in `[-1, 1]`
 #' (mutually exclusive).
 #'
 #' @section What this catches:
@@ -52,10 +51,10 @@
 #' @param critical_r Antonym-pair threshold: positive magnitude in `(0, 1)` applied to
 #'   the negative tail (a pair must have inter-item r below `-critical_r`). Default
 #'   `0.60` follows Meade & Craig (2012).
-#' @param fpr Optional upper-tail mass for the percentile cutoff; a finite number in
-#'   `(0, 1)`. `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal correlation cutoff, a finite number in `[-1, 1]`;
-#'   respondents at or above it are flagged. Mutually exclusive with `fpr`. Or `"none"`
+#'   respondents at or above it are flagged. Mutually exclusive with `share`. Or `"none"`
 #'   for scores with no cutoff at all.
 #' @param reference Optional clean source for pair discovery only (scoring always uses
 #'   the full `responses`). `NULL` (default) self-pairs on `responses`. Otherwise a
@@ -83,13 +82,13 @@
 #' # Discover pairs on a clean reference subset while scoring every respondent:
 #' out2 <- cier_psychant(bfi_careless[, 1:44], critical_r = 0.40,
 #'                       reference = 1:200)
-cier_psychant <- function(responses, critical_r = 0.60, fpr = NULL,
+cier_psychant <- function(responses, critical_r = 0.60, share = NULL,
                           cutoff = NULL, reference = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_open_unit(critical_r, "critical_r", call = call)
   # `cutoff` is a literal correlation in [-1, 1].
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   row <- cier_method_spec("cier_psychant")
   # One correlation serves discovery and scoring; the "ant" tail keeps pairs with
   # r < -critical_r, and `reference` (NULL = self-pairing) moves only DISCOVERY to a
@@ -97,6 +96,6 @@ cier_psychant <- function(responses, critical_r = 0.60, fpr = NULL,
   cor_mat <- resolve_pairing_cor(responses, reference, call)
   pairs <- find_item_pairs(responses, critical_r, "ant", cor_mat = cor_mat)
   value <- kernel_psychsyn(responses, critical_r, "ant", pairs = pairs)
-  resolve_pair_index_cutoff(value, row, fpr, cutoff, nrow(pairs) == 0L, "ant",
+  resolve_pair_index_cutoff(value, row, share, cutoff, nrow(pairs) == 0L, "ant",
                             critical_r, cor_mat, call)
 }

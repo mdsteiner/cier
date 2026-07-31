@@ -4,7 +4,7 @@
 \alias{cier_even_odd}
 \title{Even-odd consistency C/IER index}
 \usage{
-cier_even_odd(responses, items, fpr = NULL, cutoff = NULL)
+cier_even_odd(responses, items, share = NULL, cutoff = NULL)
 }
 \arguments{
 \item{responses}{A numeric matrix (or a data.frame / tibble coerced
@@ -20,8 +20,12 @@ integer \code{min} gives the scale base (default \code{1}). When \code{responses
 column names, an optional \code{item} column (or matching row names) is
 cross-checked against them so a reordered frame is a typed error.}
 
-\item{fpr}{Optional tail mass in \verb{(0, 1)} for the upper-tail (\code{1 - fpr}) quantile
-cutoff; \code{NULL} (default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff in \verb{[-1, 1]}; respondents at or above it are
 flagged. Or \code{"none"} for scores with no cutoff at all.}
@@ -47,11 +51,10 @@ Reverse-keyed items (\code{items$reverse_keyed}) are reverse-scored with \code{(
 before the half-means, so the index sees trait-aligned responses. \code{min} defaults to
 \code{1}; declare \code{items$min} for a 0-based or bipolar scale.
 
-The default cutoff flags the upper \code{1 - fpr} quantile (95th percentile) -- a ranking
-convention flagging at least \code{fpr} of respondents, not a calibrated false-positive
-rate. The Spearman-Brown clamp maps every across-block correlation \verb{<= -1/3} to \code{+1},
-so the negated score has a point mass at \code{+1}; a percentile cutoff landing on that
-atom flags more than \code{fpr}.
+The default cutoff flags the 95th sample percentile (see \code{share}). The Spearman-Brown
+clamp maps every across-block correlation \verb{<= -1/3} to \code{+1}, so the negated score has
+a point mass at \code{+1}; a percentile cutoff landing on that atom flags more than
+\code{share}.
 
 Abstention (\code{value} and \code{flagged} are \code{NA}): fewer than two scorable scale blocks, or
 half-mean vectors with no across-scale variance (a straightliner row abstains only if

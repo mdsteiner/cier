@@ -230,7 +230,8 @@ screen_no_pairs_note <- function(data) {
 
 # Every per-index argument that sets a cutoff. Splicing a battery-wide knob alongside one
 # of them would trip the wrapper's mutually-exclusive guard.
-.cier_cutoff_args <- c("fpr", "alpha", "frac", "frac_median", "cutoff_method", "cutoff")
+.cier_cutoff_args <- c("share", "alpha", "frac", "frac_median", "cutoff_method",
+                       "cutoff")
 
 # Which of `which` the control entry `args` actually sets: `cutoff_method = "percentile"`
 # names a knob without setting a cutoff, so it does not count.
@@ -240,20 +241,20 @@ cutoff_args_set <- function(args, which) {
   names(present)[!vapply(present, is.null, logical(1L))]
 }
 
-# Forward a battery-wide `fpr` to percentile-default indices only; Mahalanobis `alpha`,
-# longstring `frac`, page-time / attention counts, and the Gnormed nominal stay on their
-# own scales. A per-index `control` `fpr` (or a rival cutoff knob) wins. Validated here,
-# before the wrapper sees it.
-screen_apply_fpr <- function(control, selected, fpr, call) {
-  if (is.null(fpr)) {
+# Forward a battery-wide `share` to percentile-default indices only; the calibrated levels
+# (Mahalanobis and Gnormed `alpha`), longstring `frac` and the page-time / attention counts
+# stay on their own scales. A per-index `control` `share` (or a rival cutoff knob) wins.
+# Validated here, before the wrapper sees it.
+screen_apply_share <- function(control, selected, share, call) {
+  if (is.null(share)) {
     return(control)
   }
-  check_open_unit(fpr, "fpr", call = call)
-  rivals <- setdiff(.cier_cutoff_args, "fpr")
+  check_open_unit(share, "share", call = call)
+  rivals <- setdiff(.cier_cutoff_args, "share")
   for (m in intersect(selected, cier_percentile_methods())) {
     args <- control[[m]]
-    if (is.null(args$fpr) && length(cutoff_args_set(args, rivals)) == 0L) {
-      args$fpr <- fpr
+    if (is.null(args$share) && length(cutoff_args_set(args, rivals)) == 0L) {
+      args$share <- share
       control[[m]] <- args
     }
   }
@@ -261,7 +262,7 @@ screen_apply_fpr <- function(control, selected, fpr, call) {
 }
 
 # Battery-wide score-only mode: splice `cutoff = "none"` into every selected index, so the
-# screen scores the whole battery and resolves no cutoff anywhere. Unlike `fpr` this is a
+# screen scores the whole battery and resolves no cutoff anywhere. Unlike `share` this is a
 # mode, not a tuning -- a per-index cutoff knob would leave half the battery flagging, so
 # the clash is a typed error rather than a silent per-index win.
 screen_apply_score_only <- function(control, selected, cutoff, call) {
@@ -411,8 +412,8 @@ screen_call_index <- function(method, responses, items, payloads, args, call) {
 # fallback keeps an unresolved cutoff recorded even then, since the row is keyed off
 # is.na(cutoff), not off the warning.
 #
-# Counts stay DOUBLE, not integer: a percentile `n_required` is ceiling(1 / fpr), which
-# leaves the integer range for a tiny `fpr` (as.integer() would then warn -- leaking out
+# Counts stay DOUBLE, not integer: a percentile `n_required` is ceiling(1 / share), which
+# leaves the integer range for a tiny `share` (as.integer() would then warn -- leaking out
 # of the screen -- and silently record NA).
 screen_unresolved_row <- function(method, data) {
   data <- if (is.null(data)) list() else data
@@ -463,10 +464,10 @@ collapse_votes <- function(flags, vote_group) {
 }
 
 # The calibrated null nominal per vote group, for flag_agreement()'s per-vote excess.
-# A singleton null-referenced vote carries that index's nominal (Mahalanobis `alpha`;
-# Monte-Carlo `fpr` of Gnormed, or Ht when opted into "mc_null"), honouring a control
-# override of method, rate, or a literal `cutoff`. Percentile votes are tautological ->
-# NA. Null-referenced indices are singletons, so a multi-member group's NA never bites.
+# A singleton null-referenced vote carries that index's nominal (`alpha` on Mahalanobis
+# and Gnormed, or Ht's `share` when opted into "mc_null"), honouring a control override of
+# method, rate, or a literal `cutoff`. Percentile votes are tautological -> NA.
+# Null-referenced indices are singletons, so a multi-member group's NA never bites.
 #
 # A nominal is only reported where the null behind it is measured to deliver roughly that
 # rate on careless-free data -- dev/calibrate-personfit.R is the instrument, and the
@@ -490,7 +491,9 @@ screen_null_rate <- function(groups, vote_group, control) {
     } else if (identical(method, "chisq")) {
       if (is.null(args$alpha)) row$default_cutoff_value else args$alpha
     } else if (identical(method, "mc_null")) {
-      if (is.null(args$fpr)) row$default_cutoff_value else args$fpr
+      # Gnormed names the nominal `alpha`, Ht (opted in) `share`; only one is ever a
+      # formal of the index in hand, so whichever is set is the override.
+      args$alpha %||% args$share %||% row$default_cutoff_value
     } else {
       NA_real_
     }

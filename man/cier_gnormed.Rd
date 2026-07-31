@@ -4,7 +4,7 @@
 \alias{cier_gnormed}
 \title{Normed polytomous Guttman-error (Gnormed) C/IER index}
 \usage{
-cier_gnormed(responses, items, fpr = NULL, cutoff = NULL, seed = NULL)
+cier_gnormed(responses, items, alpha = NULL, cutoff = NULL, seed = NULL)
 }
 \arguments{
 \item{responses}{A numeric matrix (or a data.frame / tibble coerced
@@ -18,8 +18,11 @@ logical \code{reverse_keyed} (default none) and integer \code{min} (scale base, 
 \code{1}). When \code{responses} has column names, an optional \code{item} column (or matching
 row names) is cross-checked, so a reordered frame is a typed error.}
 
-\item{fpr}{Optional nominal level for the Monte-Carlo null cutoff, a number in
-\verb{(0, 1)}; \code{NULL} (default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
+\item{alpha}{Optional nominal level for the Monte-Carlo null cutoff, a number in
+\verb{(0, 1)}; \code{NULL} (default) uses \code{0.05}. Unlike the percentile family's \code{share}
+this is a calibrated level: it is read off the simulated null, not off your
+sample, so the realised flag rate is free to differ (see above). Mutually
+exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the score, a number in \verb{[0, 1]};
 respondents at or above it are flagged. Or \code{"none"} for scores with no cutoff at
@@ -57,24 +60,24 @@ Mixed-format data raises a typed error with a dedicated subclass, so \code{\link
 skips Gnormed rather than aborting the battery -- score homogeneous subsets
 separately.
 
-\strong{Cutoff -- a Monte-Carlo null.} A percentile rule always flags the worst \code{fpr} of
+\strong{Cutoff -- a Monte-Carlo null.} A percentile rule always cuts the worst \code{share} of
 a sample, whether or not anyone in it responded carelessly. This cutoff instead
 marks the score that would be surprising for a careful respondent: it fits a
 response model to your data -- matching each item's answer distribution and the
 correlations between items -- simulates careful respondents from it, scores them the
-same way, and cuts at their upper \code{fpr} tail. The share of your sample flagged is
+same way, and cuts at their upper \code{alpha} tail. The share of your sample flagged is
 then a finding about the sample, not a quantity you set. With \code{seed = NULL} the
 cutoff and flags can vary run to run; pass an integer \code{seed} to fix them. Override
-with one of \code{fpr} or \code{cutoff}.
+with one of \code{alpha} or \code{cutoff}.
 
-\strong{How closely \code{fpr} is met.} On simulated samples with no careless respondents,
-\code{fpr = 0.05} flagged 4.4\% of them on average (2.4-7.7\% across batteries of 20-60
+\strong{How closely \code{alpha} is met.} On simulated samples with no careless respondents,
+\code{alpha = 0.05} flagged 4.4\% of them on average (2.4-7.7\% across batteries of 20-60
 items, 4-7 response options, and samples of 300 or 2000). The simulated careful
 respondents are modelled on the sample being screened, so genuine careless answering
 makes that model looser and the cutoff more lenient: with 5\%, 20\% and 40\% of a
 sample careless, the share of its \emph{careful} respondents flagged fell to 4.1\%, 3.2\%
-and 2.1\%. Read \code{fpr} as the rate to expect on a clean sample, and a conservative one
-on a contaminated sample -- not as a guaranteed false-positive rate.
+and 2.1\%. Read \code{alpha} as the rate to expect on a clean sample, and a conservative
+one on a contaminated sample -- not as a guaranteed false-positive rate.
 
 \strong{The sample must span the declared scale.} Item-step popularities are undefined
 when a scale end never occurs, so the complete-case block must attain both the

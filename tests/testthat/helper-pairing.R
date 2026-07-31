@@ -6,7 +6,7 @@
 # Sign / direction-specific behaviour (critical_r magnitude, cutoff tail, oracle parity)
 # stays in each file.
 
-# A bad payload (non-matrix / non-numeric / non-finite) or a malformed fpr / cutoff
+# A bad payload (non-matrix / non-numeric / non-finite) or a malformed share / cutoff
 # override (out of (0, 1) / outside [-1, 1] / both supplied) is a typed input error.
 expect_pairing_overrides_rejected <- function(fn, x) {
   expect_error(fn(1:10), class = "cier_error_input")
@@ -14,13 +14,13 @@ expect_pairing_overrides_rejected <- function(fn, x) {
   bad <- x
   bad[1L, 1L] <- Inf
   expect_error(fn(bad), class = "cier_error_input")
-  expect_error(fn(x, fpr = 0), class = "cier_error_input")
-  expect_error(fn(x, fpr = 1), class = "cier_error_input")
-  expect_error(fn(x, fpr = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(fn(x, share = 0), class = "cier_error_input")
+  expect_error(fn(x, share = 1), class = "cier_error_input")
+  expect_error(fn(x, share = c(0.05, 0.1)), class = "cier_error_input")
   expect_error(fn(x, cutoff = -1.5), class = "cier_error_input")
   expect_error(fn(x, cutoff = 1.5), class = "cier_error_input")
   expect_error(fn(x, cutoff = NA_real_), class = "cier_error_input")
-  expect_error(fn(x, fpr = 0.1, cutoff = 0.5), class = "cier_error_input")
+  expect_error(fn(x, share = 0.1, cutoff = 0.5), class = "cier_error_input")
   invisible(NULL)
 }
 

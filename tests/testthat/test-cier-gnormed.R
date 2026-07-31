@@ -138,15 +138,15 @@ test_that("on a structureless block the null matches PerFit::cutoff's resample",
   expect_true(all(ours > 0 & ours < 1))
 })
 
-test_that("a larger fpr lowers the upper-tail Monte-Carlo cutoff (same seed)", {
-  # The single direction flip: Gnormed is UPPER-tail, so the cutoff is the 1 - fpr
+test_that("a larger alpha lowers the upper-tail Monte-Carlo cutoff (same seed)", {
+  # The single direction flip: Gnormed is UPPER-tail, so the cutoff is the 1 - alpha
   # quantile. With the null generation and bootstrap resampling seed-fixed and
-  # independent of fpr, a larger fpr can only LOWER the cutoff. A lower-tail mutant
-  # (Blvl.use = fpr) would invert this (c at 0.10 > c at 0.05).
+  # independent of alpha, a larger alpha can only LOWER the cutoff. A lower-tail mutant
+  # (Blvl.use = alpha) would invert this (c at 0.10 > c at 0.05).
   m <- poly_matrix(n = 60L, p = 12L, seed = 5L)
   items <- poly_items(12L)
-  c05 <- cier_gnormed(m, items, fpr = 0.05, seed = 7L)$cutoff
-  c10 <- cier_gnormed(m, items, fpr = 0.10, seed = 7L)$cutoff
+  c05 <- cier_gnormed(m, items, alpha = 0.05, seed = 7L)$cutoff
+  c10 <- cier_gnormed(m, items, alpha = 0.10, seed = 7L)$cutoff
   expect_gt(c05, c10)
 })
 
@@ -273,8 +273,8 @@ test_that("the fit invents no structure from sampling noise", {
 })
 
 test_that("the bootstrap tail cutoff flips with the tail direction", {
-  # On a fixed null vector the upper tail takes the 1 - fpr quantile, the lower tail
-  # the fpr quantile. With fpr = 0.05 on 1..100 these straddle the distribution: the
+  # On a fixed null vector the upper tail takes the 1 - alpha quantile, the lower tail
+  # the alpha quantile. With alpha = 0.05 on 1..100 these straddle the distribution: the
   # upper cutoff sits near 95, the lower near 5.
   pfs <- as.numeric(1:100)
   up <- with_local_seed(3L, function() bootstrap_tail_cutoff(pfs, "upper", 0.05))
@@ -305,7 +305,7 @@ test_that("personfit_null_cutoff is seed-reproducible and scorer/tail driven", {
   score <- function(null) gnormed_scores(null, 5L)
   run <- function() {
     personfit_null_cutoff(z, 5L, score, tail = "upper", perfect = "allowed",
-                          fpr = 0.05)
+                          level = 0.05)
   }
   c1 <- with_local_seed(9L, run)
   c2 <- with_local_seed(9L, run)
@@ -325,7 +325,7 @@ test_that("the engine's perfect='excluded' branch runs on polytomous data", {
   score <- function(null) gnormed_scores(null, 5L)
   cut <- with_local_seed(11L, function() {
     personfit_null_cutoff(z, 5L, score, tail = "upper", perfect = "excluded",
-                          fpr = 0.05)
+                          level = 0.05)
   })
   expect_true(is.finite(cut) && cut >= 0 && cut <= 1)
 })
@@ -693,12 +693,12 @@ test_that("a non-data.frame items or a non-integer min is a typed input error", 
   expect_error(cier_gnormed(m, bad_min), class = "cier_error_input")
 })
 
-test_that("invalid fpr / cutoff / seed values are typed input errors", {
+test_that("invalid alpha / cutoff / seed values are typed input errors", {
   m <- poly_matrix(n = 10L, p = 6L)
   items <- poly_items(6L)
-  expect_error(cier_gnormed(m, items, fpr = 0), class = "cier_error_input")
-  expect_error(cier_gnormed(m, items, fpr = 1), class = "cier_error_input")
-  expect_error(cier_gnormed(m, items, fpr = c(0.05, 0.1)),
+  expect_error(cier_gnormed(m, items, alpha = 0), class = "cier_error_input")
+  expect_error(cier_gnormed(m, items, alpha = 1), class = "cier_error_input")
+  expect_error(cier_gnormed(m, items, alpha = c(0.05, 0.1)),
                class = "cier_error_input")
   # A normed Guttman value is in [0, 1]; a threshold outside flags everyone or no
   # one, so it is rejected.
@@ -707,9 +707,9 @@ test_that("invalid fpr / cutoff / seed values are typed input errors", {
   expect_error(cier_gnormed(m, items, seed = 1.5), class = "cier_error_input")
 })
 
-test_that("supplying both fpr and cutoff is a typed input error", {
+test_that("supplying both alpha and cutoff is a typed input error", {
   m <- poly_matrix(n = 10L, p = 6L)
-  expect_error(cier_gnormed(m, poly_items(6L), fpr = 0.1, cutoff = 0.5),
+  expect_error(cier_gnormed(m, poly_items(6L), alpha = 0.1, cutoff = 0.5),
                class = "cier_error_input")
 })
 

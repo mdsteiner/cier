@@ -7,7 +7,7 @@
 cier_ht(
   responses,
   items,
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL,
   method = "percentile",
   seed = NULL
@@ -26,10 +26,12 @@ items need no metadata, and \code{max} may be heterogeneous. When \code{response
 names, an optional \code{item} column (or matching row names) is cross-checked so a
 reordered frame is a typed error.}
 
-\item{fpr}{Optional target tail mass -- the lower-tail quantile of the observed
-scores (percentile) or the nominal level of the \code{mc_null} null. \code{NULL} (default)
-uses \code{0.05}; otherwise a finite number in \verb{(0, 1)}. Mutually exclusive with
-\code{cutoff}.}
+\item{share}{Optional tail mass, a number in \verb{(0, 1)}; \code{NULL} (default) uses \code{0.05}.
+Under the percentile default it is a review budget, not an error rate: the cutoff
+is a quantile of \emph{these} scores, so it cuts that share of this sample whatever the
+sample's quality. Under \code{method = "mc_null"} the same number is the nominal level
+of the simulated null instead, and the realised flag rate is free to differ.
+Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the scalability coefficient, a finite
 number in \verb{[-1, 1]}; respondents at or below it are flagged. Overrides \code{method}.
@@ -67,22 +69,23 @@ are reverse-scored first with \code{(min + max) - x} (\code{min} defaults to \co
 reverse-keyed items need a \code{max}; heterogeneous category counts are accepted with
 no ceiling, so wide scales (11-point, 0-100, mixed-width) score directly.
 
-\strong{Cutoff.} By default the cutoff is the \code{fpr} quantile of the observed scores (5th
-percentile); respondents at or below it are flagged. That is a ranking convention:
-it flags at least \code{fpr} of the sample whether or not anyone in it responded
-carelessly. Setting \code{method = "mc_null"} instead compares each respondent against
-simulated careful respondents modelled on your data and cuts at their lower \code{fpr}
-tail -- the construction \code{\link[=cier_gnormed]{cier_gnormed()}} uses by default, here dropping simulated
-straightliners because Ht cannot score them. Its flag rate is a finding about the
-sample rather than a quantity you set. With \code{seed = NULL} the null cutoff and flags
-vary run to run; pass an integer \code{seed} to fix them. \code{fpr} and \code{cutoff} (an absolute
-value in \verb{[-1, 1]}) are mutually exclusive, and a literal \code{cutoff} overrides
-\code{method} (then \code{seed} is unused).
+\strong{Cutoff.} By default the cutoff is the 5th percentile of the observed scores;
+respondents at or below it are flagged. That is a review budget: it cuts \code{share} of
+the sample whether or not anyone in it responded carelessly. Setting
+\code{method = "mc_null"} instead compares each respondent against simulated careful
+respondents modelled on your data and cuts at their lower \code{share} tail -- the
+construction \code{\link[=cier_gnormed]{cier_gnormed()}} uses by default, here dropping simulated
+straightliners because Ht cannot score them. Under that method the level is a
+calibrated nominal and the realised flag rate is a finding about the sample rather
+than a quantity you set. With \code{seed = NULL} the null cutoff and flags vary run to
+run; pass an integer \code{seed} to fix them. \code{share} and \code{cutoff} (an absolute value in
+\verb{[-1, 1]}) are mutually exclusive, and a literal \code{cutoff} overrides \code{method} (then
+\code{seed} is unused).
 
 \strong{When to use \code{mc_null}.} Person scalability only means something when items differ
 in how readily they are endorsed -- that ordering is what a respondent's pattern is
 scaled against. On simulated careless-free samples whose items differ that way,
-\code{mc_null} at \code{fpr = 0.05} flagged 4.7\% of them (3.2-6.2\% across designs). Where
+\code{mc_null} at \code{share = 0.05} flagged 4.7\% of them (3.2-6.2\% across designs). Where
 every item is endorsed about equally there is no ordering to speak of, Ht sits near
 zero for everyone, and the same cutoff flagged anywhere from 0\% to 19\% -- stay with
 the percentile default there. As in \code{\link[=cier_gnormed]{cier_gnormed()}}, the simulated respondents are

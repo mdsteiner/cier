@@ -13,9 +13,8 @@
 #' data and far cheaper to vectorise. Keying-insensitive because the per-item means
 #' are empirical, so it takes no item metadata.
 #'
-#' The default flags the lowest-correlation respondents at the `fpr` quantile (a
-#' ranking convention that flags at least `fpr` of respondents, not a calibrated
-#' false-positive rate). Adjust with `fpr`, or pass an absolute `cutoff` in `[-1, 1]`.
+#' The default flags the lowest-correlation respondents at the 5th sample percentile.
+#' Adjust with `share`, or pass an absolute `cutoff` in `[-1, 1]`.
 #'
 #' A respondent answering fewer than three items, or whose answered responses have
 #' zero variance (a straightliner), has no defined correlation (`value` and `flagged`
@@ -29,10 +28,10 @@
 #' [cier_longstring()] and [cier_irv()].
 #'
 #' @template responses
-#' @param fpr Optional lower-tail mass for the percentile cutoff, in `(0, 1)`; `NULL`
-#'   (default) uses `0.05`. Mutually exclusive with `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal cutoff on the correlation, in `[-1, 1]`; respondents
-#'   at or below it are flagged. Mutually exclusive with `fpr`. Or `"none"` for scores
+#'   at or below it are flagged. Mutually exclusive with `share`. Or `"none"` for scores
 #'   with no cutoff at all.
 #'
 #' @template return-cier-index
@@ -54,13 +53,13 @@
 #' out <- cier_person_total(bfi_careless[, 1:44])
 #' out
 #' head(as.data.frame(out))
-cier_person_total <- function(responses, fpr = NULL, cutoff = NULL) {
+cier_person_total <- function(responses, share = NULL, cutoff = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
-  # `fpr` is a tail mass in (0, 1); a literal `cutoff` a correlation in [-1, 1].
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  # `share` is a tail mass in (0, 1); a literal `cutoff` a correlation in [-1, 1].
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   row <- cier_method_spec("cier_person_total")
   # Kernel returns NA for <3 answered items or zero variance, so no abstention guard.
   value <- kernel_person_total(responses)
-  resolve_index_cutoff(value, row, fpr, cutoff, call = call)
+  resolve_index_cutoff(value, row, share, cutoff, call = call)
 }

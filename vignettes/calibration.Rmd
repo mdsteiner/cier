@@ -53,11 +53,11 @@ screen0 <- cier_screen(clean$responses, clean$items, seed = 1L)
 screen0
 ```
 
-Each percentile index cuts its `fpr` tail whatever the data holds --
+Each percentile index cuts its `share` tail whatever the data holds --
 `r sprintf("%.1f%%", flag_rate(screen0$indices[["cier_irv"]]))` here, on a sample
 containing nothing to find. That is not a failure; it is the definition of an
 empirical percentile at
-`fpr = 0.05`, and it is why a per-index flag rate carries no information about
+`share = 0.05`, and it is why a per-index flag rate carries no information about
 data quality. The three indices that do not cut a sample tail behave differently:
 `cier_longstring()` flags nobody, because a run of half the items does not happen
 by accident; `cier_mahalanobis()` flags nobody, because its chi-square tail asks
@@ -130,20 +130,20 @@ On a sample with **zero** careless respondents, the default battery flags about
 agree is what makes the default action defensible: it costs one attentive
 respondent in twenty rather than one in five.
 
-Moving `fpr` moves the whole schedule, and it is worth seeing the price list
+Moving `share` moves the whole schedule, and it is worth seeing the price list
 before choosing:
 
 ```{r}
-fprs  <- c(0.01, 0.05, 0.10)
-sweep <- vapply(fprs, function(f) {
-  vote_cost(cier_screen(clean$responses, clean$items, fpr = f, seed = 1L))
+shares <- c(0.01, 0.05, 0.10)
+sweep <- vapply(shares, function(f) {
+  vote_cost(cier_screen(clean$responses, clean$items, share = f, seed = 1L))
 }, numeric(3L))
-dimnames(sweep) <- list(paste0("min_votes >= ", ks), sprintf("fpr %.2f", fprs))
+dimnames(sweep) <- list(paste0("min_votes >= ", ks), sprintf("share %.2f", shares))
 round(sweep, 1)
 ```
 
-`fpr` is the one knob that moves every percentile index at once -- and the
-battery's cost rises faster than `fpr` does. Doubling `fpr` from 0.05 to 0.10
+`share` is the one knob that moves every percentile index at once -- and the
+battery's cost rises faster than `share` does. Doubling `share` from 0.05 to 0.10
 doubles each index's own rate, but multiplies the two-vote cost by
 `r sprintf("%.1f", sweep[2, 3] / sweep[2, 2])`, because a wider tail on every
 index makes the tails overlap more often as well.
@@ -165,11 +165,11 @@ accuracy <- function(pred) {
 }
 
 # Stored unrounded -- the PPV recomputation below reads these numbers back.
-acc_tab <- do.call(rbind, lapply(fprs, function(f) {
-  sc <- cier_screen(mix$responses, mix$items, fpr = f, seed = 1L)
+acc_tab <- do.call(rbind, lapply(shares, function(f) {
+  sc <- cier_screen(mix$responses, mix$items, share = f, seed = 1L)
   do.call(rbind, lapply(ks, function(k) {
     pred <- seq_len(n) %in% cier_flagged_cases(sc, min_votes = k)
-    data.frame(fpr = f, min_votes = k, t(accuracy(pred)))
+    data.frame(share = f, min_votes = k, t(accuracy(pred)))
   }))
 }))
 round(acc_tab, 3)
@@ -182,19 +182,19 @@ careless *times* -- which no content index can see, so roughly
 high as sensitivity can go here without the timing payload.
 
 The trade-off is the ordinary one, and it is the researcher's to make.
-`min_votes = 1` at `fpr = 0.10` catches the most careless respondents and
-misidentifies the most attentive ones; `min_votes = 3` at `fpr = 0.01` is nearly
-pure but sees little. Two votes at the default `fpr` is the middle of that table
+`min_votes = 1` at `share = 0.10` catches the most careless respondents and
+misidentifies the most attentive ones; `min_votes = 3` at `share = 0.01` is nearly
+pure but sees little. Two votes at the default `share` is the middle of that table
 and the setting the other vignettes use: PPV stays high while the cost on
 attentive respondents stays near a single index's nominal.
 
 PPV is the column that depends on something your data cannot tell you. Sensitivity
 and the false-positive rate are properties of the rule; PPV also carries the true
-prevalence, so the same rule -- two votes at the default `fpr`, with the
+prevalence, so the same rule -- two votes at the default `share`, with the
 sensitivity and FPR measured above -- is right this often at other prevalences:
 
 ```{r}
-two <- acc_tab[acc_tab$fpr == fprs[2] & acc_tab$min_votes == 2, ]
+two <- acc_tab[acc_tab$share == shares[2] & acc_tab$min_votes == 2, ]
 ppv_at <- function(prev) {
   prev * two$sensitivity /
     (prev * two$sensitivity + (1 - prev) * two$fpr_attentive)
@@ -237,12 +237,12 @@ data.frame(rule = rule, kind = unname(rule_kind[rule]),
 (`NA` is an abstention: the two pairing indices scored nobody, so they have no
 rate.)
 
-- **Ranking conventions** (`percentile`) flag `fpr` of *any* sample, careless or
+- **Ranking conventions** (`percentile`) flag `share` of *any* sample, careless or
   not -- measured above as `r sprintf("%.1f%%", clean_rate[["cier_irv"]])` on a
   sample with nothing to find. They rank
   respondents and cut a tail of the size you chose; they make no claim about a
   false-positive rate. Ties at the cutoff, common on coarse Likert scores, push
-  the realised rate above `fpr`, never below it.
+  the realised rate above `share`, never below it.
 - **Calibrated nulls** cut where a careful respondent would be surprising.
   `cier_mahalanobis()` uses a chi-square tail at `alpha = 0.001` and flagged
   `r sprintf("%.1f%%", clean_rate[["cier_mahalanobis"]])` here.
@@ -276,7 +276,7 @@ respondent break a rule I chose?" -- useful questions, different answers.
 - **Simulated numbers are not real-world accuracy.** Anchor accuracy claims to
   labelled data (`vignette("published-results")`), and report simulated results in
   their own clearly-labelled section.
-- **Report before and after exclusion**, and show the flag rate across `fpr` --
+- **Report before and after exclusion**, and show the flag rate across `share` --
   the sweep above is the version to publish beside a result that only holds after
   exclusion.
 - **Re-run this vignette's design with your own battery.** The three chunks that

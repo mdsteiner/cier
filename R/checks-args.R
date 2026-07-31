@@ -61,7 +61,7 @@ check_number <- function(x, arg, lower = -Inf, upper = Inf, whole = FALSE,
   invisible(x)
 }
 
-# A tail probability / significance level (`alpha`, `fpr`): a finite number strictly
+# A tail probability / significance level (`alpha`, `share`): a finite number strictly
 # inside (0, 1). The `&& x > 0 && x < 1` opens both ends checkmate's closed [0, 1]
 # leaves, rejecting 0 (flags nobody) and 1 (everybody).
 check_open_unit <- function(x, arg, call = rlang::caller_env()) {
@@ -206,13 +206,15 @@ check_cutoff <- function(cutoff, lower = -Inf, upper = Inf, whole = FALSE,
 }
 
 # Validate the two mutually-exclusive cutoff-override knobs every percentile index
-# exposes: `fpr` (tail mass in the open unit interval) and a `cutoff` on the score.
-# Run before the kernel to fail early.
-check_percentile_overrides <- function(fpr, cutoff, lower = -Inf, upper = Inf,
+# exposes: `share` (tail mass in the open unit interval) and a `cutoff` on the score.
+# Run before the kernel to fail early. Indices that cut some other way spell their own
+# three calls out (cier_lazr / cier_total_time have a third knob; cier_gnormed's rate is
+# a calibrated `alpha`, not a share).
+check_percentile_overrides <- function(share, cutoff, lower = -Inf, upper = Inf,
                                        call = rlang::caller_env()) {
-  if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
+  if (!is.null(share)) check_open_unit(share, "share", call = call)
   check_cutoff(cutoff, lower = lower, upper = upper, call = call)
-  assert_single_cutoff(list(fpr = fpr, cutoff = cutoff), call = call)
+  assert_single_cutoff(list(share = share, cutoff = cutoff), call = call)
   invisible(NULL)
 }
 

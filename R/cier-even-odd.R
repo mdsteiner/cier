@@ -12,11 +12,10 @@
 #' before the half-means, so the index sees trait-aligned responses. `min` defaults to
 #' `1`; declare `items$min` for a 0-based or bipolar scale.
 #'
-#' The default cutoff flags the upper `1 - fpr` quantile (95th percentile) -- a ranking
-#' convention flagging at least `fpr` of respondents, not a calibrated false-positive
-#' rate. The Spearman-Brown clamp maps every across-block correlation `<= -1/3` to `+1`,
-#' so the negated score has a point mass at `+1`; a percentile cutoff landing on that
-#' atom flags more than `fpr`.
+#' The default cutoff flags the 95th sample percentile (see `share`). The Spearman-Brown
+#' clamp maps every across-block correlation `<= -1/3` to `+1`, so the negated score has
+#' a point mass at `+1`; a percentile cutoff landing on that atom flags more than
+#' `share`.
 #'
 #' Abstention (`value` and `flagged` are `NA`): fewer than two scorable scale blocks, or
 #' half-mean vectors with no across-scale variance (a straightliner row abstains only if
@@ -31,8 +30,8 @@
 #'
 #' @template responses
 #' @template items-scale-keyed
-#' @param fpr Optional tail mass in `(0, 1)` for the upper-tail (`1 - fpr`) quantile
-#'   cutoff; `NULL` (default) uses `0.05`. Mutually exclusive with `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional literal cutoff in `[-1, 1]`; respondents at or above it are
 #'   flagged. Or `"none"` for scores with no cutoff at all.
 #'
@@ -65,19 +64,19 @@
 #' out <- cier_even_odd(bfi_careless[, 1:44], items)
 #' out
 #' head(as.data.frame(out))
-cier_even_odd <- function(responses, items, fpr = NULL, cutoff = NULL) {
+cier_even_odd <- function(responses, items, share = NULL, cutoff = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items(items, ncol(responses), min_scales = 2L, call = call,
                        response_names = colnames(responses))
-  # `fpr` is a tail mass in (0, 1); a literal `cutoff` is a score in [-1, 1].
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  # `share` is a tail mass in (0, 1); a literal `cutoff` is a score in [-1, 1].
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   row <- cier_method_spec("cier_even_odd")
   # Reverse-score keyed items before scoring; kernel returns NA on abstention.
   responses <- apply_split_half_keying(responses, items, call = call)
   blocks <- scale_block_indices(items)
   warn_two_scale_consistency(blocks, call = call)
   value <- kernel_even_odd(responses, blocks)
-  resolve_index_cutoff(value, row, fpr, cutoff, call = call)
+  resolve_index_cutoff(value, row, share, cutoff, call = call)
 }

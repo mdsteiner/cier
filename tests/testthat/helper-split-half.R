@@ -35,7 +35,7 @@ prescore <- function(x, items) {
 
 # Shared input-validation contract for the split-half consistency indices
 # (cier_even_odd, cier_personal_reliability): both reject the same bad scale structure
-# / items frame / payload and the same malformed fpr / cutoff overrides (a value is a
+# / items frame / payload and the same malformed share / cutoff overrides (a value is a
 # [-1, 1] correlation), the rejection firing before any scoring (so resample / seed do
 # not matter and need not be passed). Each test passes its own wrapper; the fixtures
 # are built inline (rand_matrix is file-local) and any valid-shaped numeric matrix
@@ -55,19 +55,19 @@ expect_split_half_input_rejected <- function(fn) {
                class = "cier_error_input")
   expect_error(fn(1:10, it), class = "cier_error_input")
   expect_error(fn(matrix(letters[1:12], nrow = 1L), it), class = "cier_error_input")
-  # Overrides: fpr outside (0, 1) / non-scalar / non-numeric; cutoff outside [-1, 1] /
-  # non-scalar / non-numeric; and fpr + cutoff supplied together.
-  expect_error(fn(x12, it, fpr = 0), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = 1), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = -0.1), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = NA_real_), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = c(0.05, 0.1)), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = "x"), class = "cier_error_input")
+  # Overrides: share outside (0, 1) / non-scalar / non-numeric; cutoff outside [-1, 1] /
+  # non-scalar / non-numeric; and share + cutoff supplied together.
+  expect_error(fn(x12, it, share = 0), class = "cier_error_input")
+  expect_error(fn(x12, it, share = 1), class = "cier_error_input")
+  expect_error(fn(x12, it, share = -0.1), class = "cier_error_input")
+  expect_error(fn(x12, it, share = NA_real_), class = "cier_error_input")
+  expect_error(fn(x12, it, share = c(0.05, 0.1)), class = "cier_error_input")
+  expect_error(fn(x12, it, share = "x"), class = "cier_error_input")
   expect_error(fn(x12, it, cutoff = c(0.5, 1)), class = "cier_error_input")
   expect_error(fn(x12, it, cutoff = NA_real_), class = "cier_error_input")
   expect_error(fn(x12, it, cutoff = "x"), class = "cier_error_input")
   expect_error(fn(x12, it, cutoff = -1.5), class = "cier_error_input")
   expect_error(fn(x12, it, cutoff = 1.5), class = "cier_error_input")
-  expect_error(fn(x12, it, fpr = 0.1, cutoff = 0.5), class = "cier_error_input")
+  expect_error(fn(x12, it, share = 0.1, cutoff = 0.5), class = "cier_error_input")
   invisible(NULL)
 }

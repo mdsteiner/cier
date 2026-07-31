@@ -7,7 +7,7 @@
 cier_psychant(
   responses,
   critical_r = 0.6,
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL,
   reference = NULL
 )
@@ -21,11 +21,15 @@ internally) of responses, one row per respondent and one column per item.
 the negative tail (a pair must have inter-item r below \code{-critical_r}). Default
 \code{0.60} follows Meade & Craig (2012).}
 
-\item{fpr}{Optional upper-tail mass for the percentile cutoff; a finite number in
-\verb{(0, 1)}. \code{NULL} (default) uses \code{0.05}. Mutually exclusive with \code{cutoff}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal correlation cutoff, a finite number in \verb{[-1, 1]};
-respondents at or above it are flagged. Mutually exclusive with \code{fpr}. Or \code{"none"}
+respondents at or above it are flagged. Mutually exclusive with \code{share}. Or \code{"none"}
 for scores with no cutoff at all.}
 
 \item{reference}{Optional clean source for pair discovery only (scoring always uses
@@ -68,9 +72,8 @@ warning -- lower \code{critical_r}, or use a scale pairing forward and reverse i
 with fewer than three complete pairs, or zero-variance pair values (a straightliner),
 also has \code{NA} \code{value} and \code{flagged}.
 
-The default cutoff flags the lowest-opposition respondents at the \code{1 - fpr} quantile
-(95th percentile). This ranking flags at least \code{fpr} of respondents, not a calibrated
-false-positive rate; adjust with \code{fpr}, or pass an absolute \code{cutoff} in \verb{[-1, 1]}
+The default cutoff flags the lowest-opposition respondents at the 95th sample
+percentile; adjust with \code{share}, or pass an absolute \code{cutoff} in \verb{[-1, 1]}
 (mutually exclusive).
 }
 \section{What this catches}{

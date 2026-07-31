@@ -107,7 +107,7 @@ The `cier_psychsyn` / `cier_psychant` rows read `-- / 0`: on the BFI no
 item pairs clear the default pairing threshold, so those indices score no one and
 abstain. The `*` marks the reason, spelled out under **Notes** (lower
 `critical_r`, or see `cier_psychsyn_critval()`, to surface pairs). A battery-wide
-`cier_screen(fpr = )` sweeps the percentile family's flag rate in one call.
+`cier_screen(share = )` sweeps the percentile family's flag rate in one call.
 
 `seed` fixes the two randomised members (resampled personal reliability and
 Gnormed's Monte-Carlo null) without touching your random stream; a plain
@@ -155,7 +155,7 @@ one. There is no trained classifier in this release.
 Four things to keep in mind:
 
 - The percentile cutoff is a **ranking convention**, not a calibrated false-positive
-  rate -- it flags roughly `fpr`% of *this* sample by construction (more when
+  rate -- it flags roughly `share`% of *this* sample by construction (more when
   coarse-scale responses tie at the cutoff), and is not Goldammer's simulated-null
   Sen95 operating point. (Mahalanobis and Gnormed are the exceptions: they reference
   a calibrated null instead.)
@@ -167,7 +167,7 @@ Four things to keep in mind:
   acts on (table below).
 - The bundled attention-check labels are a **partial, biased** signal, not ground
   truth -- design checks in advance and do not treat them as a key.
-- **Report results before and after exclusion**, and show the flag rate across `fpr`
+- **Report results before and after exclusion**, and show the flag rate across `share`
   (for example 0.01, 0.05, 0.10).
 
 ### What the default costs on a clean sample

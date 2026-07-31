@@ -2,7 +2,7 @@
 # print / as.data.frame methods. Flag count and rate are derived on print, never stored.
 
 # Assemble a cier_index. `cutoff_method` is the resolution strategy (a
-# cier_index_cutoff_provenance() label, or NA); `cutoff_rate` is its rate (fpr / alpha /
+# cier_index_cutoff_provenance() label, or NA); `cutoff_rate` is its rate (share / alpha /
 # nominal / fraction), NA for rate-free strategies.
 new_cier_index <- function(value, flagged, method, cutoff, direction,
                            cutoff_method = NA_character_,
@@ -112,7 +112,7 @@ cutoff_descriptor <- function(method, rate, direction) {
       tail <- if (identical(direction, "upper")) 1 - rate else rate
       q <- round(round(100 * tail, 9L))
       list(position = paste0(ordinal(q), " sample percentile"),
-           rate_phrase = paste0("fpr = ", format(rate)))
+           rate_phrase = paste0("share = ", format(rate)))
     },
     chisq = list(position = "chi-square tail",
                  rate_phrase = paste0("alpha = ", format(rate))),

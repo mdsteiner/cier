@@ -9,7 +9,7 @@ cier_screen(
   items = NULL,
   methods = NULL,
   control = list(),
-  fpr = NULL,
+  share = NULL,
   cutoff = NULL,
   seed = NULL,
   vote_group = NULL,
@@ -43,18 +43,21 @@ id is a typed error listing the known ids; a known id whose payload is absent is
 skipped with a reason.}
 
 \item{control}{Optional named list of per-index argument overrides, keyed by method
-id; each entry is a list of arguments forwarded to that index (e.g. \code{fpr}, \code{alpha},
+id; each entry is a list of arguments forwarded to that index (e.g. \code{share}, \code{alpha},
 \code{cutoff}, \code{cutoff_method}, \code{seed}, \code{critical_r}, \code{n_resamples}). Names must be among
 the selected methods.}
 
-\item{fpr}{Optional battery-wide target false-positive tail mass in \verb{(0, 1)},
+\item{share}{Optional battery-wide share of the sample to cut, a number in \verb{(0, 1)},
 forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
-one call. \code{NULL} (default) leaves each index at its own default. The Mahalanobis
-chi-square \code{alpha}, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
-longstring (\code{frac}), \code{\link[=cier_page_time]{cier_page_time()}} and \code{\link[=cier_attention]{cier_attention()}} live on their own
-scales and are not moved (tune via \code{control}). A per-index \code{control} entry setting
-\code{fpr}, a literal \code{cutoff}, or another cutoff knob (\code{frac_median}, \code{cutoff_method})
-wins.}
+one call. \code{NULL} (default) leaves each index at its own default. It is a review
+budget, not an error rate: each percentile cutoff is a quantile of \emph{these} scores,
+so it cuts that share of this sample whatever the sample's quality. The calibrated
+levels -- \code{alpha} on \code{\link[=cier_mahalanobis]{cier_mahalanobis()}} (chi-square tail) and \code{\link[=cier_gnormed]{cier_gnormed()}}
+(Monte-Carlo nominal) -- and the fixed-count cutoffs of longstring (\code{frac}),
+\code{\link[=cier_page_time]{cier_page_time()}} and \code{\link[=cier_attention]{cier_attention()}} live on their own scales and are not
+moved (tune via \code{control}).
+A per-index \code{control} entry setting \code{share}, a literal \code{cutoff}, or another cutoff
+knob (\code{frac_median}, \code{cutoff_method}) wins.}
 
 \item{cutoff}{Optional \code{"none"} for score-only mode: run every selected index for its
 \verb{$value} and resolve no cutoff (see \emph{Scores without cutoffs} above). \code{NULL}
@@ -151,7 +154,7 @@ with \code{\link[=cier_longstring]{cier_longstring()}} and \code{\link[=cier_irv
 as the single strongest indirect indicator, so weaker indices can be off-selected
 (\code{methods = "cier_personal_reliability"}). Tune any index through \code{control}: a named
 list keyed by method id whose entries are argument lists spliced into that index's
-call -- e.g. \code{control = list(cier_irv = list(fpr = 0.10))}.
+call -- e.g. \code{control = list(cier_irv = list(share = 0.10))}.
 
 \strong{Reproducibility.} Two members draw random numbers -- resampled personal
 reliability and the person-fit Monte-Carlo nulls -- so pass \code{seed} to fix them.
@@ -165,7 +168,7 @@ disturbs the surrounding script. An ambient \code{set.seed()} before the call wo
 evaluated -- not \code{FALSE}), the printed table reads \verb{-- / n (scores only)}, and there
 is no \verb{$agreement}. It is for a pipeline that applies its own cutoff layer and would
 otherwise pay for one it discards -- most of a \code{\link[=cier_gnormed]{cier_gnormed()}} call is its
-Monte-Carlo null. Mutually exclusive with \code{fpr} and with any per-index cutoff
+Monte-Carlo null. Mutually exclusive with \code{share} and with any per-index cutoff
 argument in \code{control}. To spare one expensive index only, put it in \code{control}
 instead (\code{control = list(cier_gnormed = list(cutoff = "none"))}): that index is
 scored, its vote leaves \verb{$agreement}, and the rest of the battery still flags.
@@ -208,7 +211,7 @@ that ran, so a respondent who abstained on several indices has fewer chances to 
 and \verb{$skipped}.
 
 \strong{Unresolved cutoffs.} An index can score respondents yet resolve no cutoff -- most
-often a percentile index on a sample too small for the requested tail (\code{fpr = 0.01}
+often a percentile index on a sample too small for the requested tail (\code{share = 0.01}
 needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
 nobody, which is not the same as "flagged nobody". \verb{$unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}) records every such index, \code{print()}
@@ -227,7 +230,7 @@ but on unrelated respondents (the exact Poisson-binomial tail of \code{colMeans(
 
 \strong{The baseline is descriptive, not a test.} Overlap above it is not evidence of
 careless responding, and the printed table carries no significance marker for that
-reason. Every percentile cutoff pins its vote's rate at \code{fpr} of \emph{this} sample, so
+reason. Every percentile cutoff pins its vote's rate at \code{share} of \emph{this} sample, so
 the only quantity left free is the overlap -- and any real correlation between
 indices makes that overlap positive. On a 100\%-attentive \code{\link[=cier_simulate]{cier_simulate()}} sample
 (n = 2000, 40 items, zero careless respondents) the default battery flagged 4.5\% of
@@ -249,10 +252,10 @@ and it errs low on a sample that really does contain careless respondents, so re
 positive \code{excess} as a lower bound.
 
 \strong{Interpreting and reporting.} The percentile cutoff is a ranking convention, not a
-calibrated false-positive rate: it cuts a tail of the size you choose (\code{fpr}) and
+calibrated false-positive rate: it cuts a tail of the size you choose (\code{share}) and
 flags at least that share of this sample. Treat exclusion as a researcher decision:
 report results before and after removing flagged respondents, and show the flag rate
-across \code{fpr} (e.g. 0.01, 0.05, 0.10) -- checking \verb{$unresolved} at the small \code{fpr},
+across \code{share} (e.g. 0.01, 0.05, 0.10) -- checking \verb{$unresolved} at the small \code{share},
 where a modest sample cannot cut the tail at all. \code{vignette("cier")} walks through
 this.
 }

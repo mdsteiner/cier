@@ -18,22 +18,23 @@
 #' reverse-keyed items need a `max`; heterogeneous category counts are accepted with
 #' no ceiling, so wide scales (11-point, 0-100, mixed-width) score directly.
 #'
-#' **Cutoff.** By default the cutoff is the `fpr` quantile of the observed scores (5th
-#' percentile); respondents at or below it are flagged. That is a ranking convention:
-#' it flags at least `fpr` of the sample whether or not anyone in it responded
-#' carelessly. Setting `method = "mc_null"` instead compares each respondent against
-#' simulated careful respondents modelled on your data and cuts at their lower `fpr`
-#' tail -- the construction [cier_gnormed()] uses by default, here dropping simulated
-#' straightliners because Ht cannot score them. Its flag rate is a finding about the
-#' sample rather than a quantity you set. With `seed = NULL` the null cutoff and flags
-#' vary run to run; pass an integer `seed` to fix them. `fpr` and `cutoff` (an absolute
-#' value in `[-1, 1]`) are mutually exclusive, and a literal `cutoff` overrides
-#' `method` (then `seed` is unused).
+#' **Cutoff.** By default the cutoff is the 5th percentile of the observed scores;
+#' respondents at or below it are flagged. That is a review budget: it cuts `share` of
+#' the sample whether or not anyone in it responded carelessly. Setting
+#' `method = "mc_null"` instead compares each respondent against simulated careful
+#' respondents modelled on your data and cuts at their lower `share` tail -- the
+#' construction [cier_gnormed()] uses by default, here dropping simulated
+#' straightliners because Ht cannot score them. Under that method the level is a
+#' calibrated nominal and the realised flag rate is a finding about the sample rather
+#' than a quantity you set. With `seed = NULL` the null cutoff and flags vary run to
+#' run; pass an integer `seed` to fix them. `share` and `cutoff` (an absolute value in
+#' `[-1, 1]`) are mutually exclusive, and a literal `cutoff` overrides `method` (then
+#' `seed` is unused).
 #'
 #' **When to use `mc_null`.** Person scalability only means something when items differ
 #' in how readily they are endorsed -- that ordering is what a respondent's pattern is
 #' scaled against. On simulated careless-free samples whose items differ that way,
-#' `mc_null` at `fpr = 0.05` flagged 4.7% of them (3.2-6.2% across designs). Where
+#' `mc_null` at `share = 0.05` flagged 4.7% of them (3.2-6.2% across designs). Where
 #' every item is endorsed about equally there is no ordering to speak of, Ht sits near
 #' zero for everyone, and the same cutoff flagged anywhere from 0% to 19% -- stay with
 #' the percentile default there. As in [cier_gnormed()], the simulated respondents are
@@ -60,10 +61,12 @@
 #'   items need no metadata, and `max` may be heterogeneous. When `responses` has column
 #'   names, an optional `item` column (or matching row names) is cross-checked so a
 #'   reordered frame is a typed error.
-#' @param fpr Optional target tail mass -- the lower-tail quantile of the observed
-#'   scores (percentile) or the nominal level of the `mc_null` null. `NULL` (default)
-#'   uses `0.05`; otherwise a finite number in `(0, 1)`. Mutually exclusive with
-#'   `cutoff`.
+#' @param share Optional tail mass, a number in `(0, 1)`; `NULL` (default) uses `0.05`.
+#'   Under the percentile default it is a review budget, not an error rate: the cutoff
+#'   is a quantile of *these* scores, so it cuts that share of this sample whatever the
+#'   sample's quality. Under `method = "mc_null"` the same number is the nominal level
+#'   of the simulated null instead, and the realised flag rate is free to differ.
+#'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the scalability coefficient, a finite
 #'   number in `[-1, 1]`; respondents at or below it are flagged. Overrides `method`.
 #'   Or `"none"` for scores with no cutoff at all.
@@ -101,14 +104,14 @@
 #'
 #' # Opt in to the Monte-Carlo null (reproducible via seed):
 #' cier_ht(bfi_careless[, 1:44], items, method = "mc_null", seed = 1)
-cier_ht <- function(responses, items, fpr = NULL, cutoff = NULL,
+cier_ht <- function(responses, items, share = NULL, cutoff = NULL,
                     method = "percentile", seed = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   inform_if_unkeyed(items, ncol(responses))
   items <- check_items_ht(items, ncol(responses), call = call,
                           response_names = colnames(responses))
-  check_percentile_overrides(fpr, cutoff, lower = -1, upper = 1, call = call)
+  check_percentile_overrides(share, cutoff, lower = -1, upper = 1, call = call)
   check_choice(method, "method", c("percentile", "mc_null"), call = call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
   row <- cier_method_spec("cier_ht")
@@ -128,10 +131,13 @@ cier_ht <- function(responses, items, fpr = NULL, cutoff = NULL,
   if (!is.null(cutoff)) {
     override <- cutoff
   } else if (identical(method, "mc_null")) {
-    fpr_level <- if (is.null(fpr)) row$default_cutoff_value else fpr
-    override <- resolve_ht_cutoff(res, fpr_level, seed, call = call)
-    provenance <- list(method = "mc_null", rate = fpr_level)
+    # `share` doubles as this null's nominal, so under mc_null alone it is a calibrated
+    # level rather than a budget. Splitting it off as `alpha` waits on the cutoff spec,
+    # which will carry both knobs -- one wrapper argument cannot be both names.
+    level <- if (is.null(share)) row$default_cutoff_value else share
+    override <- resolve_ht_cutoff(res, level, seed, call = call)
+    provenance <- list(method = "mc_null", rate = level)
   }
-  resolve_index_cutoff(res$value, row, fpr, override, provenance = provenance,
+  resolve_index_cutoff(res$value, row, share, override, provenance = provenance,
                        call = call)
 }

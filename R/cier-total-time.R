@@ -18,9 +18,8 @@
 #' `cier_screen(seconds = )` runs it as a full member, sharing the `timing` vote with
 #' [cier_page_time()].
 #'
-#' The default flags the fastest respondents at the lower `fpr` quantile (5th
-#' percentile) -- a ranking convention flagging at least `fpr` of respondents, not a
-#' calibrated false-positive rate; it needs at least 20 finite times to resolve a
+#' The default flags the fastest respondents at the 5th sample percentile (see `share`);
+#' it needs at least 20 finite times to resolve a
 #' tail. `frac_median` instead flags respondents at or below that fraction of the
 #' sample median (Leiner's 2019 RSI uses `0.5`; Greszki et al. 2015 use 0.5 / 0.4 /
 #' 0.3), robust to up to half the sample responding carelessly. If no respondent has a
@@ -40,14 +39,14 @@
 #'
 #' @param seconds A numeric vector of total completion times in seconds, one per
 #'   respondent. Must be strictly positive; `NA` abstains.
-#' @param fpr Optional percentile tail mass; `NULL` (default) uses `0.05`, else a
-#'   finite number in `(0, 1)`. Mutually exclusive with `cutoff` and `frac_median`.
+#' @templateVar rivals `cutoff` and `frac_median`
+#' @template share-cutoff
 #' @param cutoff Optional literal cutoff in seconds, a finite number `>= 0`; flags
-#'   respondents at or below it. Mutually exclusive with `fpr` and `frac_median`. Or
+#'   respondents at or below it. Mutually exclusive with `share` and `frac_median`. Or
 #'   `"none"` for scores with no cutoff at all.
 #' @param frac_median Optional median-relative cutoff in `(0, 1]`, resolving to
 #'   `frac_median * median` of the finite times; flags respondents at or below it.
-#'   Mutually exclusive with `fpr` and `cutoff`.
+#'   Mutually exclusive with `share` and `cutoff`.
 #'
 #' @template return-cier-index
 #'
@@ -81,22 +80,22 @@
 #'
 #' # Flag respondents faster than half the sample median (Leiner 2019 RSI):
 #' cier_total_time(secs, frac_median = 0.5)
-cier_total_time <- function(seconds, fpr = NULL, cutoff = NULL,
+cier_total_time <- function(seconds, share = NULL, cutoff = NULL,
                             frac_median = NULL) {
   call <- rlang::current_env()
   value <- check_seconds(seconds, call = call)
   # Validate each cutoff knob, then reject any pair (mutually exclusive).
-  if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
+  if (!is.null(share)) check_open_unit(share, "share", call = call)
   if (!is.null(frac_median)) check_fraction(frac_median, "frac_median", call = call)
   check_cutoff(cutoff, lower = 0, call = call)
-  knobs <- list(fpr = fpr, frac_median = frac_median, cutoff = cutoff)
+  knobs <- list(share = share, frac_median = frac_median, cutoff = cutoff)
   assert_single_cutoff(knobs, call = call)
   row <- cier_method_spec("cier_total_time")
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
   # Literal or median-relative cutoff is an explicit override; else the percentile
-  # tail resolves the `fpr` default.
+  # tail resolves the `share` default.
   override <- if (!is.null(cutoff)) {
     cutoff
   } else if (!is.null(frac_median)) {
@@ -111,6 +110,6 @@ cier_total_time <- function(seconds, fpr = NULL, cutoff = NULL,
   } else {
     NULL
   }
-  resolve_index_cutoff(value, row, fpr, override, provenance = provenance,
+  resolve_index_cutoff(value, row, share, override, provenance = provenance,
                        call = call)
 }

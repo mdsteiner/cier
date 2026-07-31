@@ -335,10 +335,10 @@ test_that("the cutoff is the 95th percentile for the RPR (default) variant too",
                tolerance = 1e-12)
 })
 
-test_that("the fpr argument moves the percentile target", {
+test_that("the share argument moves the percentile target", {
   it <- blocked_items(5L, 4L, reverse_keyed = FALSE)
   out <- suppressWarnings(
-    cier_personal_reliability(rand_matrix(60L, 20L, 5L), it, resample = FALSE, fpr = 0.10)
+    cier_personal_reliability(rand_matrix(60L, 20L, 5L), it, resample = FALSE, share = 0.10)
   )
   expect_equal(out$cutoff,
                as.numeric(stats::quantile(out$value[is.finite(out$value)],
@@ -520,7 +520,7 @@ test_that("the two-scale warning keys on scorable blocks, not scale labels (PR)"
 
 # ---- Input validation (typed) ----------------------------------------------
 
-test_that("bad scale structure / payload / fpr / cutoff is a typed input error", {
+test_that("bad scale structure / payload / share / cutoff is a typed input error", {
   # Shared with cier_even_odd via helper-split-half.R: identical scale / items /
   # payload validation and the check_percentile_overrides contract (a PR/RPR value is a
   # correlation in [-1, 1]). The errors fire before scoring, so resample is irrelevant.

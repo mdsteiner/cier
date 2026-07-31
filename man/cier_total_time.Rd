@@ -4,22 +4,26 @@
 \alias{cier_total_time}
 \title{Total survey completion-time C/IER index}
 \usage{
-cier_total_time(seconds, fpr = NULL, cutoff = NULL, frac_median = NULL)
+cier_total_time(seconds, share = NULL, cutoff = NULL, frac_median = NULL)
 }
 \arguments{
 \item{seconds}{A numeric vector of total completion times in seconds, one per
 respondent. Must be strictly positive; \code{NA} abstains.}
 
-\item{fpr}{Optional percentile tail mass; \code{NULL} (default) uses \code{0.05}, else a
-finite number in \verb{(0, 1)}. Mutually exclusive with \code{cutoff} and \code{frac_median}.}
+\item{share}{Optional share of the sample to cut -- the tail mass of the
+empirical percentile cutoff, a number in \verb{(0, 1)}; \code{NULL} (default) uses
+\code{0.05}. It is a review budget, not an error rate: the cutoff is a quantile of
+\emph{these} scores, so it cuts that share of this sample whatever the sample's
+quality, and controls no false-positive rate. Ties at the cutoff push the
+realised flag rate above \code{share}. Mutually exclusive with \code{cutoff} and \code{frac_median}.}
 
 \item{cutoff}{Optional literal cutoff in seconds, a finite number \verb{>= 0}; flags
-respondents at or below it. Mutually exclusive with \code{fpr} and \code{frac_median}. Or
+respondents at or below it. Mutually exclusive with \code{share} and \code{frac_median}. Or
 \code{"none"} for scores with no cutoff at all.}
 
 \item{frac_median}{Optional median-relative cutoff in \verb{(0, 1]}, resolving to
 \code{frac_median * median} of the finite times; flags respondents at or below it.
-Mutually exclusive with \code{fpr} and \code{cutoff}.}
+Mutually exclusive with \code{share} and \code{cutoff}.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
@@ -44,9 +48,8 @@ so confirm the export's unit. Not part of the default battery, but
 \code{cier_screen(seconds = )} runs it as a full member, sharing the \code{timing} vote with
 \code{\link[=cier_page_time]{cier_page_time()}}.
 
-The default flags the fastest respondents at the lower \code{fpr} quantile (5th
-percentile) -- a ranking convention flagging at least \code{fpr} of respondents, not a
-calibrated false-positive rate; it needs at least 20 finite times to resolve a
+The default flags the fastest respondents at the 5th sample percentile (see \code{share});
+it needs at least 20 finite times to resolve a
 tail. \code{frac_median} instead flags respondents at or below that fraction of the
 sample median (Leiner's 2019 RSI uses \code{0.5}; Greszki et al. 2015 use 0.5 / 0.4 /
 0.3), robust to up to half the sample responding carelessly. If no respondent has a

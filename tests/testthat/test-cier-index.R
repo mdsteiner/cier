@@ -42,18 +42,18 @@ test_that("ordinal() forms English ordinals incl. the 11-13 exception", {
 # ---- cutoff_descriptor() oracle (position + rate phrase per kind) -----------
 
 test_that("cutoff_descriptor re-derives each provenance kind's phrase", {
-  # percentile: the quantile position flips on direction (lower = fpr tail, upper =
-  # 1 - fpr tail); the rate phrase always names fpr.
+  # percentile: the quantile position flips on direction (lower = share tail, upper =
+  # 1 - share tail); the rate phrase always names share.
   expect_identical(cutoff_descriptor("percentile", 0.05, "lower"),
                    list(position = "5th sample percentile",
-                        rate_phrase = "fpr = 0.05"))
+                        rate_phrase = "share = 0.05"))
   expect_identical(cutoff_descriptor("percentile", 0.05, "upper"),
                    list(position = "95th sample percentile",
-                        rate_phrase = "fpr = 0.05"))
+                        rate_phrase = "share = 0.05"))
   expect_identical(cutoff_descriptor("percentile", 0.1, "lower"),
                    list(position = "10th sample percentile",
-                        rate_phrase = "fpr = 0.1"))
-  # A non-integer percentile position must ROUND, not floor/truncate: fpr = 0.125 is
+                        rate_phrase = "share = 0.1"))
+  # A non-integer percentile position must ROUND, not floor/truncate: share = 0.125 is
   # exactly representable, so the upper tail is 100*(1-0.125) = 87.5 -> 88 (a floor
   # mutant gives 87). Pins the rounding rule away from the boundary.
   expect_identical(cutoff_descriptor("percentile", 0.125, "upper")$position,
@@ -165,12 +165,12 @@ test_that("as.data.frame.cier_index drops respondent names from the row index", 
 
 # ---- Provenance oracle: every wrapper tags the right (method, rate) ----------
 
-test_that("percentile indices record method = percentile and the fpr rate", {
+test_that("percentile indices record method = percentile and the share rate", {
   x <- prov_matrix()
   irv <- cier_irv(x)                                   # lower tail
   expect_identical(irv$cutoff_method, "percentile")
   expect_identical(irv$cutoff_rate, 0.05)
-  expect_identical(cier_irv(x, fpr = 0.10)$cutoff_rate, 0.10)
+  expect_identical(cier_irv(x, share = 0.10)$cutoff_rate, 0.10)
   x9 <- prov_matrix(p = 9L)
   eo <- suppressWarnings(cier_even_odd(x9, prov_items()))  # upper tail
   expect_identical(eo$cutoff_method, "percentile")
@@ -187,7 +187,7 @@ test_that("a literal cutoff override records method = literal, rate NA", {
 test_that("provenance is the resolution STRATEGY, recorded even when it abstains", {
   # A single-column matrix abstains for every row, so the percentile cutoff is NA.
   # The provenance still records the attempted strategy (percentile, the default
-  # fpr) -- a "no value resolved -> no provenance" mutant (cutoff_method dropped to
+  # share) -- a "no value resolved -> no provenance" mutant (cutoff_method dropped to
   # NA) must fail.
   out <- suppressWarnings(cier_irv(matrix(c(3, 4, 5), ncol = 1L)))
   expect_identical(out$cutoff, NA_real_)
@@ -223,7 +223,7 @@ test_that("the timing family records its own provenance kinds", {
   expect_identical(med$cutoff_method, "median_relative")
   expect_identical(med$cutoff_rate, 0.5)
   expect_identical(cier_total_time(secs, cutoff = 100)$cutoff_method, "literal")
-  expect_identical(cier_total_time(secs, fpr = 0.10)$cutoff_rate, 0.10)
+  expect_identical(cier_total_time(secs, share = 0.10)$cutoff_rate, 0.10)
   # page time: registry default is a literal count of 1 (fixed_count); frac is a
   # fraction of the page count (fixed_fraction); a literal cutoff is "literal".
   pages <- matrix(c(10, 2, 4, 2), nrow = 2L)
@@ -275,7 +275,7 @@ test_that("print adds a Cutoff method line naming the provenance", {
   })
   line <- out[grepl("Cutoff method:", out, fixed = TRUE)]
   expect_length(line, 1L)
-  expect_match(line, "5th sample percentile (fpr = 0.05)", fixed = TRUE)
+  expect_match(line, "5th sample percentile (share = 0.05)", fixed = TRUE)
 })
 
 test_that("print omits the Cutoff method line when provenance is unknown (NA)", {

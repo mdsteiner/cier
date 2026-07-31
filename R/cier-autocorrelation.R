@@ -48,9 +48,8 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' flag carelessness.
 #'
 #' @details
-#' **Cutoff.** The default flags the upper `fpr` quantile of observed scores (95th
-#' percentile), the paper's relative-ranking recommendation; or pass an absolute
-#' `cutoff` in `[0, 1]` instead.
+#' **Cutoff.** The default flags the 95th sample percentile, the paper's
+#' relative-ranking recommendation; or pass an absolute `cutoff` in `[0, 1]` instead.
 #'
 #' **Zero-variance convention.** A constant lag slice (a straightliner) has an
 #' undefined correlation and scores `1` rather than abstaining, so it is flagged.
@@ -86,11 +85,10 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #'   satisfy `min_lag <= max_lag <= ncol(responses) - 3`.
 #' @param na_rm Single `TRUE` / `FALSE`. `TRUE` strips each row's missing responses
 #'   before lagging; `FALSE` (default) handles missingness pairwise within each lag.
-#' @param fpr Optional false-positive tail mass for the percentile cutoff; finite
-#'   number in `(0, 1)`, `NULL` (default) uses `0.05`. Mutually exclusive with
-#'   `cutoff`.
+#' @templateVar rivals `cutoff`
+#' @template share-cutoff
 #' @param cutoff Optional **literal** cutoff on the autocorrelation magnitude, in
-#'   `[0, 1]`, supplied instead of `fpr`; scores at or above it are flagged. Or
+#'   `[0, 1]`, supplied instead of `share`; scores at or above it are flagged. Or
 #'   `"none"` for scores with no cutoff at all.
 #'
 #' @template return-cier-index
@@ -111,13 +109,13 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' # Restrict to a handful of low lags:
 #' cier_autocorrelation(bfi_careless[, 1:44], max_lag = 6L)
 cier_autocorrelation <- function(responses, min_lag = 1L, max_lag = NULL,
-                                 na_rm = FALSE, fpr = NULL, cutoff = NULL) {
+                                 na_rm = FALSE, share = NULL, cutoff = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(na_rm, "na_rm", call = call)
-  check_percentile_overrides(fpr, cutoff, lower = 0, upper = 1, call = call)
+  check_percentile_overrides(share, cutoff, lower = 0, upper = 1, call = call)
   lags <- resolve_autocorrelation_lags(min_lag, max_lag, ncol(responses), call)
   row <- cier_method_spec("cier_autocorrelation")
   value <- kernel_autocorrelation(responses, lags$min_lag, lags$max_lag, na_rm)
-  resolve_index_cutoff(value, row, fpr, cutoff, call = call)
+  resolve_index_cutoff(value, row, share, cutoff, call = call)
 }
