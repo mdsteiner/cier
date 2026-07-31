@@ -88,12 +88,12 @@ resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
   frac * stats::median(finite)
 }
 
-# Parameter-free Kneedle elbow (Satopaa et al. 2011) for a convex increasing curve --
+# Maximum-distance-to-chord knee (Biemann et al. 2025) for a convex increasing curve --
 # the right-skewed C/IER distribution. The knee is the point of greatest distance below
-# the line joining the sorted endpoints: normalise both axes to [0, 1], take the value
+# the chord joining the sorted endpoints: normalise both axes to [0, 1], take the value
 # where `y_norm - x_norm` is most negative. Precondition: `values` finite, length >= 3,
-# non-constant (resolve_kneedle_cutoff guarantees this).
-kneedle_knee <- function(values) {
+# non-constant (resolve_chord_cutoff guarantees this).
+chord_knee <- function(values) {
   sorted <- sort(values)
   n <- length(sorted)
   x_norm <- (seq_len(n) - 1L) / (n - 1L)
@@ -101,27 +101,27 @@ kneedle_knee <- function(values) {
   sorted[[which.min(y_norm - x_norm)]]
 }
 
-# Integer flag-rate percent for the Kneedle saturation message; reaches 100 only when
+# Integer flag-rate percent for the chord saturation message; reaches 100 only when
 # EVERY scored respondent is flagged (plain round() would show 100% for 999/1000).
 saturation_pct <- function(n_flagged, n_scored) {
   pct <- round(100 * n_flagged / n_scored)
   if (pct >= 100 && n_flagged < n_scored) 99 else pct
 }
 
-# Kneedle elbow cutoff for the upper-tail Laz.R index (kneedle = TRUE). Drops non-finite
-# values, abstains when fewer than three remain or all are equal. Otherwise resolves the
-# elbow, warning (cier_warning_saturated_cutoff; warn but resolve) when it flags more
-# than half the scored respondents -- the bimodal case where the knee sits at or below
-# the careful bulk. Override resolver dispatched inline by the wrapper, not routed
-# through resolve_cutoff().
-resolve_kneedle_cutoff <- function(value, call = rlang::caller_env()) {
+# Chord-knee cutoff for the upper-tail Laz.R index (cutoff_method = "chord"). Drops
+# non-finite values, abstains when fewer than three remain or all are equal. Otherwise
+# resolves the knee, warning (cier_warning_saturated_cutoff; warn but resolve) when it
+# flags more than half the scored respondents -- the bimodal case where the knee sits at
+# or below the careful bulk. Override resolver dispatched inline by the wrapper, not
+# routed through resolve_cutoff().
+resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
   finite <- value[is.finite(value)]
   # `||` short-circuits, so min/max are never taken on a < 3-length vector; for
   # length >= 3, `min == max` is the all-equal test.
   if (length(finite) < 3L || min(finite) == max(finite)) {
     cier_warn(
       "cier_warning_insufficient_items",
-      c("Cannot resolve a Kneedle cutoff: fewer than three finite scores, or \\
+      c("Cannot resolve a chord cutoff: fewer than three finite scores, or \\
          all scores equal -- the sorted curve has no knee.",
         "i" = "Returning {.val NA} as the cutoff."),
       # No n_required: the same abstention covers "all scores equal", where a required
@@ -131,9 +131,9 @@ resolve_kneedle_cutoff <- function(value, call = rlang::caller_env()) {
     )
     return(NA_real_)
   }
-  knee <- kneedle_knee(finite)
+  knee <- chord_knee(finite)
   # Realised flag rate with apply_flag's upper `>=`. Strict `> 0.5` leaves the exact-half
-  # boundary unwarned; a bimodal sample lands the elbow on the lower cluster, flagging a
+  # boundary unwarned; a bimodal sample lands the knee on the lower cluster, flagging a
   # majority, which warns.
   n_scored <- length(finite)
   n_flagged <- sum(finite >= knee)
@@ -142,10 +142,10 @@ resolve_kneedle_cutoff <- function(value, call = rlang::caller_env()) {
     pct <- saturation_pct(n_flagged, n_scored)
     cier_warn(
       "cier_warning_saturated_cutoff",
-      c("The Kneedle elbow ({.val {knee}}) flags {n_flagged} of {n_scored} \\
+      c("The chord knee ({.val {knee}}) flags {n_flagged} of {n_scored} \\
          scored respondents ({pct}%) -- more than half.",
         "i" = "A majority flag rate can reflect a genuinely low-quality sample, \\
-               but also arises when the elbow sits at or below the careful bulk \\
+               but also arises when the knee sits at or below the careful bulk \\
                of a strongly bimodal distribution. Inspect the realised rate, or \\
                set a fixed top-tail share with {.arg fpr}."),
       data = list(cutoff = knee, n_flagged = n_flagged, n_scored = n_scored,
@@ -266,7 +266,7 @@ flag_and_assemble <- function(value, cutoff_value, row, cutoff,
 # cutoff -> flag -> assemble tail of cier_irv, cier_even_odd, cier_person_total,
 # cier_personal_reliability. A literal `cutoff` passes through verbatim, otherwise the
 # empirical `fpr` percentile. `provenance` optionally overrides the recorded label/rate
-# (total_time / lazr pass it for their median-relative / Kneedle overrides, which arrive
+# (total_time / lazr pass it for their median-relative / chord overrides, which arrive
 # as `cutoff`).
 resolve_index_cutoff <- function(value, row, fpr, cutoff, provenance = NULL,
                                  call = rlang::caller_env()) {

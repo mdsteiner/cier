@@ -14,9 +14,11 @@
 #' the upper `fpr` quantile of the scores (95th percentile, the Biemann et al.
 #' convention); this flags at least `fpr` of respondents, not a calibrated
 #' false-positive rate. Override mutually exclusively with `fpr`, a literal `cutoff`,
-#' or `kneedle = TRUE` (the data-driven Kneedle elbow). On a strongly bimodal sample
-#' the knee can flag a majority -- legitimate for a low-quality panel, but cier warns
-#' when it flags more than half; for a fixed top-tail share prefer `fpr`.
+#' or `cutoff_method = "chord"` (the sample-specific knee their companion app deploys:
+#' sort the scores, draw the chord from the lowest to the highest, and cut at the score
+#' furthest below it). On a strongly bimodal sample the knee can flag a majority --
+#' legitimate for a low-quality panel, but cier warns when it flags more than half; for
+#' a fixed top-tail share prefer `fpr`.
 #'
 #' **Integer anchors.** Laz.R is a first-order Markov chain over discrete anchors, so
 #' responses must be integer-coded (non-integer input errors). Invariant to anchor
@@ -49,15 +51,16 @@
 #'   administration order. `NA` marks a missing response.
 #' @param fpr Optional upper-tail mass for the percentile cutoff; `NULL` (default) uses
 #'   `0.05`, else a finite number in `(0, 1)`. Mutually exclusive with `cutoff`,
-#'   `kneedle`.
+#'   `cutoff_method = "chord"`.
 #' @param cutoff Optional literal cutoff on the Laz.R score, finite in `[0, 1]`.
-#'   Mutually exclusive with `fpr`, `kneedle`. Or `"none"` for scores with no cutoff
-#'   at all.
-#' @param kneedle Logical (default `FALSE`); when `TRUE` the cutoff is the
-#'   sample-specific Kneedle elbow (Satopaa et al., 2011) of the sorted scores instead
-#'   of the `fpr` percentile. Abstains (`NA` cutoff, with a warning) when fewer than
-#'   three finite scores remain or all scores are equal. Mutually exclusive with
-#'   `fpr`, `cutoff`.
+#'   Mutually exclusive with `fpr`, `cutoff_method = "chord"`. Or `"none"` for scores
+#'   with no cutoff at all.
+#' @param cutoff_method How to cut when no literal `cutoff` is given: `"percentile"`
+#'   (default, the upper `fpr` quantile) or `"chord"`, the sample-specific knee of the
+#'   sorted scores -- the score of maximum distance below the chord joining the lowest
+#'   and highest score, the rule Biemann et al.'s companion app deploys. `"chord"`
+#'   abstains (`NA` cutoff, with a warning) when fewer than three finite scores remain
+#'   or all scores are equal, and is mutually exclusive with `fpr` and `cutoff`.
 #'
 #' @template return-cier-index
 #'
@@ -67,10 +70,6 @@
 #' *Organizational Research Methods*, 28(4), 543-568.
 #' \doi{10.1177/10944281251334778}
 #'
-#' Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a
-#' "kneedle" in a haystack: Detecting knee points in system behavior. *2011 31st
-#' International Conference on Distributed Computing Systems Workshops*, 166-171.
-#'
 #' @seealso [cier_autocorrelation()], [cier_longstring()]
 #' @family indirect indices
 #' @export
@@ -79,34 +78,35 @@
 #' out <- cier_lazr(bfi_careless[, 1:44])
 #' out
 #' head(as.data.frame(out))
-cier_lazr <- function(responses, fpr = NULL, cutoff = NULL, kneedle = FALSE) {
+cier_lazr <- function(responses, fpr = NULL, cutoff = NULL,
+                      cutoff_method = "percentile") {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_integer_responses(responses, call = call)
-  check_flag(kneedle, "kneedle", call = call)
-  use_kneedle <- isTRUE(kneedle)
+  check_choice(cutoff_method, "cutoff_method", c("percentile", "chord"), call = call)
+  use_chord <- identical(cutoff_method, "chord")
   # Validate each cutoff knob, then reject any pair (the three are mutually exclusive).
   if (!is.null(fpr)) check_open_unit(fpr, "fpr", call = call)
   check_cutoff(cutoff, lower = 0, upper = 1, call = call)
   knobs <- list(fpr = fpr, cutoff = cutoff,
-                kneedle = if (use_kneedle) TRUE else NULL)
+                cutoff_method = if (use_chord) cutoff_method else NULL)
   assert_single_cutoff(knobs, call = call)
   row <- cier_method_spec("cier_lazr")
   value <- kernel_lazr(responses, call = call)
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  # Literal `cutoff` or Kneedle elbow is an explicit override; `NULL` lets the shared
+  # Literal `cutoff` or the chord knee is an explicit override; `NULL` lets the shared
   # percentile tail resolve the `fpr` default.
   override <- if (!is.null(cutoff)) {
     cutoff
-  } else if (use_kneedle) {
-    resolve_kneedle_cutoff(value, call = call)
+  } else if (use_chord) {
+    resolve_chord_cutoff(value, call = call)
   } else {
     NULL
   }
-  # The Kneedle elbow arrives as `cutoff`, so tag its provenance explicitly.
-  provenance <- if (use_kneedle) list(method = "kneedle", rate = NA_real_) else NULL
+  # The chord knee arrives as `cutoff`, so tag its provenance explicitly.
+  provenance <- if (use_chord) list(method = "chord", rate = NA_real_) else NULL
   resolve_index_cutoff(value, row, fpr, override, provenance = provenance,
                        call = call)
 }

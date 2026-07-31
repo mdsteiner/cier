@@ -122,7 +122,7 @@ cutoff_descriptor <- function(method, rate, direction) {
                                  " of the item count")),
     median_relative = none(paste0(format(rate), " x the sample median")),
     fixed_count = none("fixed count"),
-    kneedle = none("Kneedle elbow (parameter-free)"),
+    chord = none("maximum-distance-to-chord knee"),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(

@@ -72,8 +72,8 @@ test_that("cutoff_descriptor re-derives each provenance kind's phrase", {
                         rate_phrase = ""))
   expect_identical(cutoff_descriptor("fixed_count", NA_real_, "upper"),
                    list(position = "fixed count", rate_phrase = ""))
-  expect_identical(cutoff_descriptor("kneedle", NA_real_, "upper"),
-                   list(position = "Kneedle elbow (parameter-free)",
+  expect_identical(cutoff_descriptor("chord", NA_real_, "upper"),
+                   list(position = "maximum-distance-to-chord knee",
                         rate_phrase = ""))
   expect_identical(cutoff_descriptor("literal", NA_real_, "lower"),
                    list(position = "user-supplied threshold", rate_phrase = ""))
@@ -237,7 +237,7 @@ test_that("the timing family records its own provenance kinds", {
                    "literal")
 })
 
-test_that("attention records a fixed count, lazr records percentile/kneedle", {
+test_that("attention records a fixed count, lazr records percentile/chord", {
   checks <- matrix(c(1, 0, 3, 0, 2, 5, 4, 7), nrow = 4L, byrow = TRUE)
   att <- cier_attention(checks, pass = list(c(1, 2), 0))
   expect_identical(att$cutoff_method, "fixed_count")
@@ -250,8 +250,8 @@ test_that("attention records a fixed count, lazr records percentile/kneedle", {
   lz <- cier_lazr(x)
   expect_identical(lz$cutoff_method, "percentile")
   expect_identical(lz$cutoff_rate, 0.05)
-  kn <- suppressWarnings(cier_lazr(x, kneedle = TRUE))
-  expect_identical(kn$cutoff_method, "kneedle")
+  kn <- suppressWarnings(cier_lazr(x, cutoff_method = "chord"))
+  expect_identical(kn$cutoff_method, "chord")
   expect_identical(kn$cutoff_rate, NA_real_)
 })
 

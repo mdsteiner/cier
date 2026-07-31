@@ -224,13 +224,13 @@ test_that("every abstaining resolver keeps its provenance, so none reads as scor
       cier_gnormed(none_responses(1L), items, seed = 1)
     },
     mc_null_ht = function() cier_ht(flat, flat_items, method = "mc_null", seed = 1),
-    kneedle = function() cier_lazr(flat, kneedle = TRUE),
+    chord = function() cier_lazr(flat, cutoff_method = "chord"),
     median_relative = function() {
       cier_total_time(rep(NA_real_, 5L), frac_median = 0.5)
     }
   )
   expected <- c(percentile = "percentile", mc_null_gnormed = "mc_null",
-                mc_null_ht = "mc_null", kneedle = "kneedle",
+                mc_null_ht = "mc_null", chord = "chord",
                 median_relative = "median_relative")
   for (k in names(abstained)) {
     out <- none_quiet(abstained[[k]])
@@ -271,7 +271,7 @@ test_that("cutoff = 'none' is mutually exclusive with every rival cutoff knob", 
                class = "cier_error_input")
   expect_error(cier_mahalanobis(resp, alpha = 0.01, cutoff = "none"),
                class = "cier_error_input")
-  expect_error(cier_lazr(resp, cutoff = "none", kneedle = TRUE),
+  expect_error(cier_lazr(resp, cutoff = "none", cutoff_method = "chord"),
                class = "cier_error_input")
   expect_error(cier_total_time(pay$seconds, cutoff = "none", frac_median = 0.5),
                class = "cier_error_input")

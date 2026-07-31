@@ -120,7 +120,7 @@ test_that("percentile drops NaN/Inf before the quantile", {
 
 # ---- resolve_cutoff: degeneracy guards (constant, small-n, saturation) -------
 # A percentile cutoff is meaningless on a degenerate distribution. Three guards in the order
-# small-n -> constant -> saturation (mutually exclusive). The kneedle resolver above abstains on
+# small-n -> constant -> saturation (mutually exclusive). The chord resolver abstains on
 # the same degeneracy; these align the percentile path. Expectations are re-derived by hand (the
 # threshold ceiling(1/fpr) and quantile order statistics), never by calling the resolver.
 
@@ -261,160 +261,234 @@ test_that("apply_flag rejects an invalid direction (silent tail inversion guard)
                class = "cier_error_input")
 })
 
-# ---- kneedle: the paper-faithful Laz.R cutoff (Satopaa et al. 2011) ----------
-# The independent oracle (ref_kneedle) re-derives the parameter-free elbow and never calls the
-# production kernel; oracle-only trust, tolerance 0 (kernel and oracle do byte-identical float
+# ---- chord: the Laz.R cutoff ShinyCR deploys (Biemann et al. 2025) -----------
+# The independent oracle (ref_chord) re-derives the maximum-distance-to-chord knee and never calls
+# the production kernel; oracle-only trust, tolerance 0 (kernel and oracle do byte-identical float
 # ops). cier ships only the convex + increasing case (high Laz.R = careless = upper tail).
 
-source(test_path("..", "reference", "ref-kneedle-satopaa-2011.R"))
+source(test_path("..", "reference", "ref-chord-biemann-2025.R"))
 
-test_that("kneedle_knee equals a hand-computed elbow (independent of the oracle)", {
+test_that("chord_knee equals a hand-computed knee (independent of the oracle)", {
   # Sorted v = c(0, 0, 0, 0, 1, 2, 5, 9), n = 8. x = (0:7)/7; y = v / 9. The deviations y - x are
   # 0, -.143, -.286, -.429, -.460, -.492, -.302, 0, so the most-negative (the convex knee) is
   # index 6 -> value 2. Computed by hand, so a mutant drifting the normalisation, argmin, or sort
   # fails here even if it still matches the oracle.
-  expect_identical(kneedle_knee(c(9, 0, 5, 0, 2, 0, 1, 0)), 2)   # unsorted input
+  expect_identical(chord_knee(c(9, 0, 5, 0, 2, 0, 1, 0)), 2)   # unsorted input
 })
 
-test_that("kneedle_knee matches the oracle byte-for-byte on a right-skewed sample", {
+test_that("chord_knee matches the oracle byte-for-byte on a right-skewed sample", {
   vals <- withr::with_seed(20260611L, sort(rexp(80L, rate = 4)))
-  expect_identical(kneedle_knee(vals),
-                   ref_kneedle(vals, "convex", "increasing")$value)
+  expect_identical(chord_knee(vals),
+                   ref_chord(vals, "convex", "increasing")$value)
 })
 
-test_that("kneedle_knee matches the oracle on a smooth convex curve (x^2)", {
+test_that("chord_knee matches the oracle on a smooth convex curve (x^2)", {
   vals <- (seq(0, 1, length.out = 500L))^2
-  expect_identical(kneedle_knee(vals),
-                   ref_kneedle(vals, "convex", "increasing")$value)
-  # Analytic elbow of y = x^2 on [0, 1] sits at x = 0.5 -> value 0.25.
-  expect_lt(abs(kneedle_knee(vals) - 0.25), 0.01)
+  expect_identical(chord_knee(vals),
+                   ref_chord(vals, "convex", "increasing")$value)
+  # Analytic knee of y = x^2 on [0, 1] sits at x = 0.5 -> value 0.25.
+  expect_lt(abs(chord_knee(vals) - 0.25), 0.01)
 })
 
-test_that("kneedle_knee lands at the bulk/tail boundary, not in the bulk or tail", {
+test_that("chord_knee lands at the bulk/tail boundary, not in the bulk or tail", {
   # A moderate bulk (40 values 0.30..0.34) then a sharp careless spike (10 values 0.90..1.00). The
-  # convex elbow sits at the top of the bulk / start of the gap -- at or above every bulk value and
+  # convex knee sits at the top of the bulk / start of the gap -- at or above every bulk value and
   # strictly below the spike -- so flagging at/above it isolates the careless cluster, never the
   # whole bulk and never nobody. The knee equals max(bulk) exactly here (verified), so pin `>=` not
-  # `>`; an argmax / inverted-elbow mutant lands at min(bulk) and fails.
+  # `>`; an argmax / inverted-knee mutant lands at min(bulk) and fails.
   bulk <- seq(0.30, 0.34, length.out = 40L)
   tail <- seq(0.90, 1.00, length.out = 10L)
-  knee <- kneedle_knee(c(bulk, tail))
+  knee <- chord_knee(c(bulk, tail))
   expect_gte(knee, max(bulk))                            # at/above the bulk
   expect_lt(knee, min(tail))                             # strictly below the spike
 })
 
-test_that("kneedle_knee pins the (i-1)/(n-1) normalisation (off-by-one guard)", {
-  # A convex increasing curve with an INTERIOR elbow at index 4 -> value 4.591 (verified in R). The
+test_that("chord_knee pins the (i-1)/(n-1) normalisation (off-by-one guard)", {
+  # A convex increasing curve with an INTERIOR knee at index 4 -> value 4.591 (verified in R). The
   # (i-1)/n off-by-one moves the argmin to the left endpoint (2.287) and the concave/argmax mutant
   # gives 3.484, so this fixture kills the normalisation off-by-one that every smooth / right-skewed
   # parity fixture is degenerate against. (The i/(n-1) variant uniformly shifts the x-axis: it can
   # never change the argmin, so it is an equivalent mutant needing no fixture.)
   v <- c(2.287, 3.484, 4.178, 4.591, 5.561, 6.509, 7.257)
-  expect_identical(kneedle_knee(v), ref_kneedle(v, "convex", "increasing")$value)
-  expect_identical(kneedle_knee(v), 4.591)
+  expect_identical(chord_knee(v), ref_chord(v, "convex", "increasing")$value)
+  expect_identical(chord_knee(v), 4.591)
 })
 
-test_that("resolve_kneedle_cutoff drops non-finite values, then matches the kernel", {
+test_that("resolve_chord_cutoff drops non-finite values, then matches the kernel", {
   value <- c(NA_real_, 0.1, 0.2, NaN, 0.3, 0.4, Inf, 0.5, 0.95)
   finite <- c(0.1, 0.2, 0.3, 0.4, 0.5, 0.95)
-  expect_identical(resolve_kneedle_cutoff(value), kneedle_knee(finite))
+  expect_identical(resolve_chord_cutoff(value), chord_knee(finite))
 })
 
-test_that("resolve_kneedle_cutoff abstains (NA + warning) below three finite values", {
-  expect_warning(res <- resolve_kneedle_cutoff(c(0.4, 0.9, NA, Inf)),
+test_that("resolve_chord_cutoff abstains (NA + warning) below three finite values", {
+  expect_warning(res <- resolve_chord_cutoff(c(0.4, 0.9, NA, Inf)),
                  class = "cier_warning_insufficient_items")
   expect_identical(res, NA_real_)
-  expect_warning(resolve_kneedle_cutoff(rep(NA_real_, 5L)),
+  expect_warning(resolve_chord_cutoff(rep(NA_real_, 5L)),
                  class = "cier_warning_insufficient_items")
 })
 
-test_that("resolve_kneedle_cutoff abstains on a constant distribution (no knee)", {
+test_that("resolve_chord_cutoff abstains on a constant distribution (no knee)", {
   # A deliberate deviation from the predecessor (which returned the constant value, flagging
   # everyone): a knee is undefined on a degenerate distribution, so the cutoff abstains.
-  expect_warning(res <- resolve_kneedle_cutoff(rep(0.42, 50L)),
+  expect_warning(res <- resolve_chord_cutoff(rep(0.42, 50L)),
                  class = "cier_warning_insufficient_items")
   expect_identical(res, NA_real_)
 })
 
-test_that("resolve_kneedle_cutoff is deterministic (no RNG, no jitter)", {
+test_that("resolve_chord_cutoff is deterministic (no RNG, no jitter)", {
   vals <- withr::with_seed(11L, sort(rexp(60L)))
-  expect_identical(resolve_kneedle_cutoff(vals), resolve_kneedle_cutoff(vals))
+  expect_identical(resolve_chord_cutoff(vals), resolve_chord_cutoff(vals))
 })
 
-test_that("the kneedle elbow differs from the fpr=0.05 percentile (a distinct rule)", {
-  # A 40-point bulk at 0.30 then a graded 20-point ramp 0.50..1.00. The elbow sits at the bulk/ramp
+test_that("the chord knee differs from the fpr=0.05 percentile (a distinct rule)", {
+  # A 40-point bulk at 0.30 then a graded 20-point ramp 0.50..1.00. The knee sits at the bulk/ramp
   # boundary (~0.3-0.5); the 95th percentile sits high in the ramp (~0.92). Different cutoff rules,
-  # so a mutant aliasing kneedle to the percentile cannot survive: the elbow is strictly the lower.
-  # The elbow lands on the bulk (0.30), flagging 100% -- a saturation warning (the diagnostic under
+  # so a mutant aliasing chord to the percentile cannot survive: the knee is strictly the lower.
+  # The knee lands on the bulk (0.30), flagging 100% -- a saturation warning (the diagnostic under
   # test below); muffled here, where only the cutoff is asserted.
   v <- c(rep(0.30, 40L), seq(0.50, 1.00, length.out = 20L))
-  expect_lt(suppressWarnings(resolve_kneedle_cutoff(v)),
+  expect_lt(suppressWarnings(resolve_chord_cutoff(v)),
             resolve_cutoff(v, "upper", fpr = 0.05))
 })
 
-# ---- kneedle saturation diagnostic (the elbow flags a majority) --------------
-# The percentile path surfaces an over-target realised rate (the saturation guard); the kneedle
-# path did not. When the resolved elbow would flag > 50% of scored respondents -- a strongly
-# bimodal sample whose knee sits at/below the careful bulk -- resolve_kneedle_cutoff() now WARNS
-# (reusing cier_warning_saturated_cutoff) but still RESOLVES the elbow. It does NOT abstain: a
+# ---- chord is NOT Satopaa's Kneedle (the attribution the rename records) -----
+# Biemann et al. name their rule after Satopaa et al. (2011), and cier followed them. They are
+# different procedures: Satopaa smooths, walks the LOCAL MAXIMA of the difference curve in order,
+# and declares a knee only when the curve drops a sensitivity margin below one of them -- so it can
+# stop at the first candidate, or find none. ref-kneedle-satopaa-2011.R implements that algorithm
+# and has no production counterpart yet; these two tests are what stops the labels drifting back
+# together.
+
+source(test_path("..", "reference", "ref-kneedle-satopaa-2011.R"))
+
+test_that("chord_knee and Satopaa's Kneedle cut a right-skewed sample differently", {
+  # The Laz.R shape: a 90-respondent careful bulk (0.20..0.50) plus a 10-respondent careless spike
+  # (0.90..1.00). The chord's global argmin sits at the top of the bulk (0.50, flagging 11); the
+  # Kneedle walk stops inside the spike (0.956, flagging 5). Deterministic, no RNG -- and `spar` is
+  # PINNED, not left to smooth.spline's GCV: this fixture crosses from the spike to the bulk between
+  # spar 0.15 (knee 0.933) and 0.20 (knee 0.497), and GCV lands at 0.105, so a GCV optimum that
+  # differs on another BLAS would invert the comparison. Counts are asserted as inequalities for the
+  # same reason.
+  v <- c(seq(0.20, 0.50, length.out = 90L), seq(0.90, 1.00, length.out = 10L))
+  chord <- chord_knee(v)
+  kneedle <- ref_kneedle(v, spar = 0.05, curve = "convex")
+  expect_identical(chord, ref_chord(v, "convex", "increasing")$value)  # chord_knee IS the chord
+  expect_identical(kneedle$status, "ok")                              # ... and Kneedle found one
+  expect_gt(kneedle$value, chord)                                     # ... at a higher score
+  expect_gt(sum(v >= chord), sum(v >= kneedle$value))                 # cutting a wider tail
+})
+
+test_that("Satopaa's Kneedle can report no knee where the chord always returns a point", {
+  # A straight line has no knee at all. The chord rule still returns its argmin (the minimum, so it
+  # flags everyone); Kneedle's threshold walk finds no local maximum to clear and abstains. This is
+  # the structural difference, not a numerical one. Robust to `spar`: a spline through a straight
+  # line is a straight line, so any spurious local maximum is float noise, orders below the
+  # S / (n - 1) margin it would have to clear.
+  v <- as.numeric(1:50)
+  expect_identical(chord_knee(v), 1)
+  expect_identical(ref_kneedle(v, curve = "convex")$status, "no_knee")
+})
+
+# The oracle is the pin for the real Kneedle selector (port plan Phase 3 Wave A), so its own
+# arguments need coverage before that selector exists -- an untested transcription error would
+# surface as "the implementation disagrees with the oracle", and the standing rule then blames the
+# implementation. These three cover the reference case and both tuning knobs.
+
+test_that("Satopaa's Kneedle finds the analytic knee of the concave reference case", {
+  # y = sqrt(x) on the unit square. The difference curve sqrt(x) - x is maximised at x = 1/4, where
+  # y = 1/2 -- so on a 201-point grid the knee is index 51 and the value is exactly 0.5. This is the
+  # paper's own reference orientation (concave, no reflection), derived analytically rather than
+  # from the oracle.
+  sq <- sqrt(seq(0, 1, length.out = 201L))
+  knee <- ref_kneedle(sq, spar = 0.05, curve = "concave")
+  expect_identical(knee$knee_index, 51L)
+  expect_equal(knee$value, 0.5, tolerance = 1e-8)
+})
+
+test_that("the sensitivity S gates the walk (a bigger drop is demanded)", {
+  # S scales the margin a local maximum must be undercut by, so raising it makes the walk skip
+  # candidates it previously accepted. On the bulk/spike fixture S = 1 stops in the spike (0.956)
+  # and S = 8 walks on to the bulk (0.487). A mutant ignoring S returns the same knee for both.
+  v <- c(seq(0.20, 0.50, length.out = 90L), seq(0.90, 1.00, length.out = 10L))
+  lenient <- ref_kneedle(v, S = 1, spar = 0.05, curve = "convex")$value
+  strict <- ref_kneedle(v, S = 8, spar = 0.05, curve = "convex")$value
+  expect_gt(lenient, 0.9)
+  expect_lt(strict, 0.5)
+})
+
+test_that("spar changes the knee, which is why comparisons must pin it", {
+  # The measurement the oracle header records, asserted rather than only written down: the same data
+  # at two smoothing bandwidths gives knees on opposite sides of the bulk/spike gap. A test that
+  # leaves `spar` to GCV is pinning a number it does not control.
+  v <- c(seq(0.20, 0.50, length.out = 90L), seq(0.90, 1.00, length.out = 10L))
+  expect_gt(ref_kneedle(v, spar = 0.05, curve = "convex")$value, 0.9)
+  expect_lt(ref_kneedle(v, spar = 1.00, curve = "convex")$value, 0.5)
+})
+
+# ---- chord saturation diagnostic (the knee flags a majority) ----------------
+# The percentile path surfaces an over-target realised rate (the saturation guard); the chord
+# path did not. When the resolved knee would flag > 50% of scored respondents -- a strongly
+# bimodal sample whose knee sits at/below the careful bulk -- resolve_chord_cutoff() now WARNS
+# (reusing cier_warning_saturated_cutoff) but still RESOLVES the knee. It does NOT abstain: a
 # true-majority low-quality panel should still be flagged. The realised rate is over the finite
 # scores only, as mean(finite >= knee) (apply_flag's `>=`).
 
-test_that("resolve_kneedle_cutoff warns but resolves when the elbow flags a majority", {
-  # A bottom plateau at 0.30 places the convex elbow ON the plateau (knee = 0.30 = min), so flagging
+test_that("resolve_chord_cutoff warns but resolves when the knee flags a majority", {
+  # A bottom plateau at 0.30 places the convex knee ON the plateau (knee = 0.30 = min), so flagging
   # >= it flags 100%. The flags-everyone case must still RESOLVE (warn, do not abstain), unlike the
   # percentile constant-guard abstain. mean(v >= 0.30) = 1.0 (warn); mean(v > 0.30) = 0.4 (< 0.5),
   # so a strict-`>` rate mutant would not warn here and dies on the expect_warning.
   v <- c(rep(0.30, 6L), 0.7, 0.8, 0.9, 1.0)
-  expect_warning(res <- resolve_kneedle_cutoff(v),
+  expect_warning(res <- resolve_chord_cutoff(v),
                  class = "cier_warning_saturated_cutoff")
-  expect_identical(res, 0.30)                                          # resolves to the elbow
-  expect_identical(res, ref_kneedle(v, "convex", "increasing")$value)  # independent oracle
-  expect_false(is.na(res))                                             # NOT an abstention
-  expect_gt(mean(v >= res), 0.5)                                       # the realised majority
+  expect_identical(res, 0.30)                                        # resolves to the knee
+  expect_identical(res, ref_chord(v, "convex", "increasing")$value)  # independent oracle
+  expect_false(is.na(res))                                           # NOT an abstention
+  expect_gt(mean(v >= res), 0.5)                                     # the realised majority
 })
 
-test_that("resolve_kneedle_cutoff does not warn at exactly 50% flagged (strict > 0.5)", {
-  # A convex curve whose elbow flags exactly 5 / 10 = 50%. The strict `> 0.5` rule must NOT warn
-  # here; a `>= 0.5` mutant would. (A symmetric split is not saturation -- the kneedle reading is
+test_that("resolve_chord_cutoff does not warn at exactly 50% flagged (strict > 0.5)", {
+  # A convex curve whose knee flags exactly 5 / 10 = 50%. The strict `> 0.5` rule must NOT warn
+  # here; a `>= 0.5` mutant would. (A symmetric split is not saturation -- the chord reading is
   # doing exactly its job.)
   v <- c(0, 1, 2, 3, 4, 5, 20, 40, 70, 110)
-  knee <- ref_kneedle(v, "convex", "increasing")$value
+  knee <- ref_chord(v, "convex", "increasing")$value
   expect_identical(knee, 5)
   expect_identical(mean(v >= knee), 0.5)                              # exactly half
-  expect_no_warning(res <- resolve_kneedle_cutoff(v),
+  expect_no_warning(res <- resolve_chord_cutoff(v),
                     class = "cier_warning_saturated_cutoff")
   expect_identical(res, 5)                                            # still resolves
 })
 
-test_that("resolve_kneedle_cutoff warns when the elbow flags just over half (60%)", {
-  # The threshold is at 50%, not some higher share: an elbow flagging 6 / 10 = 60% warns. With the
+test_that("resolve_chord_cutoff warns when the knee flags just over half (60%)", {
+  # The threshold is at 50%, not some higher share: a knee flagging 6 / 10 = 60% warns. With the
   # boundary test above this pins the cut at (50%, 60%], killing a too-high threshold mutant
   # (e.g. `> 0.65`).
   v <- c(0, 1, 2, 3, 8, 30, 55, 85, 120, 160)
-  knee <- ref_kneedle(v, "convex", "increasing")$value
+  knee <- ref_chord(v, "convex", "increasing")$value
   expect_identical(knee, 8)
   expect_identical(mean(v >= knee), 0.6)
-  expect_warning(res <- resolve_kneedle_cutoff(v),
+  expect_warning(res <- resolve_chord_cutoff(v),
                  class = "cier_warning_saturated_cutoff")
   expect_identical(res, 8)
   # Pin the count / percent arithmetic on a NON-100% share: a hardcoded "100%" or a mis-rounded
   # percent would survive the all-flagged plateau message test alone.
-  w <- tryCatch(resolve_kneedle_cutoff(v),
+  w <- tryCatch(resolve_chord_cutoff(v),
                 cier_warning_saturated_cutoff = function(w) w)
   msg <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_message(w)))
-  expect_match(msg, "(8)", fixed = TRUE)             # the elbow value reported
+  expect_match(msg, "(8)", fixed = TRUE)             # the knee value reported
   expect_match(msg, "6 of 10 scored", fixed = TRUE)  # count over the finite scores
   expect_match(msg, "60%", fixed = TRUE)             # percent of scored respondents
 })
 
-test_that("kneedle saturation reports finite-score counts and points to fpr", {
+test_that("chord saturation reports finite-score counts and points to fpr", {
   # The realised rate / count is over the FINITE scores only: non-finite values are dropped before
   # both the elbow and the rate. With two non-finite values prepended to the 10-value plateau, the
   # message must read "10 of 10" (scored count), not "10 of 12" (vector length). The wording reports
   # count + percent and steers to the percentile `fpr` cutoff.
   v <- c(NA_real_, Inf, rep(0.30, 6L), 0.7, 0.8, 0.9, 1.0)
-  w <- tryCatch(resolve_kneedle_cutoff(v),
+  w <- tryCatch(resolve_chord_cutoff(v),
                 cier_warning_saturated_cutoff = function(w) w)
   msg <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_message(w)))
   expect_match(msg, "10 of 10 scored", fixed = TRUE)   # finite-only denominator

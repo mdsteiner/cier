@@ -216,7 +216,8 @@ objects themselves rather than only in prose:
 
 ```{r}
 # Every label cier can record, so an overridden cutoff still classifies: the last
-# three arrive only from `frac_median`, `kneedle = TRUE`, or a literal `cutoff`.
+# three arrive only from `frac_median`, `cutoff_method = "chord"`, or a literal
+# `cutoff`.
 rule_kind <- c(
   percentile      = "ranking convention",
   chisq           = "calibrated null",
@@ -224,7 +225,7 @@ rule_kind <- c(
   fixed_fraction  = "absolute heuristic",
   fixed_count     = "absolute heuristic",
   median_relative = "sample-relative rule",
-  kneedle         = "sample-relative rule",
+  chord           = "sample-relative rule",
   literal         = "your own threshold"
 )
 

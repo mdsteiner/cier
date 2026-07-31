@@ -4,7 +4,7 @@
 \alias{cier_lazr}
 \title{Laz.R first-order Markov predictability C/IER index}
 \usage{
-cier_lazr(responses, fpr = NULL, cutoff = NULL, kneedle = FALSE)
+cier_lazr(responses, fpr = NULL, cutoff = NULL, cutoff_method = "percentile")
 }
 \arguments{
 \item{responses}{Numeric matrix (or data.frame / tibble, coerced internally) of
@@ -13,17 +13,18 @@ administration order. \code{NA} marks a missing response.}
 
 \item{fpr}{Optional upper-tail mass for the percentile cutoff; \code{NULL} (default) uses
 \code{0.05}, else a finite number in \verb{(0, 1)}. Mutually exclusive with \code{cutoff},
-\code{kneedle}.}
+\code{cutoff_method = "chord"}.}
 
 \item{cutoff}{Optional literal cutoff on the Laz.R score, finite in \verb{[0, 1]}.
-Mutually exclusive with \code{fpr}, \code{kneedle}. Or \code{"none"} for scores with no cutoff
-at all.}
+Mutually exclusive with \code{fpr}, \code{cutoff_method = "chord"}. Or \code{"none"} for scores
+with no cutoff at all.}
 
-\item{kneedle}{Logical (default \code{FALSE}); when \code{TRUE} the cutoff is the
-sample-specific Kneedle elbow (Satopaa et al., 2011) of the sorted scores instead
-of the \code{fpr} percentile. Abstains (\code{NA} cutoff, with a warning) when fewer than
-three finite scores remain or all scores are equal. Mutually exclusive with
-\code{fpr}, \code{cutoff}.}
+\item{cutoff_method}{How to cut when no literal \code{cutoff} is given: \code{"percentile"}
+(default, the upper \code{fpr} quantile) or \code{"chord"}, the sample-specific knee of the
+sorted scores -- the score of maximum distance below the chord joining the lowest
+and highest score, the rule Biemann et al.'s companion app deploys. \code{"chord"}
+abstains (\code{NA} cutoff, with a warning) when fewer than three finite scores remain
+or all scores are equal, and is mutually exclusive with \code{fpr} and \code{cutoff}.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
@@ -48,9 +49,11 @@ the raw response row in administration order -- no reverse-keying or scale block
 the upper \code{fpr} quantile of the scores (95th percentile, the Biemann et al.
 convention); this flags at least \code{fpr} of respondents, not a calibrated
 false-positive rate. Override mutually exclusively with \code{fpr}, a literal \code{cutoff},
-or \code{kneedle = TRUE} (the data-driven Kneedle elbow). On a strongly bimodal sample
-the knee can flag a majority -- legitimate for a low-quality panel, but cier warns
-when it flags more than half; for a fixed top-tail share prefer \code{fpr}.
+or \code{cutoff_method = "chord"} (the sample-specific knee their companion app deploys:
+sort the scores, draw the chord from the lowest to the highest, and cut at the score
+furthest below it). On a strongly bimodal sample the knee can flag a majority --
+legitimate for a low-quality panel, but cier warns when it flags more than half; for
+a fixed top-tail share prefer \code{fpr}.
 
 \strong{Integer anchors.} Laz.R is a first-order Markov chain over discrete anchors, so
 responses must be integer-coded (non-integer input errors). Invariant to anchor
@@ -91,10 +94,6 @@ Biemann, T., Koch-Bayram, I. F., Meier-Barthold, M., & Aguinis, H. (2025).
 Using Markov chains to detect careless responding in survey research.
 \emph{Organizational Research Methods}, 28(4), 543-568.
 \doi{10.1177/10944281251334778}
-
-Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a
-"kneedle" in a haystack: Detecting knee points in system behavior. \emph{2011 31st
-International Conference on Distributed Computing Systems Workshops}, 166-171.
 }
 \seealso{
 \code{\link[=cier_autocorrelation]{cier_autocorrelation()}}, \code{\link[=cier_longstring]{cier_longstring()}}

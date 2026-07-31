@@ -193,8 +193,8 @@ variance to correlate, but scores maximally on both of these):
 - `cier_lazr()` (Biemann et al., 2025) scores first-order Markov response
   predictability: how well each answer is predicted by the one before it. It
   generalises longstring -- straightlining, alternating ("seesaw"), and
-  diagonal-lining all score high. `kneedle = TRUE` swaps the percentile cutoff
-  for the paper's sample-specific elbow rule.
+  diagonal-lining all score high. `cutoff_method = "chord"` swaps the percentile
+  cutoff for the sample-specific knee rule their companion app deploys.
 
 ```{r}
 cier_autocorrelation(resp, max_lag = 8L)

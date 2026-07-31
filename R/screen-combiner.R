@@ -230,14 +230,14 @@ screen_no_pairs_note <- function(data) {
 
 # Every per-index argument that sets a cutoff. Splicing a battery-wide knob alongside one
 # of them would trip the wrapper's mutually-exclusive guard.
-.cier_cutoff_args <- c("fpr", "alpha", "frac", "frac_median", "kneedle", "cutoff")
+.cier_cutoff_args <- c("fpr", "alpha", "frac", "frac_median", "cutoff_method", "cutoff")
 
-# Which of `which` the control entry `args` actually sets: `kneedle = FALSE` names a knob
-# without setting a cutoff, so it does not count.
+# Which of `which` the control entry `args` actually sets: `cutoff_method = "percentile"`
+# names a knob without setting a cutoff, so it does not count.
 cutoff_args_set <- function(args, which) {
   present <- args[intersect(names(args), which)]
-  names(present)[vapply(present, function(v) !is.null(v) && !identical(v, FALSE),
-                        logical(1L))]
+  if (identical(present$cutoff_method, "percentile")) present$cutoff_method <- NULL
+  names(present)[!vapply(present, is.null, logical(1L))]
 }
 
 # Forward a battery-wide `fpr` to percentile-default indices only; Mahalanobis `alpha`,
@@ -334,7 +334,7 @@ screen_run_indices <- function(selected, responses, items, payloads, control, ca
             data.frame(method = m, note = out$note, stringsAsFactors = FALSE)
         }
         # Keyed off the resolved cutoff, not off the warning class, so an NA arriving
-        # from any resolver (percentile, Monte-Carlo null, median-relative, Kneedle) is
+        # from any resolver (percentile, Monte-Carlo null, median-relative, chord) is
         # recorded -- including the paths that abstain without warning. Score-only mode
         # asked for no cutoff, so its NA is not an abstention.
         if (is.na(out$result$cutoff) && !is_score_only(out$result)) {

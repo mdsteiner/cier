@@ -44,8 +44,8 @@ skipped with a reason.}
 
 \item{control}{Optional named list of per-index argument overrides, keyed by method
 id; each entry is a list of arguments forwarded to that index (e.g. \code{fpr}, \code{alpha},
-\code{cutoff}, \code{seed}, \code{critical_r}, \code{n_resamples}). Names must be among the selected
-methods.}
+\code{cutoff}, \code{cutoff_method}, \code{seed}, \code{critical_r}, \code{n_resamples}). Names must be among
+the selected methods.}
 
 \item{fpr}{Optional battery-wide target false-positive tail mass in \verb{(0, 1)},
 forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
@@ -53,7 +53,8 @@ one call. \code{NULL} (default) leaves each index at its own default. The Mahala
 chi-square \code{alpha}, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
 longstring (\code{frac}), \code{\link[=cier_page_time]{cier_page_time()}} and \code{\link[=cier_attention]{cier_attention()}} live on their own
 scales and are not moved (tune via \code{control}). A per-index \code{control} entry setting
-\code{fpr}, a literal \code{cutoff}, or another cutoff knob (\code{frac_median}, \code{kneedle}) wins.}
+\code{fpr}, a literal \code{cutoff}, or another cutoff knob (\code{frac_median}, \code{cutoff_method})
+wins.}
 
 \item{cutoff}{Optional \code{"none"} for score-only mode: run every selected index for its
 \verb{$value} and resolve no cutoff (see \emph{Scores without cutoffs} above). \code{NULL}

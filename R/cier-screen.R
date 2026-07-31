@@ -197,15 +197,16 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   skipped with a reason.
 #' @param control Optional named list of per-index argument overrides, keyed by method
 #'   id; each entry is a list of arguments forwarded to that index (e.g. `fpr`, `alpha`,
-#'   `cutoff`, `seed`, `critical_r`, `n_resamples`). Names must be among the selected
-#'   methods.
+#'   `cutoff`, `cutoff_method`, `seed`, `critical_r`, `n_resamples`). Names must be among
+#'   the selected methods.
 #' @param fpr Optional battery-wide target false-positive tail mass in `(0, 1)`,
 #'   forwarded to the percentile-cutoff indices only so you can sweep the flag rate in
 #'   one call. `NULL` (default) leaves each index at its own default. The Mahalanobis
 #'   chi-square `alpha`, the Gnormed Monte-Carlo nominal, and the fixed-count cutoffs of
 #'   longstring (`frac`), [cier_page_time()] and [cier_attention()] live on their own
 #'   scales and are not moved (tune via `control`). A per-index `control` entry setting
-#'   `fpr`, a literal `cutoff`, or another cutoff knob (`frac_median`, `kneedle`) wins.
+#'   `fpr`, a literal `cutoff`, or another cutoff knob (`frac_median`, `cutoff_method`)
+#'   wins.
 #' @param cutoff Optional `"none"` for score-only mode: run every selected index for its
 #'   `$value` and resolve no cutoff (see *Scores without cutoffs* above). `NULL`
 #'   (default) resolves each index's cutoff as usual. No other value is accepted here --

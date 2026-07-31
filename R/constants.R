@@ -15,10 +15,10 @@ cier_flag_directions <- function() {
 
 # Cutoff provenance recorded on each cier_index; finer-grained than the method-spec
 # `default_cutoff_method`: splits "fixed" into fraction / literal-count and adds the
-# override-only resolvers (median-relative, Kneedle, literal). `NA` = no provenance.
+# override-only resolvers (median-relative, chord, literal). `NA` = no provenance.
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "kneedle", "literal")
+    "median_relative", "chord", "literal")
 }
 
 # Latent trait distributions cier_simulate draws from.

@@ -434,13 +434,13 @@ test_that("a battery-wide fpr reaches cier_total_time but yields to a rival knob
                        control = list(cier_total_time = list(frac_median = 0.5))))
   expect_identical(sc2$indices$cier_total_time,
                    q(cier_total_time(pl$seconds, frac_median = 0.5)))
-  # Same for the Kneedle elbow -- the third rival knob.
+  # Same for the chord knee -- the third rival knob.
   sc3 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
-                       control = list(cier_lazr = list(kneedle = TRUE))))
-  expect_identical(sc3$indices$cier_lazr, q(cier_lazr(x, kneedle = TRUE)))
-  # `kneedle = FALSE` sets no cutoff, so it must NOT block the forward.
+                       control = list(cier_lazr = list(cutoff_method = "chord"))))
+  expect_identical(sc3$indices$cier_lazr, q(cier_lazr(x, cutoff_method = "chord")))
+  # `cutoff_method = "percentile"` sets no cutoff, so it must NOT block the forward.
   sc4 <- q(cier_screen(x, methods = "cier_lazr", fpr = 0.2,
-                       control = list(cier_lazr = list(kneedle = FALSE))))
+                       control = list(cier_lazr = list(cutoff_method = "percentile"))))
   expect_identical(sc4$indices$cier_lazr, q(cier_lazr(x, fpr = 0.2)))
 })
 
@@ -1388,11 +1388,13 @@ test_that("battery cutoff rejects a non-'none' value and every rival knob", {
   expect_identical(cier_condition_data(err)$method, "cier_irv")
   expect_identical(cier_condition_data(err)$observed, "fpr")
   expect_error(cier_screen(x, it, cutoff = "none",
-                           control = list(cier_lazr = list(kneedle = TRUE))),
+                           control = list(cier_lazr = list(cutoff_method = "chord"))),
                class = "cier_error_input")
-  # kneedle = FALSE sets no cutoff, so it is not a conflict.
-  expect_no_error(q(cier_screen(x, it, methods = "cier_lazr", cutoff = "none",
-                                control = list(cier_lazr = list(kneedle = FALSE)))))
+  # cutoff_method = "percentile" sets no cutoff, so it is not a conflict.
+  expect_no_error(q(cier_screen(
+    x, it, methods = "cier_lazr", cutoff = "none",
+    control = list(cier_lazr = list(cutoff_method = "percentile"))
+  )))
 })
 
 # ---- no-pairs annotation ----------------------------------------------------
@@ -1608,10 +1610,10 @@ test_that("the FIRST abstention cause is kept, not the last one raised", {
   expect_identical(cap$abstention$reason, "no synonym pairs clear critical_r")
 })
 
-test_that("the Kneedle abstention reports no required count", {
+test_that("the chord abstention reports no required count", {
   # Its two causes share one warning: on the all-equal branch a required count of 3
   # would sit beside an n_used that already exceeds it and read as a contradiction.
-  w <- tryCatch(resolve_kneedle_cutoff(rep(2, 500)), warning = identity)
+  w <- tryCatch(resolve_chord_cutoff(rep(2, 500)), warning = identity)
   payload <- cier_condition_data(w)
   expect_identical(payload$n_used, 500L)
   expect_null(payload$n_required)
