@@ -202,15 +202,54 @@ Four things to keep in mind:
 - **Vote agreement is a description, not a test.** The screen prints the
   observed share flagged by \>= k votes beside a baseline of “same vote
   rates, unrelated people”, but a gap above that baseline is not
-  evidence of careless responding. On a 100%-attentive `cier_simulate()`
-  sample (n = 2000, 40 items, *zero* careless respondents) the battery
-  still flagged 4.5% by two or more votes against a 2.6% baseline.
-  Correlated indices overlap whether or not anyone is careless.
+  evidence of careless responding: correlated indices overlap whether or
+  not anyone is careless, so a sample with *zero* careless respondents
+  runs above the baseline too at the thresholds anyone acts on (table
+  below).
 - The bundled attention-check labels are a **partial, biased** signal,
   not ground truth – design checks in advance and do not treat them as a
   key.
 - **Report results before and after exclusion**, and show the flag rate
   across `fpr` (for example 0.01, 0.05, 0.10).
+
+### What the default costs on a clean sample
+
+Before excluding anyone, the number to know is how many *attentive*
+people the battery flags. Run it on 1000 simulated respondents, none of
+whom is careless, and read the percentage flagged at each vote threshold
+beside the screen’s own no-alignment baseline:
+
+``` r
+clean <- cier_simulate(
+  n = 1000, prevalence = 0, seed = 1,
+  items = data.frame(scale = rep(c("E", "A", "C", "N"), each = 10L),
+                     reverse_keyed = rep(c(FALSE, TRUE), times = 20L), max = 5L)
+)
+clean_screen <- cier_screen(clean$responses, clean$items, seed = 1)
+
+agree <- head(clean_screen$agreement$agreement, 3L)
+cost  <- round(100 * agree$observed, 1)
+data.frame(votes = paste0(">= ", agree$k), flagged_pct = cost,
+           baseline_pct = round(100 * agree$expected, 1))
+#>   votes flagged_pct baseline_pct
+#> 1  >= 1        21.6         24.6
+#> 2  >= 2         5.1          2.7
+#> 3  >= 3         0.7          0.1
+```
+
+- **One vote costs 21.6% of a careless-free sample.** Each percentile
+  index flags 5% of *any* sample by construction, so the union of the
+  battery’s tails reaches a fifth of one. `min_votes = 1` is a tail
+  union, not a screen.
+- **Two votes cost 5.1%** – roughly one attentive respondent in twenty,
+  the same order as a single index’s nominal. This is the threshold the
+  vignettes use.
+- **Three votes cost 0.7%**, and buy that precision with a steep drop in
+  sensitivity.
+
+`vignette("calibration")` regenerates this table, adds the sensitivity /
+FPR / PPV side of the trade at known prevalence, and says which cutoffs
+are calibrated against a null and which are ranking conventions.
 
 See `vignette("cier")` for the full walk-through.
 

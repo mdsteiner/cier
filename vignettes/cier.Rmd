@@ -127,10 +127,12 @@ realised rate but on unrelated people. **Read the gap as description, not as
 evidence.** Because every percentile cutoff pins its vote's rate at `fpr` of this
 sample, the only quantity left free is the overlap -- and correlated indices
 overlap whether or not anyone is careless. On a simulated sample with *zero*
-careless respondents the same battery flags 4.5% by two or more votes against a
-2.6% baseline, so a positive gap here does not establish contamination. To judge
-what the battery actually costs you, score it against known truth
-(`cier_simulate()`) or against labelled data.
+careless respondents (n = 2000) the same battery flags 4.5% by two or more votes
+against a 2.6% baseline, so a positive gap here does not establish contamination.
+To judge what the battery actually costs you, score it against known truth
+(`cier_simulate()`) or against labelled data -- `vignette("calibration")` does the
+first on its own design, and puts a number on how many attentive respondents each
+rule flags.
 
 `Skipped: 0` here. Both person-fit indices now score in pure R, so neither needs a
 backend: the suggested `PerFit` and `mokken` packages are used only as the package's
