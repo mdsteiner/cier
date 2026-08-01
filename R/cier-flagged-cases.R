@@ -6,7 +6,10 @@
 #'
 #' @details
 #' For a single index, a respondent is flagged when their value falls past the
-#' cutoff; abstaining respondents (value `NA`) are never flagged.
+#' cutoff; abstaining respondents (value `NA`) are never flagged. An index with no
+#' cutoff at all evaluated nobody, so it returns `integer(0)` however careless the
+#' sample is -- check `$cutoff` before reading that as "nobody is careless"
+#' ([cier_screen()] lists such indices in `$unresolved`).
 #'
 #' For a screen the threshold counts collapsed votes, not raw per-index flags:
 #' correlated indices sharing a construct count once. Two pairs fuse by default --

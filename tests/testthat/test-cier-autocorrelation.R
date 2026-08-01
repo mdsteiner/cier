@@ -169,13 +169,14 @@ test_that("cier_autocorrelation matches rp.acors on complete data (na_rm FALSE)"
 
 test_that("a straightliner scores exactly 1 (zero-variance slice -> 1, never NA)", {
   # The value convention: a zero-variance row has maximal autocorrelation 1, not NA.
-  # A lone respondent cannot resolve a percentile cutoff, so it is not flagged here;
-  # flagging once the cutoff is resolvable is pinned by the direction test below.
+  # A lone respondent cannot resolve a percentile cutoff, so it is not evaluated here
+  # (NA flag); flagging once the cutoff is resolvable is pinned by the direction test
+  # below.
   expect_warning(out <- cier_autocorrelation(matrix(rep(3, 30L), nrow = 1L)),
                  class = "cier_warning_insufficient_items")
   expect_identical(out$value, 1)
   expect_false(is.na(out$value))
-  expect_false(out$flagged[[1L]])
+  expect_true(is.na(out$flagged[[1L]]))
 })
 
 test_that("seesaw and diagonal patterns score 1 (max |ac|)", {

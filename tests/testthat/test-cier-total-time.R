@@ -51,12 +51,12 @@ test_that("a single respondent scores, but the percentile cutoff abstains", {
   # total_time needs no pair / second item the way IRV and Laz.R do, so one finite
   # value is a valid SCORE (no n < 2 abstention on the value). The percentile CUTOFF
   # needs >= 20 scored respondents, so over a single value it abstains rather than
-  # flagging the respondent against itself.
+  # flagging the respondent against itself -- scored, but not evaluated (NA flag).
   expect_warning(out <- cier_total_time(120),
                  class = "cier_warning_insufficient_items")
   expect_identical(out$value, 120)
   expect_identical(out$cutoff, NA_real_)
-  expect_false(out$flagged[[1L]])
+  expect_true(is.na(out$flagged[[1L]]))
   # The median-relative override is not a tail percentile, so it still resolves on a
   # single value (the small-n floor is specific to the percentile resolver).
   expect_identical(cier_total_time(120, frac_median = 0.5)$cutoff, 60)

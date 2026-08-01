@@ -212,13 +212,14 @@ and \verb{$skipped}.
 
 \strong{Unresolved cutoffs.} An index can score respondents yet resolve no cutoff -- most
 often a percentile index on a sample too small for the requested tail (\code{share = 0.01}
-needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
-nobody, which is not the same as "flagged nobody". \verb{$unresolved}
+needs 100 finite scores), but also a Monte-Carlo null that degenerates. Nobody was
+evaluated against it, so its \code{flagged} is \code{NA} throughout -- never a \code{FALSE} that
+would read as "evaluated everyone, flagged nobody". \verb{$unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}) records every such index, \code{print()}
 shows \verb{-- / n (cutoff unresolved)} in place of a flag rate with the reason under
-\emph{Notes}, and the vote is dropped from \verb{$agreement} (see below). This is distinct from
-\code{cutoff = "none"}, where no cutoff was ever asked for: that leaves \verb{$unresolved} empty
-and flags \code{NA} rather than \code{FALSE}.
+\emph{Notes}, and the vote is dropped from \verb{$agreement} (see below). \code{cutoff = "none"}
+flags \code{NA} for the same reason, but no cutoff was ever asked for there, so it leaves
+\verb{$unresolved} empty; \verb{$indices[[m]]$cutoff_method} is what tells the two apart.
 
 \strong{Agreement, not a per-index rate.} An empirical-percentile cutoff flags its target
 rate by construction, so a per-index flag rate is tautological. \verb{$agreement} instead

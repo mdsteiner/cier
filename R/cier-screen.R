@@ -130,13 +130,14 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'
 #' **Unresolved cutoffs.** An index can score respondents yet resolve no cutoff -- most
 #' often a percentile index on a sample too small for the requested tail (`share = 0.01`
-#' needs 100 finite scores), but also a Monte-Carlo null that degenerates. It then flags
-#' nobody, which is not the same as "flagged nobody". `$unresolved`
+#' needs 100 finite scores), but also a Monte-Carlo null that degenerates. Nobody was
+#' evaluated against it, so its `flagged` is `NA` throughout -- never a `FALSE` that
+#' would read as "evaluated everyone, flagged nobody". `$unresolved`
 #' (`data.frame(method, reason, n_used, n_required)`) records every such index, `print()`
 #' shows `-- / n (cutoff unresolved)` in place of a flag rate with the reason under
-#' *Notes*, and the vote is dropped from `$agreement` (see below). This is distinct from
-#' `cutoff = "none"`, where no cutoff was ever asked for: that leaves `$unresolved` empty
-#' and flags `NA` rather than `FALSE`.
+#' *Notes*, and the vote is dropped from `$agreement` (see below). `cutoff = "none"`
+#' flags `NA` for the same reason, but no cutoff was ever asked for there, so it leaves
+#' `$unresolved` empty; `$indices[[m]]$cutoff_method` is what tells the two apart.
 #'
 #' **Agreement, not a per-index rate.** An empirical-percentile cutoff flags its target
 #' rate by construction, so a per-index flag rate is tautological. `$agreement` instead
@@ -336,9 +337,9 @@ screen_header_line <- function(x) {
 # One "method: n_flagged / n_scored (pct%)" line per index, tagged with its vote group
 # wherever that differs from the method id, so the collapse is visible (and a caller's
 # own `vote_group` map legible). An index that resolved no cutoff -- because it could not,
-# or because `cutoff = "none"` asked for none -- flagged nobody by construction, so its
-# count is "--" and its rate is replaced by the cause; never a "0.0%" a reader could take
-# for a measured flag rate.
+# or because `cutoff = "none"` asked for none -- evaluated nobody, so its count is "--"
+# and its rate is replaced by the cause; never a "0.0%" a reader could take for a
+# measured flag rate.
 screen_index_lines <- function(x) {
   if (length(x$indices) == 0L) {
     return(character(0L))
@@ -493,12 +494,11 @@ summary.cier_screen <- function(object, ...) {
 #' Coerce a cier screen to a data frame
 #'
 #' @details
-#' `flagged` mirrors each index verbatim, so an index that resolved no cutoff contributes
-#' `FALSE` for every scored respondent -- indistinguishable here from "scored everyone,
-#' flagged nobody". Before computing a flag rate from this table, drop the methods listed
-#' in the screen's `$unresolved` (see [cier_screen()]); `print()` marks them, this frame
-#' does not. Under `cutoff = "none"` there is nothing to drop: `flagged` is `NA`
-#' throughout.
+#' `flagged` mirrors each index verbatim, so an index that resolved no cutoff -- because
+#' it could not, or because `cutoff = "none"` asked for none -- contributes `NA`, not
+#' `FALSE`: nobody was evaluated against it. The frame is therefore self-describing, and
+#' `mean(flagged, na.rm = TRUE)` is a flag rate over the respondents an index actually
+#' cut.
 #'
 #' @param x A `cier_screen` object.
 #' @param ... Ignored.

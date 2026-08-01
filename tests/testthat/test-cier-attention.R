@@ -512,6 +512,19 @@ test_that("every scored respondent flagged emits the all-flagged warning", {
   expect_match(w, "mis-specified", fixed = TRUE)
 })
 
+test_that("the all-flagged warner survives an unevaluated (all-NA) flag vector", {
+  # An unresolved cutoff leaves every flag NA, and `all(NA)` is NA -- which aborts an
+  # `if`. Nobody evaluated is not "everybody flagged", so the diagnostic must stay
+  # silent rather than error. cier_attention()'s own cutoff is a fixed count that never
+  # abstains, so this pins the warner directly, before a Phase-3 selector reaches it.
+  expect_no_error(warn_attention_all_flagged(c(1, 2, 3), rep(NA, 3L)))
+  expect_no_warning(warn_attention_all_flagged(c(1, 2, 3), rep(NA, 3L)))
+  # Positive control: the same warner still fires on a genuinely all-TRUE vector, so
+  # the silence above is about the NA, not a dead diagnostic.
+  expect_warning(warn_attention_all_flagged(c(1, 2, 3), rep(TRUE, 3L)),
+                 class = "cier_warning_all_flagged")
+})
+
 test_that("all-flagged warns at small n with no minimum threshold", {
   # n = 2, both flagged, neither column disjoint -> only the all-flagged warning,
   # at the smallest non-trivial sample. Kills any `n_scored >= k` mutant.

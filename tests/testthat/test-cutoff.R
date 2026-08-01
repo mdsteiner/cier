@@ -252,13 +252,31 @@ test_that("apply_flag flags the correct tail and includes ties at the cutoff", {
 
 test_that("apply_flag never flags NA values and abstains on an NA cutoff", {
   v <- c(1, 5, NA, 10)
+  # An NA cutoff evaluated nobody, so every flag is NA -- an all-FALSE vector would be
+  # indistinguishable from "evaluated everyone, flagged nobody".
   expect_identical(apply_flag(v, cutoff = NA_real_, direction = "upper"),
-                   rep(FALSE, 4L))
+                   rep(NA, 4L))
   expect_false(apply_flag(v, cutoff = 5, direction = "upper")[[3L]])
 })
 
-test_that("apply_flag rejects an invalid direction (silent tail inversion guard)", {
+test_that("apply_flag's tie rule decides the respondent sitting ON the cutoff", {
+  # The only respondents the two comparators disagree about are the ties, in either
+  # direction; everyone else must be flagged identically.
+  v <- c(1, 5, 10, NA)
+  expect_identical(apply_flag(v, cutoff = 5, direction = "upper", tie = "strict"),
+                   c(FALSE, FALSE, TRUE, FALSE))
+  expect_identical(apply_flag(v, cutoff = 5, direction = "lower", tie = "strict"),
+                   c(TRUE, FALSE, FALSE, FALSE))
+  # "inclusive" is the default, so an unnamed call must not have changed.
+  expect_identical(apply_flag(v, cutoff = 5, direction = "upper"),
+                   apply_flag(v, cutoff = 5, direction = "upper",
+                              tie = "inclusive"))
+})
+
+test_that("apply_flag rejects an invalid direction or tie (silent inversion guard)", {
   expect_error(apply_flag(c(1, 2), cutoff = 1, direction = "sideways"),
+               class = "cier_error_input")
+  expect_error(apply_flag(c(1, 2), cutoff = 1, direction = "upper", tie = "loose"),
                class = "cier_error_input")
 })
 

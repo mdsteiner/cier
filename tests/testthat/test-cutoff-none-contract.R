@@ -4,12 +4,13 @@
 #
 #   1. `$value` is bit-identical to the default call -- score-only changes cutoffs, never
 #      scores.
-#   2. `$cutoff` is NA, `$cutoff_method` / `$cutoff_rate` are NA (no provenance, because no
-#      resolver ran), and every `$flagged` entry is NA -- "not evaluated", never a FALSE
-#      standing in for it. Nobody is a flagged case.
+#   2. `$cutoff` is NA, `$cutoff_method` / `$cutoff_rate` / `$tie` are NA (no provenance,
+#      because no resolver ran), and every `$flagged` entry is NA -- "not evaluated",
+#      never a FALSE standing in for it. Nobody is a flagged case.
 #   3. No cutoff-resolver condition is raised, even on input where the default call warns.
-#   4. It stays distinguishable from "the cutoff could not be resolved", which keeps its
-#      provenance, flags FALSE, and is what cier_screen() records in $unresolved.
+#   4. It stays distinguishable from "the cutoff could not be resolved". Both flag NA --
+#      neither evaluated anyone -- but the abstaining resolver keeps the provenance of the
+#      strategy it tried, and it is what cier_screen() records in $unresolved.
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -126,6 +127,7 @@ test_that("cutoff = 'none' keeps the score and resolves no cutoff (every index)"
     expect_identical(out$cutoff_method, NA_character_,
                      info = paste(r$id, "cutoff_method"))
     expect_identical(out$cutoff_rate, NA_real_, info = paste(r$id, "cutoff_rate"))
+    expect_identical(out$tie, NA_character_, info = paste(r$id, "tie"))
     expect_true(all(is.na(out$flagged)), info = paste(r$id, "flagged all NA"))
     expect_length(out$flagged, length(out$value))
     expect_identical(cier_flagged_cases(out), integer(0L),
@@ -199,15 +201,19 @@ test_that("score-only and an unresolved cutoff stay distinguishable", {
   resp <- none_responses(10L)                 # too few scores for a 5% tail
   unres <- suppressWarnings(cier_irv(resp))
   none <- cier_irv(resp, cutoff = "none")
-  # Both carry an NA cutoff ...
+  # Both carry an NA cutoff, and neither evaluated anyone, so both flag NA ...
   expect_true(is.na(unres$cutoff))
   expect_true(is.na(none$cutoff))
-  # ... but only score-only dropped the provenance, and only the resolver that ran
-  # committed to "nobody is flagged".
-  expect_identical(unres$cutoff_method, "percentile")
-  expect_false(is_score_only(unres))
-  expect_true(all(!unres$flagged))
+  expect_true(all(is.na(unres$flagged)))
   expect_true(all(is.na(none$flagged)))
+  # ... the provenance is the whole discriminator: the resolver that ran and abstained
+  # kept the strategy it tried, score-only recorded none.
+  expect_identical(unres$cutoff_method, "percentile")
+  expect_identical(unres$cutoff_rate, 0.05)
+  expect_identical(unres$tie, "inclusive")
+  expect_false(is_score_only(unres))
+  expect_identical(none$cutoff_method, NA_character_)
+  expect_true(is_score_only(none))
 })
 
 test_that("every abstaining resolver keeps its provenance, so none reads as score-only", {
@@ -247,13 +253,42 @@ test_that("print and summary say the cutoff was not requested, with no flag rate
     s <- paste(capture.output(summary(out)), collapse = " ")
   })
   expect_match(p, "Cutoff: not requested", fixed = TRUE)
-  expect_match(p, "Flagged: not evaluated; 120 respondents scored", fixed = TRUE)
+  expect_match(p, "Flagged: -- of 120 scored respondents (cutoff not requested)",
+               fixed = TRUE)
   # A "0 of 120 (0.0%)" line would read as a measured flag rate.
   expect_no_match(p, "0.0%", fixed = TRUE)
   expect_no_match(p, "unresolved", fixed = TRUE)
   expect_no_match(p, "Cutoff method", fixed = TRUE)
   expect_match(s, "Cutoff: not requested", fixed = TRUE)
+  expect_match(s, "Flagged: -- of 120 scored (cutoff not requested)", fixed = TRUE)
   expect_no_match(s, "At or above the cutoff", fixed = TRUE)
+})
+
+test_that("print and summary name an UNRESOLVED cutoff, with no flag rate", {
+  # The companion misreport: at share = 0.001 on n = 40 there are far too few scores to
+  # cut the tail, so no cutoff resolves and nobody is evaluated. A "0 of 40 (0.0%)" line
+  # here would be a measured-looking flag rate for an index that never cut anything.
+  out <- suppressWarnings(cier_irv(none_responses(40L), share = 0.001))
+  expect_true(is.na(out$cutoff))
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    p <- paste(capture.output(print(out)), collapse = " ")
+    s <- paste(capture.output(summary(out)), collapse = " ")
+  })
+  expect_match(p, "Cutoff: none (unresolved)", fixed = TRUE)
+  expect_match(p, "Flagged: -- of 40 scored respondents (cutoff unresolved)",
+               fixed = TRUE)
+  expect_no_match(p, "0.0%", fixed = TRUE)
+  # The provenance still names the strategy that could not be resolved -- and names the
+  # 0.1th percentile, not a "0th" that would read as the sample minimum.
+  expect_match(p, "Cutoff method: 0.1th sample percentile (share = 0.001)",
+               fixed = TRUE)
+  expect_match(s, "Flagged: -- of 40 scored (cutoff unresolved)", fixed = TRUE)
+  expect_no_match(s, "At or below the cutoff", fixed = TRUE)
+  # summary() is documented as the fuller view of the two, so it must not be the one
+  # that loses the provenance: it has no separate "Cutoff method:" line, so it names
+  # the strategy that failed on the Cutoff line itself.
+  expect_match(s, "0.1th sample percentile (share = 0.001) could not be resolved",
+               fixed = TRUE)
 })
 
 # ---- validation -------------------------------------------------------------

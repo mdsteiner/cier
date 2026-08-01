@@ -104,13 +104,14 @@ test_that("NA transitions drop from the denominator (drop-NA, not N-1)", {
 
 test_that("a straightliner scores exactly 1 (zero-variance chain -> 1, never NA)", {
   # The value convention: a zero-variance row has maximal predictability 1, not NA.
-  # A lone respondent cannot resolve a percentile cutoff, so it is not flagged here;
-  # flagging once the cutoff is resolvable is pinned by the direction test below.
+  # A lone respondent cannot resolve a percentile cutoff, so it is not evaluated here
+  # (NA flag); flagging once the cutoff is resolvable is pinned by the direction test
+  # below.
   expect_warning(out <- cier_lazr(matrix(rep(3, 10L), nrow = 1L)),
                  class = "cier_warning_insufficient_items")
   expect_identical(out$value, 1)
   expect_false(is.na(out$value))
-  expect_false(out$flagged[[1L]])
+  expect_true(is.na(out$flagged[[1L]]))
 })
 
 test_that("a diagonal-liner (1..5 repeated) scores 1 (deterministic chain)", {
@@ -485,7 +486,7 @@ test_that("an unknown cutoff_method is a typed input error", {
   expect_error(cier_lazr(x, cutoff_method = NULL), class = "cier_error_input")
 })
 
-test_that("chord abstains (NA cutoff + warning, flags nobody) below three scores", {
+test_that("chord abstains (NA cutoff + warning, every flag NA) below three scores", {
   # Two scoring rows plus all-NA rows: only two finite Laz.R values remain, so the
   # knee is undefined and the cutoff abstains -- the percentile path's contract,
   # reached through the chord resolver.
@@ -496,9 +497,12 @@ test_that("chord abstains (NA cutoff + warning, flags nobody) below three scores
   expect_warning(out <- cier_lazr(x, cutoff_method = "chord"),
                  class = "cier_warning_insufficient_items")
   expect_true(is.na(out$cutoff))
-  expect_false(any(out$flagged, na.rm = TRUE))     # an NA cutoff flags nobody
-  expect_false(out$flagged[[1L]])                  # a scored row -> FALSE, not NA
-  expect_true(all(is.na(out$flagged[3:5])))        # the all-NA rows abstain
+  # Nobody was evaluated against a cutoff that never resolved, so every flag is NA --
+  # including the two rows that DID score, where a FALSE would read as "evaluated,
+  # not flagged". The scored / abstained split survives in $value.
+  expect_true(all(is.na(out$flagged)))
+  expect_false(anyNA(out$value[1:2]))
+  expect_true(all(is.na(out$value[3:5])))
 })
 
 test_that("chord warns but still resolves when the knee flags a majority", {

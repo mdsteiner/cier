@@ -22,21 +22,50 @@ prov_items <- function() {
              max = 5L, stringsAsFactors = FALSE)
 }
 
-# ---- ordinal() oracle -------------------------------------------------------
+# ---- percentile_ordinal() oracle -------------------------------------------------------
 
-test_that("ordinal() forms English ordinals incl. the 11-13 exception", {
-  expect_identical(ordinal(1L), "1st")
-  expect_identical(ordinal(2L), "2nd")
-  expect_identical(ordinal(3L), "3rd")
-  expect_identical(ordinal(4L), "4th")
-  expect_identical(ordinal(5L), "5th")
-  expect_identical(ordinal(10L), "10th")
-  expect_identical(ordinal(11L), "11th")
-  expect_identical(ordinal(12L), "12th")
-  expect_identical(ordinal(13L), "13th")
-  expect_identical(ordinal(21L), "21st")
-  expect_identical(ordinal(95L), "95th")
-  expect_identical(ordinal(99L), "99th")
+test_that("percentile_ordinal() forms English ordinals incl. the 11-13 exception", {
+  expect_identical(percentile_ordinal(1L), "1st")
+  expect_identical(percentile_ordinal(2L), "2nd")
+  expect_identical(percentile_ordinal(3L), "3rd")
+  expect_identical(percentile_ordinal(4L), "4th")
+  expect_identical(percentile_ordinal(5L), "5th")
+  expect_identical(percentile_ordinal(10L), "10th")
+  expect_identical(percentile_ordinal(11L), "11th")
+  expect_identical(percentile_ordinal(12L), "12th")
+  expect_identical(percentile_ordinal(13L), "13th")
+  expect_identical(percentile_ordinal(21L), "21st")
+  expect_identical(percentile_ordinal(95L), "95th")
+  expect_identical(percentile_ordinal(99L), "99th")
+})
+
+test_that("percentile_ordinal() rounds a fractional position, except off the 0 / 100 ends", {
+  # Inside the 1-99 band a fractional position rounds to the whole percentile (the
+  # convention cutoff_descriptor has always used).
+  expect_identical(percentile_ordinal(87.5), "88th")
+  expect_identical(percentile_ordinal(2.4), "2nd")
+  # At the ends rounding names the sample MINIMUM ("0th") or MAXIMUM ("100th"), neither
+  # of which is where a sub-1% tail cuts -- so the decimals survive.
+  expect_identical(percentile_ordinal(0.1), "0.1th")
+  expect_identical(percentile_ordinal(0.5), "0.5th")
+  expect_identical(percentile_ordinal(99.9), "99.9th")
+  expect_identical(percentile_ordinal(0.01), "0.01th")
+  # No scientific notation, however small (a "1e-04th percentile" is unreadable).
+  expect_identical(percentile_ordinal(0.0001), "0.0001th")
+})
+
+test_that("a missing percentile position degrades rather than aborting print()", {
+  # new_cier_index() accepts cutoff_method = "percentile" with an NA rate, so print()
+  # can reach the renderer with no position at all. Comparing NA inside an `if` would
+  # abort; the object must still print.
+  expect_no_error(percentile_ordinal(NA_real_))
+  expect_no_error(percentile_ordinal(NaN))
+  ix <- new_cier_index(c(1, 2, 3), c(TRUE, FALSE, FALSE), "cier_irv", 2, "lower",
+                       cutoff_method = "percentile", cutoff_rate = NA_real_)
+  withr::with_options(list(cli.width = 80, cli.unicode = FALSE), {
+    expect_no_error(capture.output(print(ix)))
+    expect_no_error(capture.output(suppressMessages(summary(ix))))
+  })
 })
 
 # ---- cutoff_descriptor() oracle (position + rate phrase per kind) -----------
@@ -58,6 +87,13 @@ test_that("cutoff_descriptor re-derives each provenance kind's phrase", {
   # mutant gives 87). Pins the rounding rule away from the boundary.
   expect_identical(cutoff_descriptor("percentile", 0.125, "upper")$position,
                    "88th sample percentile")
+  # A sub-1% tail must stay legible on BOTH sides: rounding renders the lower tail as
+  # "0th" (the sample minimum) and the upper as "100th" (the maximum), and the cutoff
+  # sits at neither.
+  expect_identical(cutoff_descriptor("percentile", 0.001, "lower")$position,
+                   "0.1th sample percentile")
+  expect_identical(cutoff_descriptor("percentile", 0.001, "upper")$position,
+                   "99.9th sample percentile")
   expect_identical(cutoff_descriptor("chisq", 0.001, "upper"),
                    list(position = "chi-square tail",
                         rate_phrase = "alpha = 0.001"))
@@ -83,18 +119,29 @@ test_that("cutoff_descriptor re-derives each provenance kind's phrase", {
 
 test_that("new_cier_index carries the provenance fields in the pinned schema", {
   ix <- new_cier_index(c(1, 2, 3), c(TRUE, FALSE, FALSE), "cier_irv", 2, "lower",
-                       cutoff_method = "percentile", cutoff_rate = 0.05)
+                       cutoff_method = "percentile", cutoff_rate = 0.05,
+                       tie = "inclusive")
   expect_identical(names(ix),
                    c("value", "flagged", "method", "cutoff", "direction",
-                     "cutoff_method", "cutoff_rate"))
+                     "cutoff_method", "cutoff_rate", "tie"))
   expect_identical(ix$cutoff_method, "percentile")
   expect_identical(ix$cutoff_rate, 0.05)
+  expect_identical(ix$tie, "inclusive")
 })
 
 test_that("new_cier_index defaults the provenance fields to NA (back-compat)", {
   ix <- new_cier_index(c(1, 2, 3), c(TRUE, FALSE, FALSE), "cier_irv", 2, "lower")
   expect_identical(ix$cutoff_method, NA_character_)
   expect_identical(ix$cutoff_rate, NA_real_)
+  expect_identical(ix$tie, NA_character_)
+})
+
+test_that("new_cier_index rejects an out-of-vocabulary tie", {
+  expect_error(
+    new_cier_index(c(1, 2), c(TRUE, FALSE), "cier_irv", 2, "lower",
+                   tie = "loose"),
+    class = "cier_error_state"
+  )
 })
 
 test_that("new_cier_index rejects an out-of-vocabulary cutoff_method", {
@@ -175,6 +222,52 @@ test_that("percentile indices record method = percentile and the share rate", {
   eo <- suppressWarnings(cier_even_odd(x9, prov_items()))  # upper tail
   expect_identical(eo$cutoff_method, "percentile")
   expect_identical(eo$cutoff_rate, 0.05)
+})
+
+test_that("every wrapper records the comparator its flags were produced with", {
+  # `tie` is the third provenance field: whatever cut the scores, the reader can see
+  # whether a respondent sitting exactly ON the cutoff was flagged. "inclusive" is the
+  # package-wide default, so it must be recorded -- not left NA, which means score-only.
+  x <- prov_matrix()
+  checks <- matrix(c(1, 0, 3, 0, 2, 5, 4, 7), nrow = 4L, byrow = TRUE)
+  ties <- c(cier_irv(x)$tie,                                   # percentile
+            cier_irv(x, cutoff = 0.5)$tie,                     # literal
+            cier_longstring(x)$tie,                            # fixed fraction
+            cier_mahalanobis(x)$tie,                           # chi-square tail
+            cier_total_time(x[, 1], frac_median = 0.5)$tie,    # median-relative
+            cier_attention(checks, pass = list(c(1, 2), 0))$tie)  # fixed count
+  expect_identical(ties, rep("inclusive", 6L))
+  # An abstaining resolver keeps it too (the whole provenance triple survives), and
+  # print renders the comparator it names.
+  unres <- suppressWarnings(cier_irv(matrix(c(3, 4, 5), ncol = 1L)))
+  expect_identical(unres$tie, "inclusive")
+  expect_identical(flag_comparator("lower", "inclusive")$symbol, "<=")
+  expect_identical(flag_comparator("lower", "strict")$symbol, "<")
+  expect_identical(flag_comparator("upper", "strict")$symbol, ">")
+  # A hand-built index with no `tie` reads as the default rather than printing "NA".
+  ix <- new_cier_index(c(1, 2, 3), c(TRUE, FALSE, FALSE), "cier_irv", 2, "lower")
+  withr::with_options(list(cli.width = 80, cli.unicode = FALSE), {
+    out <- paste(capture.output(print(ix)), collapse = " ")
+  })
+  expect_match(out, "value <= 2 are flagged", fixed = TRUE)
+})
+
+test_that("a strict tie excludes the boundary in the flags AND in print / summary", {
+  # The comparator and the sentence describing it come from one table, so a strict cut
+  # must move both: the respondent exactly on the cutoff loses their flag, and the
+  # wording drops "At or".
+  v <- c(1, 2, 3)
+  strict <- new_cier_index(v, apply_flag(v, 2, "lower", tie = "strict"),
+                           "cier_irv", 2, "lower", cutoff_method = "literal",
+                           cutoff_rate = NA_real_, tie = "strict")
+  expect_identical(strict$flagged, c(TRUE, FALSE, FALSE))
+  withr::with_options(list(cli.width = 80, cli.unicode = FALSE), {
+    p <- paste(capture.output(print(strict)), collapse = " ")
+    s <- paste(capture.output(summary(strict)), collapse = " ")
+  })
+  expect_match(p, "value < 2 are flagged", fixed = TRUE)
+  expect_match(s, "Below the cutoff: 1 of 3 scored", fixed = TRUE)
+  expect_no_match(s, "At or below", fixed = TRUE)
 })
 
 test_that("a literal cutoff override records method = literal, rate NA", {

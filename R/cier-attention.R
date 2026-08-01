@@ -38,7 +38,9 @@ warn_pass_disjoint <- function(checks, pass, call = rlang::caller_env()) {
 warn_attention_all_flagged <- function(value, flagged,
                                        call = rlang::caller_env()) {
   scored <- !is.na(value)
-  if (any(scored) && all(flagged[scored])) {
+  # isTRUE(): an unresolved cutoff leaves every flag NA, and `all(NA)` is NA, which
+  # would abort the `if`. Nobody evaluated is not "everybody flagged".
+  if (any(scored) && isTRUE(all(flagged[scored]))) {
     cier_warn(
       "cier_warning_all_flagged",
       c("Every scored respondent was flagged on the attention checks.",
@@ -138,9 +140,12 @@ cier_attention <- function(checks, pass, cutoff = NULL) {
     resolve_cutoff(method = "fixed", value = row$default_cutoff_value, call = call)
   }
   # Flag explicitly (not flag_and_assemble): all-flagged warning reads `flagged`
-  # before assembly.
-  flagged <- apply_flag(value, cutoff_value, row$flag_direction, call = call)
+  # before assembly. One `tie` feeds both the comparator and the record of it, so
+  # they cannot disagree about how these flags were made.
+  tie <- cier_flag_ties()[[1L]]
+  flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   warn_attention_all_flagged(value, flagged, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
-                            row$flag_direction, cutoff, "fixed_count", NA_real_)
+                            row$flag_direction, cutoff, "fixed_count", NA_real_,
+                            tie = tie)
 }

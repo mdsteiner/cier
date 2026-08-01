@@ -511,6 +511,18 @@ test_that("an all-abstaining (all-NA) page set does NOT warn (no scored)", {
   expect_true(all(is.na(out$flagged)))
 })
 
+test_that("the all-flagged warner survives an unevaluated (all-NA) flag vector", {
+  # Distinct from the all-abstaining case above: here respondents ARE scored, but no
+  # cutoff resolved, so every flag is NA and `all(NA)` is NA -- which aborts an `if`.
+  # Nobody evaluated is not "everybody flagged". cier_page_time()'s own cutoff is a
+  # fixed page count that never abstains, so this pins the warner directly.
+  expect_no_error(warn_page_time_all_flagged(c(1, 2, 3), rep(NA, 3L), 2, TRUE))
+  expect_no_warning(warn_page_time_all_flagged(c(1, 2, 3), rep(NA, 3L), 2, TRUE))
+  # Positive control: still fires on a genuinely all-TRUE vector.
+  expect_warning(warn_page_time_all_flagged(c(1, 2, 3), rep(TRUE, 3L), 2, TRUE),
+                 class = "cier_warning_all_flagged")
+})
+
 test_that("all-flagged with one abstainer still warns on the scored set", {
   # The condition is over SCORED respondents: an abstaining row does not block the
   # warning when every scored respondent flagged.

@@ -13,6 +13,13 @@ cier_flag_directions <- function() {
   c("upper", "lower")
 }
 
+# How a respondent sitting exactly ON the cutoff is treated: "inclusive" flags them
+# (>= / <=), "strict" does not (> / <). A tie mass at the cut makes the two differ by
+# a lot, so the comparator that produced the flags is recorded on every cier_index.
+cier_flag_ties <- function() {
+  c("inclusive", "strict")
+}
+
 # Cutoff provenance recorded on each cier_index; finer-grained than the method-spec
 # `default_cutoff_method`: splits "fixed" into fraction / literal-count and adds the
 # override-only resolvers (median-relative, chord, literal). `NA` = no provenance.

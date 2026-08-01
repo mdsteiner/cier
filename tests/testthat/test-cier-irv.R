@@ -217,13 +217,13 @@ test_that("a constant matrix abstains rather than flagging 100%", {
   # The reported bug: a constant score distribution flagged EVERY respondent at
   # any share. With 25 rows the small-sample guard is satisfied, so this
   # isolates the flag-everyone case: the cutoff would flag everyone, so it
-  # abstains (NA + warning) and flags nobody. Values are still the exact IRV
-  # scores (0); only the cutoff moves.
+  # abstains (NA + warning) and nobody is evaluated. Values are still the exact
+  # IRV scores (0); only the cutoff moves.
   expect_warning(out <- cier_irv(matrix(rep(2, 25L * 6L), nrow = 25L)),
                  class = "cier_warning_insufficient_items")
   expect_true(all(out$value == 0))
   expect_identical(out$cutoff, NA_real_)
-  expect_false(any(out$flagged))                 # NA cutoff -> nobody flagged
+  expect_true(all(is.na(out$flagged)))           # NA cutoff -> nobody evaluated
 })
 
 test_that("a single respondent abstains rather than flagging itself", {
@@ -234,7 +234,7 @@ test_that("a single respondent abstains rather than flagging itself", {
                  class = "cier_warning_insufficient_items")
   expect_false(is.na(out$value))
   expect_identical(out$cutoff, NA_real_)
-  expect_false(out$flagged[[1L]])
+  expect_true(is.na(out$flagged[[1L]]))
 })
 
 test_that("on healthy continuous data the realised rate tracks share (no regression)", {

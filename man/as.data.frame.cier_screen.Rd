@@ -19,10 +19,9 @@ A tidy long data frame with one row per respondent x index: columns
 Coerce a cier screen to a data frame
 }
 \details{
-\code{flagged} mirrors each index verbatim, so an index that resolved no cutoff contributes
-\code{FALSE} for every scored respondent -- indistinguishable here from "scored everyone,
-flagged nobody". Before computing a flag rate from this table, drop the methods listed
-in the screen's \verb{$unresolved} (see \code{\link[=cier_screen]{cier_screen()}}); \code{print()} marks them, this frame
-does not. Under \code{cutoff = "none"} there is nothing to drop: \code{flagged} is \code{NA}
-throughout.
+\code{flagged} mirrors each index verbatim, so an index that resolved no cutoff -- because
+it could not, or because \code{cutoff = "none"} asked for none -- contributes \code{NA}, not
+\code{FALSE}: nobody was evaluated against it. The frame is therefore self-describing, and
+\code{mean(flagged, na.rm = TRUE)} is a flag rate over the respondents an index actually
+cut.
 }

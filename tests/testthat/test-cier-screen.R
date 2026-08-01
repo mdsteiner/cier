@@ -1490,6 +1490,32 @@ test_that("a percentile index that cannot cut the share tail is recorded, not '0
   expect_no_warning(cier_screen(x, methods = "cier_irv", share = 0.01))
 })
 
+test_that("an unresolved index contributes NA flags but its vote stays FALSE", {
+  # The seam the flag layer turns on: `$flags` must carry NA (nobody was evaluated,
+  # never a FALSE that reads as "evaluated and cleared"), while `collapse_votes()`
+  # maps that NA to FALSE so `$votes` stays NA-free. If the NA leaked into the votes,
+  # rowSums() would return NA and every cier_flagged_cases() count would go missing.
+  x <- screen_matrix(60L, 20L, 41L)
+  sc <- q(cier_screen(x, methods = c("cier_irv", "cier_longstring"), share = 0.01))
+  expect_identical(sc$unresolved$method, "cier_irv")
+  expect_true(all(is.na(sc$flags$cier_irv)))
+  expect_true(all(is.na(sc$indices$cier_irv$flagged)))
+  # Positive control: the resolved member is NOT all-NA, so the assertion above is a
+  # measured difference between the two indices, not an all-abstain no-op.
+  expect_false(anyNA(sc$flags$cier_longstring))
+  # The votes absorb the NA ...
+  expect_false(anyNA(as.matrix(sc$votes)))
+  expect_type(rowSums(as.matrix(sc$votes)), "double")
+  expect_false(anyNA(rowSums(as.matrix(sc$votes))))
+  # ... so the flagged-case counts are unaffected by the abstention.
+  expect_false(anyNA(cier_flagged_cases(sc, min_votes = 1L)))
+  # The tidy frame is self-describing: an na.rm mean is a rate over what was cut, and
+  # the unresolved index contributes nothing to it rather than a spurious 0.
+  df <- as.data.frame(sc)
+  expect_true(all(is.na(df$flagged[df$method == "cier_irv"])))
+  expect_true(is.nan(mean(df$flagged[df$method == "cier_irv"], na.rm = TRUE)))
+})
+
 test_that("an mc_null index that cannot resolve its cutoff is recorded the same way", {
   # cier_gnormed defaults to the Monte-Carlo null. With only one complete respondent
   # there is no block to build a null from, so its resolver returns NA -- a different

@@ -42,9 +42,10 @@ rows, aligned by column name when both are named else positionally). See the
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
 abstention) and \code{flagged} (logical) vectors plus the \code{method}, \code{cutoff}, and
 \code{direction} metadata. Use \link[=as.data.frame.cier_index]{as.data.frame()} for a
-tidy data frame and \code{print()} for a summary. With \code{cutoff = "none"} no cutoff
-is resolved: \code{cutoff} is \code{NA}, every \code{flagged} entry is \code{NA} (nobody was
-evaluated -- not \code{FALSE}), and no cutoff warning is raised.
+tidy data frame and \code{print()} for a summary. Whenever \code{cutoff} is \code{NA} nobody
+was evaluated, so every \code{flagged} entry is \code{NA} rather than \code{FALSE} -- either
+because the resolver could not find a cutoff, or because \code{cutoff = "none"} asked
+for none (which raises no cutoff warning either).
 }
 \description{
 Each respondent's psychometric-synonyms score is the Pearson correlation, within

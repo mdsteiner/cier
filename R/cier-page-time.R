@@ -5,7 +5,9 @@ warn_page_time_all_flagged <- function(value, flagged, min_seconds,
                                        min_seconds_default,
                                        call = rlang::caller_env()) {
   scored <- !is.na(value)
-  if (!any(scored) || !all(flagged[scored])) {
+  # isTRUE(): an unresolved cutoff leaves every flag NA, and `all(NA)` is NA, which
+  # would abort the `if`. Nobody evaluated is not "everybody flagged".
+  if (!any(scored) || !isTRUE(all(flagged[scored]))) {
     return(invisible(NULL))
   }
   hint <- if (min_seconds_default) {
@@ -131,11 +133,13 @@ cier_page_time <- function(page_seconds, items_per_page, min_seconds = 2,
     resolve_cutoff(method = "fixed", value = row$default_cutoff_value, call = call)
   }
   # Flag explicitly (not flag_and_assemble) so the all-flagged warning can read
-  # `flagged`; `min_seconds == 2` signals the default hint.
-  flagged <- apply_flag(value, cutoff_value, row$flag_direction, call = call)
+  # `flagged`; `min_seconds == 2` signals the default hint. One `tie` feeds both the
+  # comparator and the record of it, so they cannot disagree.
+  tie <- cier_flag_ties()[[1L]]
+  flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   warn_page_time_all_flagged(value, flagged, min_seconds, min_seconds == 2, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
                             row$flag_direction, cutoff,
                             if (is.null(frac)) "fixed_count" else "fixed_fraction",
-                            if (is.null(frac)) NA_real_ else frac)
+                            if (is.null(frac)) NA_real_ else frac, tie = tie)
 }
