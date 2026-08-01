@@ -109,6 +109,16 @@ abstain. The `*` marks the reason, spelled out under **Notes** (lower
 `critical_r`, or see `cier_psychsyn_critval()`, to surface pairs). A battery-wide
 `cier_screen(share = )` sweeps the percentile family's flag rate in one call.
 
+**Evidence per respondent** is the denominator behind the votes. An index that
+abstains contributes `FALSE` to the collapse -- the same value as an index that ran
+and cleared the respondent -- so the screen reports how many votes could actually
+evaluate each person. That matters most for straightliners: the consistency family
+is a within-person correlation, undefined when a respondent's answers have no
+variance, so it falls silent on exactly the people it should be loudest about.
+`$evidence` and `$status` carry the per-respondent and per-cell detail, and
+`cier_screen(rule = "k_of_eligible")` records a respondent with too few eligible
+votes as `partial_evidence` rather than cleared.
+
 `seed` fixes the two randomised members (resampled personal reliability and
 Gnormed's Monte-Carlo null) without touching your random stream; a plain
 `set.seed()` before the call works too. If you only want the scores -- because

@@ -133,10 +133,16 @@ test_that("min_votes defaults to 1, and a threshold beyond the votes is empty", 
 })
 
 test_that("an empty screen (no index ran) yields no flagged cases", {
-  # items = NULL -> both metadata indices skip -> 0 indices, 0 votes.
-  sc <- cier_screen(flag_matrix(30L, 20L, 20L),
-                    methods = c("cier_even_odd", "cier_gnormed"))
+  # items = NULL -> both metadata indices skip -> 0 indices, 0 votes. The empty flagged
+  # set below is absent evidence, and the screen says so rather than letting it pass for
+  # a clean sample -- the warning is part of the contract, not noise to muffle.
+  expect_warning(
+    sc <- cier_screen(flag_matrix(30L, 20L, 20L),
+                      methods = c("cier_even_odd", "cier_gnormed")),
+    class = "cier_warning_no_evidence"
+  )
   expect_identical(length(sc$indices), 0L)
+  expect_true(all(sc$evidence$status == "partial_evidence"))
   expect_identical(cier_flagged_cases(sc), integer(0))
   expect_identical(cier_flagged_cases(sc, min_votes = 3), integer(0))
 })

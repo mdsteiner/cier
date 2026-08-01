@@ -20,7 +20,12 @@
         * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.19); see cier_psychsyn_critval()
         * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.198); see cier_psychsyn_critval(antonym = TRUE)
       
-      Cross-index agreement (observed vs no-alignment baseline; 4 of 6 votes resolved a cutoff):
+      Evidence per respondent:
+        Rule: any -- flagged at >= 1 of the votes able to evaluate them.
+        Votes able to evaluate: 4 of 6 for every respondent.
+        71 flagged, 229 cleared, 0 partial evidence (not evaluable).
+      
+      Cross-index agreement (observed vs no-alignment baseline; 4 of 6 votes could evaluate anyone):
         flagged by >= 1 vote: 71 / 300 (23.7%); baseline 23.9%
         flagged by >= 2 votes: 5 / 300 (1.7%); baseline 1.7%
         flagged by >= 3 votes: 1 / 300 (0.3%); baseline <0.1%
@@ -51,7 +56,12 @@
         * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.295); see cier_psychsyn_critval()
         * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.467); see cier_psychsyn_critval(antonym = TRUE)
       
-      Cross-index agreement (observed vs no-alignment baseline; 3 of 5 votes resolved a cutoff):
+      Evidence per respondent:
+        Rule: any -- flagged at >= 1 of the votes able to evaluate them.
+        Votes able to evaluate: 3 of 5 for every respondent.
+        6 flagged, 54 cleared, 0 partial evidence (not evaluable).
+      
+      Cross-index agreement (observed vs no-alignment baseline; 3 of 5 votes could evaluate anyone):
         flagged by >= 1 vote: 6 / 60 (10.0%); baseline 9.8%
         flagged by >= 2 votes: 0 / 60 (0.0%); baseline 0.3%
         flagged by >= 3 votes: 0 / 60 (0.0%); baseline 0.0%
@@ -92,7 +102,12 @@
         * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.19); see cier_psychsyn_critval()
         * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.198); see cier_psychsyn_critval(antonym = TRUE)
       
-      Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes resolved a cutoff):
+      Evidence per respondent:
+        Rule: any -- flagged at >= 1 of the votes able to evaluate them.
+        Votes able to evaluate: 6 of 8 for every respondent.
+        197 flagged, 103 cleared, 0 partial evidence (not evaluable).
+      
+      Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes could evaluate anyone):
         flagged by >= 1 vote: 197 / 300 (65.7%); baseline 64.9%
         flagged by >= 2 votes: 65 / 300 (21.7%); baseline 22.0%
         flagged by >= 3 votes: 10 / 300 (3.3%); baseline 3.8%

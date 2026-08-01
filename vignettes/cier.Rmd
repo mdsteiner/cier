@@ -121,6 +121,22 @@ inter-item correlations never exceed the default pairing threshold, so there are
 synonym or antonym pairs to score. `cier_psychsyn_critval()` and 
 `cier_synonym_pairs()` can be used to investigate the item-pair correlations. 
 
+The evidence block is the denominator behind the votes. A vote that could not run
+for a respondent contributes `FALSE` to the collapse -- the same value a vote that
+ran and cleared them contributes -- so the line reports how many of the eight votes
+could actually evaluate each person: here a median of 6, and as few as 3. Two of
+the eight are dead for the whole sample (the pair indices above resolved no cutoff);
+the rest of the spread is per respondent, and it is worst exactly where it hurts.
+The consistency family is a within-person correlation, undefined when a
+respondent's answers have no variance, so it abstains on straightliners -- the
+people it should be loudest about. `$evidence` carries `n_eligible`, `n_flagging`,
+`n_abstained` and a `status` per respondent, and `$status` names every cell of
+`$flags` (`"abstained"`, `"unresolved"`, `"not_requested"`, or a verdict). If you
+would rather not call a respondent clean on evidence that thin, pass
+`rule = "k_of_eligible"`: anyone with fewer than `k` eligible votes is recorded as
+`partial_evidence` -- not evaluable -- instead of cleared. It never changes who is
+flagged, only who counts as cleared.
+
 The agreement block shows how much the votes overlap: the observed share flagged by
 at least *k* votes, beside the share you would see if each vote fired at its
 realised rate but on unrelated people. **Read the gap as description, not as

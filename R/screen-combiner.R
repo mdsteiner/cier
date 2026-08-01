@@ -441,26 +441,145 @@ vote_members <- function(vote_group, g) {
   names(vote_group)[vote_group == g]
 }
 
-# Collapse a per-index flag table to per-vote-group votes by OR, with NA -> FALSE.
-# Group order is the first-appearance order of `vote_group` across the flag columns.
-collapse_votes <- function(flags, vote_group) {
+# Fold each vote group's member flag columns into one logical column. `cell` maps a
+# member's flags to the per-respondent contribution the OR accumulates. Group order is the
+# first-appearance order of `vote_group` across the flag columns. The votes table and its
+# eligibility twin walk membership through here, so they cannot disagree about which
+# indices belong to a group or about column order.
+collapse_by_group <- function(flags, vote_group, cell) {
   methods <- names(flags)
   if (length(methods) == 0L) {
     return(empty_n_row_df(nrow(flags)))
   }
   groups <- unique(unname(vote_group[methods]))
-  votes <- lapply(groups, function(g) {
-    members <- vote_members(vote_group, g)
+  out <- lapply(groups, function(g) {
     acc <- rep(FALSE, nrow(flags))
-    for (m in members) {
-      f <- flags[[m]]
-      f[is.na(f)] <- FALSE                       # abstain -> did not flag
-      acc <- acc | f
+    for (m in vote_members(vote_group, g)) {
+      acc <- acc | cell(flags[[m]])
     }
     acc
   })
-  names(votes) <- groups
-  as.data.frame(votes, stringsAsFactors = FALSE, check.names = FALSE)
+  names(out) <- groups
+  as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE)
+}
+
+# Collapse a per-index flag table to per-vote-group votes by OR, with NA -> FALSE.
+collapse_votes <- function(flags, vote_group) {
+  collapse_by_group(flags, vote_group, function(f) !is.na(f) & f)   # abstain -> no flag
+}
+
+# The eligibility twin of collapse_votes: TRUE where the vote COULD have fired for that
+# respondent, i.e. at least one member produced a flag rather than an NA. It carries the
+# one thing the OR above deliberately cannot -- an abstaining member becomes FALSE there,
+# so "this vote ran and did not fire" and "this vote never ran" are the same cell. A vote
+# whose every member abstained is FALSE in both tables, and only this one says why.
+collapse_eligible <- function(flags, vote_group) {
+  collapse_by_group(flags, vote_group, function(f) !is.na(f))
+}
+
+# The per-index status table: `flags` with every cell named, and the three ways a flag can
+# be NA told apart. Two of them are properties of the whole index -- it resolved no cutoff,
+# or none was asked for -- so they fill the column; the third is this respondent's own
+# abstention. Read off `flags`, not `$value`, so it describes the same table the votes do.
+screen_index_status <- function(indices, flags, unresolved_methods) {
+  if (length(indices) == 0L) {
+    return(empty_n_row_df(nrow(flags)))
+  }
+  n <- nrow(flags)
+  out <- lapply(names(indices), function(m) {
+    if (is_score_only(indices[[m]])) {
+      return(rep("not_requested", n))
+    }
+    if (m %in% unresolved_methods) {
+      return(rep("unresolved", n))
+    }
+    f <- flags[[m]]
+    status <- ifelse(f, "flagged", "cleared")
+    status[is.na(f)] <- "abstained"
+    status
+  })
+  names(out) <- names(indices)
+  as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE)
+}
+
+# Per-respondent evidence, counted over VOTES rather than raw indices: a construct the
+# battery measures four times must not count as four pieces of evidence. `n_eligible` is
+# the number of votes that could have fired for that respondent, `n_flagging` the number
+# that did, `n_abstained` the rest.
+#
+# A vote that fires is necessarily an eligible one, so n_flagging <= n_eligible -- which
+# is why `k` changes only what the screen refuses to call cleared, never who is flagged.
+screen_evidence <- function(votes, eligible, k) {
+  n_eligible <- as.integer(rowSums(as.matrix(eligible)))
+  n_flagging <- as.integer(rowSums(as.matrix(votes)))
+  data.frame(
+    respondent  = seq_len(nrow(votes)),
+    n_eligible  = n_eligible,
+    n_flagging  = n_flagging,
+    n_abstained = ncol(votes) - n_eligible,
+    # Too few votes could speak to apply the rule at all: not evaluable, and in
+    # particular not cleared.
+    status = ifelse(n_eligible < k, "partial_evidence",
+                    ifelse(n_flagging >= k, "flagged", "cleared")),
+    stringsAsFactors = FALSE
+  )
+}
+
+# Resolve `rule` / `k` to the one vote threshold the combiner applies: "any" IS
+# k_of_eligible at k = 1. `k` under "any" is a typed error rather than a silent no-op --
+# a caller passing k = 3 there means to require three votes. Validated before the clash
+# test, so a bad `k` is named as such (mirrors cier_screen()'s other knobs).
+screen_resolve_k <- function(rule, k, call) {
+  check_choice(rule, "rule", cier_screen_rules(), call = call)
+  if (!is.null(k)) {
+    check_count(k, "k", call = call)
+  }
+  if (identical(rule, "any")) {
+    if (!is.null(k)) {
+      cier_abort(
+        "cier_error_input",
+        c("{.arg k} applies only to {.code rule = \"k_of_eligible\"}.",
+          "i" = "{.code rule = \"any\"} flags a respondent at one vote; pass \\
+                 {.code rule = \"k_of_eligible\"} to require several."),
+        data = list(arg = "k", observed = k), call = call
+      )
+    }
+    return(1L)
+  }
+  if (is.null(k)) 2L else as.integer(k)
+}
+
+# Whether the whole screen ran in score-only mode: at least one index ran and every one of
+# them was asked for scores alone. Nobody was evaluated by design there, so the evidence
+# layer has nothing to report and nothing to warn about -- the same is_score_only()
+# discriminator $unresolved already uses, lifted to the battery.
+screen_is_score_only <- function(indices) {
+  length(indices) > 0L && all(vapply(indices, is_score_only, logical(1L)))
+}
+
+# No respondent had enough eligible votes for the rule to reach a verdict. The flagged set
+# is then empty for want of evidence, not for want of carelessness, and a caller reading
+# `cier_flagged_cases()` alone cannot tell -- which is the misread $evidence exists to
+# prevent, so it is worth a condition rather than a printed line only.
+#
+# Silent under `cutoff = "none"`: score-only asked for no cutoff anywhere, so "nobody was
+# evaluated" is the answer, not a problem with the data.
+warn_if_no_evidence <- function(x, call) {
+  if (screen_is_score_only(x$indices) ||
+        !all(x$evidence$status == "partial_evidence")) {
+    return(invisible(NULL))
+  }
+  cier_warn(
+    "cier_warning_no_evidence",
+    c("No respondent has {x$k} vote{?s} able to evaluate them, so the screen \\
+       reached no verdict for anyone.",
+      "i" = "Every respondent is recorded as {.val partial_evidence} in \\
+             {.code $evidence}; an empty flagged set here is absent evidence, not \\
+             evidence of attentiveness.",
+      "i" = "See {.code $unresolved} and {.code $skipped} for what did not run."),
+    data = list(k = x$k, rule = x$rule, n_votes = ncol(x$votes)), call = call
+  )
+  invisible(NULL)
 }
 
 # The calibrated null nominal per vote group, for flag_agreement()'s per-vote excess.
@@ -506,20 +625,24 @@ rbind_rows <- function(rows, empty) {
   if (length(rows) == 0L) empty else do.call(rbind, rows)
 }
 
-# The vote-group names every one of whose members failed to resolve a cutoff. Such a vote
-# could not fire for anyone, so it is not evidence of non-carelessness -- the agreement
-# baseline drops it. A group with one resolved member still votes.
-screen_dead_votes <- function(groups, vote_group, unresolved_methods) {
-  groups[vapply(groups, function(g) {
-    all(vote_members(vote_group, g) %in% unresolved_methods)
-  }, logical(1L))]
+# The vote-group names that could fire for at least one respondent, in `eligible` column
+# order. A vote no respondent was eligible for is not evidence of non-carelessness, so the
+# agreement baseline drops it; a group with one live member still votes.
+#
+# Read off the eligibility table rather than off cutoff state: "every member resolved no
+# cutoff" is only the commonest way a vote dies, not the definition. A member can resolve a
+# cutoff and still evaluate nobody -- Mahalanobis keeps its chi-square cutoff on a singular
+# covariance where every score is NA -- and such a vote used to reach the baseline carrying
+# a realised rate of 0, the measured-looking zero the exclusion exists to prevent.
+screen_live_votes <- function(eligible) {
+  colnames(eligible)[colSums(as.matrix(eligible)) > 0L]
 }
 
-# Assemble the cier_screen: build the per-index flag table, collapse to votes, run the
-# agreement diagnostic on the votes that resolved a cutoff (NULL when none did), bind the
-# skip / note / unresolved rows.
+# Assemble the cier_screen: build the per-index flag and status tables, collapse to votes
+# and to per-respondent evidence, run the agreement diagnostic on the votes that resolved a
+# cutoff (NULL when none did), bind the skip / note / unresolved rows.
 build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows,
-                              control, vote_group, n) {
+                              control, vote_group, n, rule, k) {
   ran <- names(indices)
   vote_group <- vote_group[ran]
   flags <- if (length(indices) > 0L) {
@@ -528,18 +651,19 @@ build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows
     empty_n_row_df(n)
   }
   votes <- collapse_votes(flags, vote_group)
+  # Which votes could fire for whom: the denominator behind $evidence, and the test that
+  # decides which votes the agreement baseline may rest on. An unresolved or score-only
+  # index flags NA throughout, so its vote falls out of both here.
+  eligible <- collapse_eligible(flags, vote_group)
   unresolved <- rbind_rows(
     unresolved_rows,
     data.frame(method = character(0L), reason = character(0L),
                n_used = integer(0L), n_required = integer(0L),
                stringsAsFactors = FALSE)
   )
-  # A score-only index resolved no cutoff either, so its vote could not fire for anyone --
-  # same treatment as a resolver that abstained.
-  no_cutoff <- c(unresolved$method,
-                 ran[vapply(indices, is_score_only, logical(1L))])
-  live <- setdiff(colnames(votes),
-                  screen_dead_votes(colnames(votes), vote_group, no_cutoff))
+  status <- screen_index_status(indices, flags, unresolved$method)
+  evidence <- screen_evidence(votes, eligible, k)
+  live <- screen_live_votes(eligible)
   agreement <- if (length(live) > 0L) {
     null_rate <- screen_null_rate(live, vote_group, control)
     flag_agreement(as.matrix(votes[, live, drop = FALSE]),
@@ -557,6 +681,6 @@ build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows
     data.frame(method = character(0L), note = character(0L),
                stringsAsFactors = FALSE)
   )
-  new_cier_screen(indices, flags, vote_group, votes, agreement, skipped, notes,
-                  unresolved, n)
+  new_cier_screen(indices, flags, status, vote_group, votes, evidence,
+                  agreement, skipped, notes, unresolved, rule, k, n)
 }

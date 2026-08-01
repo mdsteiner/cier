@@ -17,6 +17,11 @@
 #' `straightlining` -- so a straightliner both catch does not reach `min_votes = 2`
 #' on that pair alone. See [cier_screen()] for the grouping and how to override it.
 #'
+#' An abstaining vote is a no-vote, so a short result can mean the battery cleared
+#' those respondents or that it could not evaluate them. `$evidence` is the
+#' per-respondent answer -- `n_eligible` votes able to fire, and a `status` that reads
+#' `"partial_evidence"` rather than cleared when too few could.
+#'
 #' @param x A `cier_index` (e.g. from [cier_irv()]) or a [cier_screen()].
 #' @param min_votes For a `cier_screen`, the minimum construct-votes a respondent
 #'   must receive to be returned. Positive whole number, default `1`. Ignored for

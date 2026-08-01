@@ -114,7 +114,12 @@ cier_screen(resp, items, seed = 1)
 #>   * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.59); see cier_psychsyn_critval()
 #>   * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.475); see cier_psychsyn_critval(antonym = TRUE)
 #> 
-#> Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes resolved a cutoff):
+#> Evidence per respondent:
+#>   Rule: any -- flagged at >= 1 of the votes able to evaluate them.
+#>   Votes able to evaluate: median 6 of 8 (range 3-6).
+#>   132 flagged, 262 cleared, 0 partial evidence (not evaluable).
+#> 
+#> Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes could evaluate anyone):
 #>   flagged by >= 1 vote: 132 / 394 (33.5%); baseline 40.5%
 #>   flagged by >= 2 votes: 41 / 394 (10.4%); baseline 7.9%
 #>   flagged by >= 3 votes: 16 / 394 (4.1%); baseline 0.8%
@@ -133,6 +138,17 @@ no one and abstain. The `*` marks the reason, spelled out under
 **Notes** (lower `critical_r`, or see `cier_psychsyn_critval()`, to
 surface pairs). A battery-wide `cier_screen(share = )` sweeps the
 percentile family’s flag rate in one call.
+
+**Evidence per respondent** is the denominator behind the votes. An
+index that abstains contributes `FALSE` to the collapse – the same value
+as an index that ran and cleared the respondent – so the screen reports
+how many votes could actually evaluate each person. That matters most
+for straightliners: the consistency family is a within-person
+correlation, undefined when a respondent’s answers have no variance, so
+it falls silent on exactly the people it should be loudest about.
+`$evidence` and `$status` carry the per-respondent and per-cell detail,
+and `cier_screen(rule = "k_of_eligible")` records a respondent with too
+few eligible votes as `partial_evidence` rather than cleared.
 
 `seed` fixes the two randomised members (resampled personal reliability
 and Gnormed’s Monte-Carlo null) without touching your random stream; a

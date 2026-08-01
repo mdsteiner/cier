@@ -45,6 +45,11 @@ correlated indices sharing a construct count once. Two pairs fuse by default --
 even-odd + personal reliability into \code{consistency}, and longstring + IRV into
 \code{straightlining} -- so a straightliner both catch does not reach \code{min_votes = 2}
 on that pair alone. See \code{\link[=cier_screen]{cier_screen()}} for the grouping and how to override it.
+
+An abstaining vote is a no-vote, so a short result can mean the battery cleared
+those respondents or that it could not evaluate them. \verb{$evidence} is the
+per-respondent answer -- \code{n_eligible} votes able to fire, and a \code{status} that reads
+\code{"partial_evidence"} rather than cleared when too few could.
 }
 \examples{
 irv <- cier_irv(bfi_careless[, 1:44])

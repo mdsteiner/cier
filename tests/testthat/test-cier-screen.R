@@ -81,9 +81,24 @@ test_that("cier_screen returns a cier_screen object with the pinned schema", {
   expect_type(sc, "list")
   expect_identical(
     names(sc),
-    c("indices", "flags", "vote_group", "votes", "agreement", "skipped",
-      "notes", "unresolved", "methods", "n_respondents")
+    c("indices", "flags", "status", "vote_group", "votes", "evidence",
+      "agreement", "skipped", "notes", "unresolved", "rule", "k", "methods",
+      "n_respondents")
   )
+  expect_s3_class(sc$evidence, "data.frame")
+  expect_identical(names(sc$evidence),
+                   c("respondent", "n_eligible", "n_flagging", "n_abstained",
+                     "status"))
+  expect_identical(nrow(sc$evidence), 80L)
+  expect_type(sc$evidence$n_eligible, "integer")
+  expect_true(all(sc$evidence$status %in% cier_evidence_statuses()))
+  # $status mirrors $flags cell for cell, in the same column order.
+  expect_s3_class(sc$status, "data.frame")
+  expect_identical(names(sc$status), names(sc$flags))
+  expect_identical(nrow(sc$status), nrow(sc$flags))
+  expect_true(all(as.matrix(sc$status) %in% cier_index_statuses()))
+  expect_identical(sc$rule, "any")
+  expect_identical(sc$k, 1L)
   expect_s3_class(sc$notes, "data.frame")
   expect_identical(names(sc$notes), c("method", "note"))
   expect_s3_class(sc$unresolved, "data.frame")
@@ -465,6 +480,27 @@ test_that("collapse_votes ORs members, maps NA -> FALSE, never double-counts", {
   expect_false(anyNA(as.matrix(v)))
 })
 
+test_that("collapse_eligible is the twin of collapse_votes: a flag, not a TRUE flag", {
+  flags <- data.frame(
+    cier_even_odd             = c(TRUE,  FALSE, NA,    FALSE),
+    cier_personal_reliability = c(FALSE, TRUE,  NA,    NA),
+    cier_irv                  = c(FALSE, FALSE, TRUE,  NA),
+    stringsAsFactors = FALSE
+  )
+  map <- c(cier_even_odd = "consistency",
+           cier_personal_reliability = "consistency",
+           cier_irv = "cier_irv")
+  e <- collapse_eligible(flags, map)
+  expect_identical(colnames(e), colnames(collapse_votes(flags, map)))
+  # Row 3 is the case the vote table cannot express: both consistency members abstained,
+  # so the group voted FALSE -- but it never ran, which is what this table says.
+  expect_identical(e$consistency, c(TRUE, TRUE, FALSE, TRUE))
+  expect_identical(e$cier_irv, c(TRUE, TRUE, TRUE, FALSE))
+  # A vote that fires is by construction an eligible one (the invariant the k rule rests
+  # on: n_flagging <= n_eligible, so `k` can never change who is flagged).
+  expect_true(all(as.matrix(collapse_votes(flags, map)) <= as.matrix(e)))
+})
+
 test_that("a respondent flagged by BOTH consistency members counts once", {
   flags <- data.frame(cier_even_odd = TRUE, cier_personal_reliability = TRUE)
   map <- c(cier_even_odd = "consistency",
@@ -539,6 +575,116 @@ test_that("the construct count collapses the pair: votes count < raw flag count"
   expect_true(all(votes_count[both] == 1L))         # one construct, not two
   expect_true(all(raw_count[both] == 2L))           # two raw flags
   expect_true(all(votes_count <= raw_count))        # collapse never inflates
+})
+
+# ---- Evidence denominators and the k_of_eligible rule -----------------------
+
+test_that("the evidence denominators match the independent re-derivation", {
+  x <- clean_matrix()
+  it <- clean_items()
+  sc <- q(cier_screen(x, it, seed = 1))
+  ref <- ref_screen_evidence(sc$flags, sc$vote_group, k = 1L)
+  expect_identical(sc$evidence, ref)
+  # The identity that makes the table readable at all.
+  expect_true(all(sc$evidence$n_eligible + sc$evidence$n_abstained ==
+                    ncol(sc$votes)))
+  expect_identical(sc$evidence$n_flagging, ref_screen_n_flags(sc$votes))
+  # Non-vacuous: this fixture really does have votes that could not fire for everyone
+  # (the pair indices resolve no cutoff on it), and really does flag people.
+  expect_gt(max(sc$evidence$n_abstained), 0L)
+  expect_gt(sum(sc$evidence$status == "flagged"), 0L)
+})
+
+test_that("k_of_eligible refuses to clear a respondent it could not evaluate", {
+  # A respondent seen by ONE vote: k = 2 cannot be applied to them, so they are neither
+  # flagged nor cleared. Under "any" the same respondent is cleared -- the rule needed
+  # one vote and got it. That difference is the whole point of the argument.
+  flags <- data.frame(cier_irv = c(TRUE, FALSE, FALSE, NA),
+                      cier_person_total = c(TRUE, FALSE, NA, NA),
+                      stringsAsFactors = FALSE)
+  map <- c(cier_irv = "cier_irv", cier_person_total = "cier_person_total")
+  votes <- collapse_votes(flags, map)
+  eligible <- collapse_eligible(flags, map)
+  any_rule <- screen_evidence(votes, eligible, 1L)
+  k2 <- screen_evidence(votes, eligible, 2L)
+  expect_identical(any_rule$status,
+                   c("flagged", "cleared", "cleared", "partial_evidence"))
+  expect_identical(k2$status,
+                   c("flagged", "cleared", "partial_evidence",
+                     "partial_evidence"))
+  # Row 3 is the headline: one eligible vote that did not fire. "any" calls it cleared
+  # (one vote was asked for and one answered), k = 2 calls it not evaluable. Neither ever
+  # calls it flagged. Row 2 -- both votes eligible, neither firing -- is cleared under
+  # both, so k_of_eligible is not just relabelling everything it did not flag.
+  expect_identical(k2$n_eligible[[3L]], 1L)
+  expect_identical(k2$n_flagging[[3L]], 0L)
+  expect_identical(k2$n_eligible[[2L]], 2L)
+})
+
+test_that("the rule changes what is cleared, never who is flagged", {
+  x <- clean_matrix()
+  it <- clean_items()
+  sc_any <- q(cier_screen(x, it, seed = 1))
+  sc_k <- q(cier_screen(x, it, seed = 1, rule = "k_of_eligible", k = 2))
+  # Same battery, same flags, same votes -- only the verdict column moves.
+  expect_identical(sc_k$flags, sc_any$flags)
+  expect_identical(sc_k$votes, sc_any$votes)
+  expect_identical(sc_k$status, sc_any$status)
+  expect_identical(sc_k$evidence$n_eligible, sc_any$evidence$n_eligible)
+  # n_flagging >= k implies n_eligible >= k, so the rule's flagged set is exactly the
+  # min_votes = k set. A `k` that gated the flag as well would break this.
+  expect_identical(which(sc_k$evidence$status == "flagged"),
+                   cier_flagged_cases(sc_k, min_votes = 2L))
+  expect_identical(which(sc_any$evidence$status == "flagged"),
+                   cier_flagged_cases(sc_any, min_votes = 1L))
+  # And it really is a stricter verdict, not a relabelling no-op.
+  expect_lt(sum(sc_k$evidence$status == "flagged"),
+            sum(sc_any$evidence$status == "flagged"))
+})
+
+test_that("k defaults to 2 and is a typed error under rule = 'any'", {
+  x <- screen_matrix(60L, 20L, 5L)
+  expect_identical(q(cier_screen(x, rule = "k_of_eligible"))$k, 2L)
+  expect_identical(q(cier_screen(x, rule = "k_of_eligible", k = 3))$k, 3L)
+  expect_identical(q(cier_screen(x))$rule, "any")
+  # A `k` under "any" would be silently ignored; the package makes it an error.
+  err <- expect_error(cier_screen(x, rule = "any", k = 2),
+                      class = "cier_error_input")
+  expect_identical(cier_condition_data(err)$arg, "k")
+  expect_error(cier_screen(x, rule = "k_of_eligible", k = 0),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, rule = "k_of_eligible", k = 1.5),
+               class = "cier_error_input")
+  expect_error(cier_screen(x, rule = "majority"), class = "cier_error_input")
+})
+
+test_that("a screen nobody could be evaluated by warns rather than reporting zero", {
+  # Every selected index resolves no cutoff, so no vote is eligible for anyone. An empty
+  # flagged set here is absent evidence, and silence would let it read as a clean sample.
+  x <- screen_matrix(60L, 20L, 5L)
+  w <- expect_warning(cier_screen(x, methods = "cier_psychsyn"),
+                      class = "cier_warning_no_evidence")
+  sc <- suppressWarnings(cier_screen(x, methods = "cier_psychsyn"))
+  expect_true(all(sc$evidence$status == "partial_evidence"))
+  expect_true(all(sc$evidence$n_eligible == 0L))
+  expect_identical(cier_flagged_cases(sc, min_votes = 1L), integer(0L))
+  expect_identical(cier_condition_data(w)$k, 1L)
+  # Not fired on a screen that did evaluate people.
+  expect_no_condition(q(cier_screen(x, methods = c("cier_irv", "cier_longstring"))),
+                      class = "cier_warning_no_evidence")
+})
+
+test_that("print reports the evidence denominators", {
+  x <- clean_matrix()
+  it <- clean_items()
+  sc <- q(cier_screen(x, it, seed = 1, rule = "k_of_eligible", k = 2))
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    txt <- paste(capture.output(print(sc)), collapse = " ")
+  })
+  expect_match(txt, "Evidence per respondent:", fixed = TRUE)
+  expect_match(txt, "Rule: k_of_eligible -- flagged at >= 2 of the votes", fixed = TRUE)
+  expect_match(txt, "Votes able to evaluate:", fixed = TRUE)
+  expect_match(txt, "partial evidence (not evaluable)", fixed = TRUE)
 })
 
 # ---- User-settable vote grouping --------------------------------------------
@@ -1486,8 +1632,11 @@ test_that("a percentile index that cannot cut the share tail is recorded, not '0
   note <- paste("* cier_irv: too few finite scores to cut the share tail",
                 "(60 available, 100 needed)")
   expect_true(any(grepl(note, out, fixed = TRUE)))
-  # No warning leaks -- the screen still owns the abstention narrative.
-  expect_no_warning(cier_screen(x, methods = "cier_irv", share = 0.01))
+  # No warning leaks -- the screen still owns the abstention narrative. Both indices,
+  # not cier_irv alone: with only the unresolved one there is no live vote left, and the
+  # screen rightly warns that nobody could be evaluated at all.
+  expect_no_warning(cier_screen(x, methods = c("cier_irv", "cier_longstring"),
+                                share = 0.01))
 })
 
 test_that("an unresolved index contributes NA flags but its vote stays FALSE", {
@@ -1537,8 +1686,12 @@ test_that("a share whose required count exceeds the integer range stays warning-
   # n_required is ceiling(1 / share): at share = 1e-10 that is 1e10, past
   # .Machine$integer.max. Coercing the count to integer would emit a base-R
   # "NAs introduced by coercion" warning THROUGH the screen and record NA.
+  # cier_longstring rides along only to keep one vote live, so the silence asserted here
+  # is about the integer coercion and not about the no-evidence warning.
   x <- screen_matrix(60L, 20L, 46L)
-  expect_no_warning(sc <- cier_screen(x, methods = "cier_irv", share = 1e-10))
+  expect_no_warning(
+    sc <- cier_screen(x, methods = c("cier_irv", "cier_longstring"), share = 1e-10)
+  )
   expect_identical(sc$unresolved$n_required, 1e10)
   withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
     out <- capture.output(print(sc))
@@ -1570,11 +1723,11 @@ test_that("a vote that resolved no cutoff is dropped from the agreement", {
   withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
     out <- capture.output(print(sc))
   })
-  expect_true(any(grepl("2 of 3 votes resolved a cutoff", out, fixed = TRUE)))
+  expect_true(any(grepl("2 of 3 votes could evaluate anyone", out, fixed = TRUE)))
 })
 
 test_that("a multi-member vote is dropped only when EVERY member is unresolved", {
-  # The other half of screen_dead_votes' all() rule, and the case the default battery
+  # The other half of screen_live_votes' rule, and the case the default battery
   # now makes common: both consistency members are percentile indices, so share = 0.01 on
   # 60 respondents leaves the whole construct unresolved and the vote must go. An
   # any()-instead-of-all() mutant would additionally drop the live straightlining vote.
@@ -1591,6 +1744,26 @@ test_that("a multi-member vote is dropped only when EVERY member is unresolved",
   # longstring cuts a fixed fraction, so its group survives; consistency does not.
   expect_identical(sc$agreement$per_vote$vote, "straightlining")
   expect_identical(sc$agreement$agreement$k, 1L)
+})
+
+test_that("a vote that resolved a cutoff but evaluated nobody is dropped too", {
+  # The case an index-cutoff-state rule misses: cier_mahalanobis cuts a chi-square tail,
+  # which resolves whatever the scores are, so a singular covariance leaves it with a real
+  # cutoff and an all-NA value vector. Its vote could not fire for one respondent, so it is
+  # absent evidence exactly like an unresolved one -- and it must not reach the baseline
+  # carrying a realised rate of 0.
+  x <- cbind(matrix(rep(1:5, each = 8L), nrow = 8L), matrix(rep(1:5, each = 8L), nrow = 8L))
+  storage.mode(x) <- "double"
+  sc <- q(cier_screen(x, methods = c("cier_mahalanobis", "cier_longstring")))
+  # It resolved a cutoff, so neither $unresolved nor score-only sees it ...
+  expect_identical(nrow(sc$unresolved), 0L)
+  expect_false(is.na(sc$indices$cier_mahalanobis$cutoff))
+  expect_true(all(is.na(sc$indices$cier_mahalanobis$value)))
+  expect_identical(unique(sc$status$cier_mahalanobis), "abstained")
+  # ... but nobody was eligible for it, so it leaves the agreement.
+  expect_identical(colnames(sc$votes), c("straightlining", "cier_mahalanobis"))
+  expect_identical(sc$agreement$per_vote$vote, "straightlining")
+  expect_true(all(sc$evidence$n_eligible <= 1L))
 })
 
 test_that("a multi-member vote survives when one member resolves a cutoff", {
@@ -1656,7 +1829,7 @@ test_that("$unresolved is empty when every index resolves a cutoff", {
     out <- capture.output(print(sc))
   })
   expect_false(any(grepl("unresolved", out, fixed = TRUE)))
-  expect_false(any(grepl("resolved a cutoff", out, fixed = TRUE)))
+  expect_false(any(grepl("could evaluate anyone", out, fixed = TRUE)))
 })
 
 # ---- summary delegates to print ---------------------------------------------

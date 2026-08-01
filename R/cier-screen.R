@@ -2,17 +2,22 @@
 # Orchestration and collapse helpers live in R/screen-combiner.R.
 
 # `methods` is derived from the indices that ran; flag count and rate are derived on
-# print, never stored.
-new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
-                            skipped, notes, unresolved, n_respondents) {
+# print, never stored. The four tables pair up: flags / status are respondent x index
+# (what each index did, and its name), votes / evidence respondent x vote (what each
+# construct did, and how much of the battery could speak). `k` is the resolved threshold,
+# 1 under rule = "any".
+new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
+                            agreement, skipped, notes, unresolved, rule, k,
+                            n_respondents) {
   ran <- names(indices)
   if (is.null(ran)) {
     ran <- character(0L)
   }
   structure(
-    list(indices = indices, flags = flags, vote_group = vote_group,
-         votes = votes, agreement = agreement, skipped = skipped,
-         notes = notes, unresolved = unresolved, methods = ran,
+    list(indices = indices, flags = flags, status = status,
+         vote_group = vote_group, votes = votes, evidence = evidence,
+         agreement = agreement, skipped = skipped, notes = notes,
+         unresolved = unresolved, rule = rule, k = k, methods = ran,
          n_respondents = n_respondents),
     class = "cier_screen"
   )
@@ -122,11 +127,44 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' grouping. Collapsed votes are in `$votes`; flagged constructs per respondent is
 #' `rowSums(votes)`.
 #'
-#' **The vote count under missing data.** An index that abstains for a respondent counts
-#' as not flagged, never as a missing vote. The denominator is the number of vote groups
-#' that ran, so a respondent who abstained on several indices has fewer chances to reach
-#' `k` votes; read a low vote count alongside `$flags` (which shows the `NA` abstentions)
-#' and `$skipped`.
+#' **Abstention is not clearance.** An index that abstains for a respondent contributes
+#' `NA` to `$flags`, and the collapse turns that into a `FALSE` vote -- "this vote did not
+#' fire", which in `$votes` is indistinguishable from "this vote ran and cleared them".
+#' The gap matters most where it is least visible: the consistency family
+#' ([cier_even_odd()], [cier_personal_reliability()], [cier_psychsyn()],
+#' [cier_psychant()], [cier_person_total()], [cier_ht()]) are within-person correlations,
+#' undefined at zero variance, so they abstain on exactly the invariant rows a
+#' straightliner produces. Five of the default battery's eight votes therefore fall silent
+#' on the respondents they should be loudest about.
+#'
+#' `$evidence` records, per respondent, how much of the battery could evaluate them:
+#' `n_eligible` (votes with at least one member that produced a flag), `n_flagging` (votes
+#' that fired), `n_abstained` (the rest -- every member abstained, resolved no cutoff, or
+#' was asked for scores only), and `status`. Counting is over *votes*, not indices, so a
+#' construct the battery measures four times is one piece of evidence -- and over the
+#' votes that **ran**, so an index in `$skipped` never had a vote to abstain from and is
+#' invisible here. Read `n_eligible` against `$skipped` when comparing screens.
+#' `$status` is the
+#' per-index companion: `$flags` with every cell named, separating `"flagged"` /
+#' `"cleared"` from the three ways a flag can be `NA` -- `"abstained"` (no score for this
+#' respondent), `"unresolved"` (the index scored but resolved no cutoff) and
+#' `"not_requested"` (`cutoff = "none"`).
+#'
+#' **`rule`: which non-flagged respondents count as cleared.** `"any"` (default) flags at
+#' one vote, as before. `"k_of_eligible"` flags at `k` of the votes able to evaluate that
+#' respondent, and gives a respondent with fewer than `k` eligible votes the status
+#' `"partial_evidence"`: not evaluable, and in particular *not cleared*. The flagged set
+#' is the same either way -- a vote that fires is by construction an eligible one, so
+#' `which(screen$evidence$status == "flagged")` equals
+#' `cier_flagged_cases(screen, min_votes = k)` under both rules. What changes is only what
+#' the screen refuses to call clean.
+#'
+#' That is the difference from a low vote count under `"any"`. A respondent with one
+#' eligible vote that did not fire is `"cleared"` under `"any"` -- the rule needed one
+#' vote and got it. Under `"k_of_eligible"` with `k = 2` the same respondent is
+#' `"partial_evidence"`: two votes were needed, one could speak, and the battery says
+#' nothing about them in either direction. `rowSums($votes)` alone conflates the two,
+#' because it has no denominator.
 #'
 #' **Unresolved cutoffs.** An index can score respondents yet resolve no cutoff -- most
 #' often a percentile index on a sample too small for the requested tail (`share = 0.01`
@@ -158,10 +196,11 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' flags are; it cannot say whether the concentration is carelessness. Anchor that
 #' judgement to labelled data or to planted truth ([cier_simulate()]).
 #'
-#' A vote every one of whose members resolved no cutoff could not fire for anyone, so
-#' it is excluded: it is absent evidence, not evidence of attentiveness. `$votes` still
-#' carries it (all `FALSE`), so [cier_flagged_cases()] counts are unaffected. The
-#' per-vote table
+#' A vote that could not fire for a single respondent is excluded: it is absent evidence,
+#' not evidence of attentiveness. That is the same eligibility `$evidence` counts per
+#' respondent, so it covers both a vote whose members all resolved no cutoff and one whose
+#' members all abstained. `$votes` still carries it (all `FALSE`), so
+#' [cier_flagged_cases()] counts are unaffected. The per-vote table
 #' (`$agreement$per_vote`) measures `excess` against a null defined only over scored
 #' respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 #' biased low. Only votes cut against a simulated null carry a `null` rate at all
@@ -215,6 +254,15 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   `$value` and resolve no cutoff (see *Scores without cutoffs* above). `NULL`
 #'   (default) resolves each index's cutoff as usual. No other value is accepted here --
 #'   a literal threshold, or score-only for a single index, goes through `control`.
+#' @param rule How a respondent's votes become a verdict in `$evidence$status`:
+#'   `"any"` (default) flags at one vote, `"k_of_eligible"` at `k` of the votes able to
+#'   evaluate that respondent and records the rest as `"partial_evidence"` rather than
+#'   cleared (see *`rule`* above). Neither changes `$flags`, `$votes` or
+#'   [cier_flagged_cases()].
+#' @param k Vote threshold for `rule = "k_of_eligible"`; positive whole number, `NULL`
+#'   (default) uses 2, the two-construct corroboration convention. It is a review
+#'   convention, not a calibrated level. Supplying it under `rule = "any"` is a typed
+#'   error rather than a silent no-op.
 #' @param seed Optional integer seeding the battery's random members (resampled personal
 #'   reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
 #'   `.Random.seed` is left as it was; a `control` seed on an individual index wins.
@@ -236,15 +284,19 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #'   the [cier_attention()] vote. Give the pair or neither.
 #'
 #' @return A `cier_screen`: a list with `indices` (the per-index `cier_index` objects
-#'   that ran), `flags` (respondent x index flag table), `vote_group` (index-to-construct
-#'   map), `votes` (respondent x construct collapsed votes), `agreement` (cross-index
-#'   agreement diagnostic over the votes that resolved a cutoff, or `NULL` when none
-#'   did), `skipped` (`data.frame(method, reason)`), `notes`
-#'   (`data.frame(method, note)` carrying the reason behind a `0 / 0` line),
-#'   `unresolved` (`data.frame(method, reason, n_used, n_required)`, one row per index
-#'   that scored but resolved no cutoff), `methods` (the indices that ran), and
-#'   `n_respondents`. Use [as.data.frame()][as.data.frame.cier_screen] for a tidy table
-#'   and `print()` for a summary.
+#'   that ran), `flags` (respondent x index flag table), `status` (respondent x index
+#'   cell status, the named form of `flags`), `vote_group` (index-to-construct map),
+#'   `votes` (respondent x construct collapsed votes), `evidence`
+#'   (`data.frame(respondent, n_eligible, n_flagging, n_abstained, status)`, one row per
+#'   respondent), `agreement` (cross-index agreement diagnostic over the votes that
+#'   resolved a cutoff, or `NULL` when none did), `skipped`
+#'   (`data.frame(method, reason)`), `notes` (`data.frame(method, note)` carrying the
+#'   reason behind a `0 / 0` line), `unresolved`
+#'   (`data.frame(method, reason, n_used, n_required)`, one row per index that scored but
+#'   resolved no cutoff), `rule` and `k` (the verdict rule and its resolved vote
+#'   threshold, 1 under `"any"`), `methods` (the indices that ran), and `n_respondents`.
+#'   Use [as.data.frame()][as.data.frame.cier_screen] for a tidy table and `print()` for
+#'   a summary.
 #'
 #' @references
 #' Curran, P. G. (2016). Methods for the detection of carelessly invalid
@@ -286,7 +338,7 @@ new_cier_screen <- function(indices, flags, vote_group, votes, agreement,
 #' head(as.data.frame(scores))
 cier_screen <- function(responses, items = NULL, methods = NULL,
                         control = list(), share = NULL, cutoff = NULL,
-                        seed = NULL, vote_group = NULL,
+                        rule = "any", k = NULL, seed = NULL, vote_group = NULL,
                         seconds = NULL, page_seconds = NULL,
                         items_per_page = NULL, checks = NULL, pass = NULL) {
   call <- rlang::current_env()
@@ -296,6 +348,8 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   # rather than hidden behind "supply only one of" (mirrors the index wrappers).
   if (!is.null(share)) check_open_unit(share, "share", call = call)
   assert_single_cutoff(list(share = share, cutoff = cutoff), call = call)
+  # "any" is k_of_eligible at k = 1, so one integer drives both rules downstream.
+  k <- screen_resolve_k(rule, k, call)
   payloads <- screen_check_payloads(responses, seconds, page_seconds,
                                     items_per_page, checks, pass, call)
   selected <- screen_resolve_methods(methods, payloads, call)
@@ -317,8 +371,10 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   ran <- with_local_seed(seed, function() {
     screen_run_indices(selected, responses, items, payloads, control, call)
   })
-  build_cier_screen(ran$indices, ran$skipped, ran$notes, ran$unresolved, control,
-                    groups, nrow(responses))
+  out <- build_cier_screen(ran$indices, ran$skipped, ran$notes, ran$unresolved,
+                           control, groups, nrow(responses), rule, k)
+  warn_if_no_evidence(out, call)
+  out
 }
 
 # ---- print ------------------------------------------------------------------
@@ -398,6 +454,41 @@ screen_notes_lines <- function(notes, unresolved) {
   c("", "Notes:", body)
 }
 
+# Per-respondent evidence: the rule in force, how many votes could evaluate a respondent,
+# and the verdict split. Without it a respondent nobody could evaluate reads exactly like
+# one every vote cleared, and the dead votes named under Notes look like a per-index
+# footnote rather than a hole in every respondent's denominator.
+#
+# Omitted in score-only mode, where no cutoff was asked for anywhere: every respondent is
+# "not evaluable" by request, and printing that as a finding would contradict the per-index
+# lines already reading "scores only" (the agreement block drops out here for the same
+# reason).
+screen_evidence_lines <- function(x) {
+  if (screen_is_score_only(x$indices)) {
+    return(character(0L))
+  }
+  evidence <- x$evidence
+  rule <- x$rule
+  k <- x$k
+  n_votes <- ncol(x$votes)
+  eligible <- evidence$n_eligible
+  spread <- if (min(eligible) == max(eligible)) {
+    sprintf("%d of %d for every respondent", min(eligible), n_votes)
+  } else {
+    # format(): an even respondent count can put the median on a half.
+    sprintf("median %s of %d (range %d-%d)", format(stats::median(eligible)),
+            n_votes, min(eligible), max(eligible))
+  }
+  counts <- table(factor(evidence$status, levels = cier_evidence_statuses()))
+  c("", "Evidence per respondent:",
+    sprintf("  Rule: %s -- flagged at >= %d of the votes able to evaluate them.",
+            rule, k),
+    sprintf("  Votes able to evaluate: %s.", spread),
+    sprintf("  %d flagged, %d cleared, %d partial evidence (not evaluable).",
+            counts[["flagged"]], counts[["cleared"]],
+            counts[["partial_evidence"]]))
+}
+
 # Pre-round with round(., 1) BEFORE sprintf: a Poisson-binomial `expected` can land one
 # ulp from a %.1f boundary where C's sprintf rounding diverges across platforms and
 # breaks the snapshot bytewise. A nonzero share too small to survive rounding prints
@@ -431,7 +522,7 @@ screen_agreement_lines <- function(agreement, n, n_votes = NULL) {
             format_share_pct(ag$observed[i]), format_share_pct(ag$expected[i]))
   }, character(1L))
   scope <- if (!is.null(n_votes) && nrow(ag) < n_votes) {
-    sprintf("; %d of %d votes resolved a cutoff", nrow(ag), n_votes)
+    sprintf("; %d of %d votes could evaluate anyone", nrow(ag), n_votes)
   } else {
     ""
   }
@@ -467,6 +558,7 @@ print.cier_screen <- function(x, ...) {
     screen_header_line(x),
     screen_index_lines(x),
     screen_notes_lines(x$notes, x$unresolved),
+    screen_evidence_lines(x),
     screen_agreement_lines(x$agreement, x$n_respondents, ncol(x$votes)),
     screen_skipped_lines(x$skipped)
   )

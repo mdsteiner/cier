@@ -11,6 +11,8 @@ cier_screen(
   control = list(),
   share = NULL,
   cutoff = NULL,
+  rule = "any",
+  k = NULL,
   seed = NULL,
   vote_group = NULL,
   seconds = NULL,
@@ -64,6 +66,17 @@ knob (\code{frac_median}, \code{cutoff_method}) wins.}
 (default) resolves each index's cutoff as usual. No other value is accepted here --
 a literal threshold, or score-only for a single index, goes through \code{control}.}
 
+\item{rule}{How a respondent's votes become a verdict in \verb{$evidence$status}:
+\code{"any"} (default) flags at one vote, \code{"k_of_eligible"} at \code{k} of the votes able to
+evaluate that respondent and records the rest as \code{"partial_evidence"} rather than
+cleared (see \emph{\code{rule}} above). Neither changes \verb{$flags}, \verb{$votes} or
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}}.}
+
+\item{k}{Vote threshold for \code{rule = "k_of_eligible"}; positive whole number, \code{NULL}
+(default) uses 2, the two-construct corroboration convention. It is a review
+convention, not a calibrated level. Supplying it under \code{rule = "any"} is a typed
+error rather than a silent no-op.}
+
 \item{seed}{Optional integer seeding the battery's random members (resampled personal
 reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
 \code{.Random.seed} is left as it was; a \code{control} seed on an individual index wins.
@@ -90,15 +103,19 @@ the \code{\link[=cier_attention]{cier_attention()}} vote. Give the pair or neith
 }
 \value{
 A \code{cier_screen}: a list with \code{indices} (the per-index \code{cier_index} objects
-that ran), \code{flags} (respondent x index flag table), \code{vote_group} (index-to-construct
-map), \code{votes} (respondent x construct collapsed votes), \code{agreement} (cross-index
-agreement diagnostic over the votes that resolved a cutoff, or \code{NULL} when none
-did), \code{skipped} (\code{data.frame(method, reason)}), \code{notes}
-(\code{data.frame(method, note)} carrying the reason behind a \code{0 / 0} line),
-\code{unresolved} (\code{data.frame(method, reason, n_used, n_required)}, one row per index
-that scored but resolved no cutoff), \code{methods} (the indices that ran), and
-\code{n_respondents}. Use \link[=as.data.frame.cier_screen]{as.data.frame()} for a tidy table
-and \code{print()} for a summary.
+that ran), \code{flags} (respondent x index flag table), \code{status} (respondent x index
+cell status, the named form of \code{flags}), \code{vote_group} (index-to-construct map),
+\code{votes} (respondent x construct collapsed votes), \code{evidence}
+(\code{data.frame(respondent, n_eligible, n_flagging, n_abstained, status)}, one row per
+respondent), \code{agreement} (cross-index agreement diagnostic over the votes that
+resolved a cutoff, or \code{NULL} when none did), \code{skipped}
+(\code{data.frame(method, reason)}), \code{notes} (\code{data.frame(method, note)} carrying the
+reason behind a \code{0 / 0} line), \code{unresolved}
+(\code{data.frame(method, reason, n_used, n_required)}, one row per index that scored but
+resolved no cutoff), \code{rule} and \code{k} (the verdict rule and its resolved vote
+threshold, 1 under \code{"any"}), \code{methods} (the indices that ran), and \code{n_respondents}.
+Use \link[=as.data.frame.cier_screen]{as.data.frame()} for a tidy table and \code{print()} for
+a summary.
 }
 \description{
 Runs the package's default detection indices over one response dataset and returns
@@ -204,11 +221,44 @@ another reading of the response pattern. Pass \code{vote_group} to impose your o
 grouping. Collapsed votes are in \verb{$votes}; flagged constructs per respondent is
 \code{rowSums(votes)}.
 
-\strong{The vote count under missing data.} An index that abstains for a respondent counts
-as not flagged, never as a missing vote. The denominator is the number of vote groups
-that ran, so a respondent who abstained on several indices has fewer chances to reach
-\code{k} votes; read a low vote count alongside \verb{$flags} (which shows the \code{NA} abstentions)
-and \verb{$skipped}.
+\strong{Abstention is not clearance.} An index that abstains for a respondent contributes
+\code{NA} to \verb{$flags}, and the collapse turns that into a \code{FALSE} vote -- "this vote did not
+fire", which in \verb{$votes} is indistinguishable from "this vote ran and cleared them".
+The gap matters most where it is least visible: the consistency family
+(\code{\link[=cier_even_odd]{cier_even_odd()}}, \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_psychsyn]{cier_psychsyn()}},
+\code{\link[=cier_psychant]{cier_psychant()}}, \code{\link[=cier_person_total]{cier_person_total()}}, \code{\link[=cier_ht]{cier_ht()}}) are within-person correlations,
+undefined at zero variance, so they abstain on exactly the invariant rows a
+straightliner produces. Five of the default battery's eight votes therefore fall silent
+on the respondents they should be loudest about.
+
+\verb{$evidence} records, per respondent, how much of the battery could evaluate them:
+\code{n_eligible} (votes with at least one member that produced a flag), \code{n_flagging} (votes
+that fired), \code{n_abstained} (the rest -- every member abstained, resolved no cutoff, or
+was asked for scores only), and \code{status}. Counting is over \emph{votes}, not indices, so a
+construct the battery measures four times is one piece of evidence -- and over the
+votes that \strong{ran}, so an index in \verb{$skipped} never had a vote to abstain from and is
+invisible here. Read \code{n_eligible} against \verb{$skipped} when comparing screens.
+\verb{$status} is the
+per-index companion: \verb{$flags} with every cell named, separating \code{"flagged"} /
+\code{"cleared"} from the three ways a flag can be \code{NA} -- \code{"abstained"} (no score for this
+respondent), \code{"unresolved"} (the index scored but resolved no cutoff) and
+\code{"not_requested"} (\code{cutoff = "none"}).
+
+\strong{\code{rule}: which non-flagged respondents count as cleared.} \code{"any"} (default) flags at
+one vote, as before. \code{"k_of_eligible"} flags at \code{k} of the votes able to evaluate that
+respondent, and gives a respondent with fewer than \code{k} eligible votes the status
+\code{"partial_evidence"}: not evaluable, and in particular \emph{not cleared}. The flagged set
+is the same either way -- a vote that fires is by construction an eligible one, so
+\code{which(screen$evidence$status == "flagged")} equals
+\code{cier_flagged_cases(screen, min_votes = k)} under both rules. What changes is only what
+the screen refuses to call clean.
+
+That is the difference from a low vote count under \code{"any"}. A respondent with one
+eligible vote that did not fire is \code{"cleared"} under \code{"any"} -- the rule needed one
+vote and got it. Under \code{"k_of_eligible"} with \code{k = 2} the same respondent is
+\code{"partial_evidence"}: two votes were needed, one could speak, and the battery says
+nothing about them in either direction. \verb{rowSums($votes)} alone conflates the two,
+because it has no denominator.
 
 \strong{Unresolved cutoffs.} An index can score respondents yet resolve no cutoff -- most
 often a percentile index on a sample too small for the requested tail (\code{share = 0.01}
@@ -240,10 +290,11 @@ nothing whatever to detect. The diagnostic says how concentrated this battery's
 flags are; it cannot say whether the concentration is carelessness. Anchor that
 judgement to labelled data or to planted truth (\code{\link[=cier_simulate]{cier_simulate()}}).
 
-A vote every one of whose members resolved no cutoff could not fire for anyone, so
-it is excluded: it is absent evidence, not evidence of attentiveness. \verb{$votes} still
-carries it (all \code{FALSE}), so \code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The
-per-vote table
+A vote that could not fire for a single respondent is excluded: it is absent evidence,
+not evidence of attentiveness. That is the same eligibility \verb{$evidence} counts per
+respondent, so it covers both a vote whose members all resolved no cutoff and one whose
+members all abstained. \verb{$votes} still carries it (all \code{FALSE}), so
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}} counts are unaffected. The per-vote table
 (\verb{$agreement$per_vote}) measures \code{excess} against a null defined only over scored
 respondents, so when a null-referenced index (Mahalanobis, Gnormed) abstains it is
 biased low. Only votes cut against a simulated null carry a \code{null} rate at all

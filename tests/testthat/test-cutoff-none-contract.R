@@ -11,6 +11,9 @@
 #   4. It stays distinguishable from "the cutoff could not be resolved". Both flag NA --
 #      neither evaluated anyone -- but the abstaining resolver keeps the provenance of the
 #      strategy it tried, and it is what cier_screen() records in $unresolved.
+#   5. Inside cier_screen() both stay distinguishable per cell ($status "not_requested" vs
+#      "unresolved") and neither counts as evidence: an index that evaluated nobody cannot
+#      make its vote eligible for anybody.
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -289,6 +292,60 @@ test_that("print and summary name an UNRESOLVED cutoff, with no flag rate", {
   # the strategy that failed on the Cutoff line itself.
   expect_match(s, "0.1th sample percentile (share = 0.001) could not be resolved",
                fixed = TRUE)
+})
+
+# ---- 5. neither mode is evidence, and the two stay apart per cell -----------
+
+test_that("score-only and unresolved indices are named per cell and count as no evidence", {
+  resp <- none_responses()
+  items <- none_items()
+  # cier_gnormed scores only; the two pair indices find no pair at the 0.6 default and so
+  # resolve no cutoff. Everything else cuts normally, which keeps the "no evidence"
+  # assertions below non-vacuous.
+  sc <- none_quiet(function() {
+    cier_screen(resp, items, seed = 1,
+                control = list(cier_gnormed = list(cutoff = "none")))
+  })
+  expect_identical(unique(sc$status$cier_gnormed), "not_requested")
+  expect_identical(unique(sc$status$cier_psychsyn), "unresolved")
+  expect_true("cier_psychsyn" %in% sc$unresolved$method)
+  expect_false("cier_gnormed" %in% sc$unresolved$method)   # none was asked for
+  # Neither evaluated anyone, so neither makes its vote eligible for anyone. Both vote
+  # alone in the default battery, so this is a direct statement about their votes.
+  live <- names(sc$indices)[!names(sc$indices) %in%
+                              c("cier_gnormed", "cier_psychsyn", "cier_psychant")]
+  expect_identical(max(sc$evidence$n_eligible),
+                   length(unique(unname(sc$vote_group[live]))))
+  expect_identical(min(sc$evidence$n_abstained), 3L)
+  # Positive control: the surviving votes DO evaluate people, so "no evidence" is about
+  # these three indices, not about the screen.
+  expect_gt(max(sc$evidence$n_eligible), 0L)
+  expect_gt(sum(sc$evidence$status == "flagged"), 0L)
+})
+
+test_that("a battery-wide cutoff = 'none' screen is silent and prints no evidence block", {
+  # Score-only asked for no cutoff anywhere, so "nobody was evaluated" is the answer, not
+  # a finding. Warning about it -- or printing "N partial evidence (not evaluable)" beside
+  # per-index lines already reading "scores only" -- would report an unrequested cutoff as
+  # an abstention, which the whole score-only contract exists to prevent.
+  resp <- none_responses()
+  items <- none_items()
+  expect_no_warning(sc <- cier_screen(resp, items, cutoff = "none"))
+  expect_true(all(sc$evidence$status == "partial_evidence"))
+  expect_identical(unique(unlist(sc$status)), "not_requested")
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out <- capture.output(print(sc))
+  })
+  expect_false(any(grepl("Evidence per respondent", out, fixed = TRUE)))
+  expect_false(any(grepl("not evaluable", out, fixed = TRUE)))
+  expect_true(any(grepl("(scores only)", out, fixed = TRUE)))
+  # Positive control: the block IS printed when a cutoff was asked for, so its absence
+  # above is about score-only mode and not about print losing the section.
+  sc2 <- none_quiet(function() cier_screen(resp, items, seed = 1))
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    out2 <- capture.output(print(sc2))
+  })
+  expect_true(any(grepl("Evidence per respondent", out2, fixed = TRUE)))
 })
 
 # ---- validation -------------------------------------------------------------

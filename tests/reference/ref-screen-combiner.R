@@ -55,3 +55,50 @@ ref_collapse_votes <- function(flags, vote_group) {
 ref_screen_n_flags <- function(votes) {
   as.integer(rowSums(as.data.frame(votes, stringsAsFactors = FALSE)))
 }
+
+# Per-respondent evidence denominators, re-derived from the flag table alone.
+#
+# The rule: a vote group is ELIGIBLE for a respondent when at least one of its members
+# produced a flag (TRUE or FALSE) rather than an NA; it FIRES when at least one member
+# produced TRUE. `n_abstained` is the remaining groups -- those no member could evaluate.
+# The verdict then needs `k` votes: fewer than `k` eligible is "partial_evidence" (the
+# rule cannot be applied), `k` or more firing is "flagged", anything else "cleared".
+#
+# Independent of production by the same device as ref_collapse_votes(): a per-respondent
+# loop reading `all(is.na(.))` / `any(., na.rm = TRUE)` off the member values, rather than
+# production's column-wise predicate-OR accumulator.
+#
+# Args:
+#   flags      - matrix/data.frame, respondents x indices, logical (NA allowed).
+#   vote_group - named character map (names = method ids) giving each index's group.
+#   k          - the vote threshold ("any" is k = 1).
+# Returns: a data.frame with respondent, n_eligible, n_flagging, n_abstained, status.
+ref_screen_evidence <- function(flags, vote_group, k = 1L) {
+  flags <- as.data.frame(flags, stringsAsFactors = FALSE)
+  methods <- colnames(flags)
+  groups <- unique(unname(vote_group[methods]))
+  n <- nrow(flags)
+  per_respondent <- lapply(seq_len(n), function(i) {
+    seen <- vapply(groups, function(g) {
+      members <- methods[vote_group[methods] == g]
+      vals <- vapply(members, function(mth) flags[[mth]][[i]], logical(1L))
+      c(eligible = !all(is.na(vals)), fired = any(vals, na.rm = TRUE))
+    }, c(eligible = FALSE, fired = FALSE))
+    n_eligible <- sum(seen["eligible", ])
+    n_flagging <- sum(seen["fired", ])
+    data.frame(
+      respondent = i, n_eligible = as.integer(n_eligible),
+      n_flagging = as.integer(n_flagging),
+      n_abstained = length(groups) - as.integer(n_eligible),
+      status = if (n_eligible < k) {
+        "partial_evidence"
+      } else if (n_flagging >= k) {
+        "flagged"
+      } else {
+        "cleared"
+      },
+      stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, per_respondent)
+}

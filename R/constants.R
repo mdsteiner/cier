@@ -28,6 +28,27 @@ cier_index_cutoff_provenance <- function() {
     "median_relative", "chord", "literal")
 }
 
+# How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;
+# "k_of_eligible" flags at `k` of the votes that could evaluate that respondent, and
+# refuses to call a respondent with fewer than `k` eligible votes cleared.
+cier_screen_rules <- function() {
+  c("any", "k_of_eligible")
+}
+
+# The per-respondent verdict a rule reaches. "partial_evidence" is not a middle verdict
+# between flagged and cleared -- it says the rule could not be applied at all.
+cier_evidence_statuses <- function() {
+  c("flagged", "cleared", "partial_evidence")
+}
+
+# The respondent x index cell status: a cier_screen `flags` cell with its name, splitting
+# the three ways a flag can be NA (this respondent has no score; the index resolved no
+# cutoff; no cutoff was asked for). Anything but "flagged" / "cleared" means the index did
+# not evaluate that respondent.
+cier_index_statuses <- function() {
+  c("flagged", "cleared", "abstained", "unresolved", "not_requested")
+}
+
 # Latent trait distributions cier_simulate draws from.
 sim_trait_distributions <- function() {
   c("normal", "skew_normal", "t", "bimodal")

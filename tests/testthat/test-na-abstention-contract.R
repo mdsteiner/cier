@@ -15,6 +15,10 @@
 #      cier_index print and the cier_screen per-index line -- one convention.
 #   4. The n = 1 / p = 1 boundary always resolves to either a valid cier_index or a
 #      TYPED cier_error_input, never an opaque base-R error.
+#   5. A CONSTANT (zero-variance) row -- what a straightliner produces -- scores NA on
+#      every consistency-family index, and nothing between scoring and the combiner
+#      coerces that NA to FALSE. The one place the coercion happens is the vote
+#      collapse, and $status / $evidence record it there.
 #
 # (1) reconciles with the all-NA-matrix acceptance fix in test-checks.R: matrix(NA)
 # abstains rather than erroring, and that abstention is never a flag.
@@ -61,6 +65,26 @@ abst_checks <- function() {
   m
 }
 
+# A copy of the BFI fixture with one respondent answering every item identically -- the
+# straightliner, whose row has zero variance but no missing cell at all.
+abst_responses_flat <- function(n = 120L, flat_row = 7L, value = 3) {
+  resp <- as.matrix(bfi_careless[seq_len(n), 1:44])
+  storage.mode(resp) <- "double"
+  resp[flat_row, ] <- value
+  resp
+}
+
+# The indices whose statistic is a within-person correlation, hence undefined when the
+# respondent's own responses have zero variance. They are the ones a straightliner
+# silences -- and, under the OR / NA -> FALSE collapse, the ones that would otherwise cast
+# a FALSE vote about the very people they should be loudest about. Split pinned, not
+# asserted one-sided: an index leaving this set (silently computing a degenerate score on a
+# flat row) is as much a regression as one joining it.
+abst_consistency_family <- function() {
+  c("cier_even_odd", "cier_personal_reliability", "cier_psychsyn",
+    "cier_psychant", "cier_person_total", "cier_ht")
+}
+
 # A copy of the BFI fixture with one ITEM (column) entirely missing -- a dead item,
 # the all-NA-column companion to the all-NA row above.
 abst_responses_deadcol <- function(n = 80L, dead_col = 3L) {
@@ -72,14 +96,20 @@ abst_responses_deadcol <- function(n = 80L, dead_col = 3L) {
 
 # The twelve response-matrix / items index thunks for given responses + items, each
 # tagged with the optional Suggests backend it needs. Shared by the missing-row
-# scenario (abst_runners) and the dead-column scenario, so both reach the same index
-# set.
-abst_matrix_runners <- function(resp, items) {
+# scenario (abst_runners), the dead-column scenario and the constant-row scenario, so
+# all three reach the same index set. `critical_r` is the pair indices' threshold:
+# NULL takes their default, and the constant-row scenario lowers it so the BFI yields
+# qualifying pairs (at the 0.6 default those two abstain for everyone, which would make
+# the flat row's abstention vacuous).
+abst_matrix_runners <- function(resp, items, critical_r = NULL) {
+  pair_args <- if (is.null(critical_r)) list() else list(critical_r = critical_r)
   list(
     list(id = "cier_longstring", fn = function() cier_longstring(resp)),
     list(id = "cier_irv", fn = function() cier_irv(resp)),
-    list(id = "cier_psychsyn", fn = function() cier_psychsyn(resp)),
-    list(id = "cier_psychant", fn = function() cier_psychant(resp)),
+    list(id = "cier_psychsyn",
+         fn = function() do.call(cier_psychsyn, c(list(resp), pair_args))),
+    list(id = "cier_psychant",
+         fn = function() do.call(cier_psychant, c(list(resp), pair_args))),
     list(id = "cier_mahalanobis", fn = function() cier_mahalanobis(resp)),
     list(id = "cier_person_total", fn = function() cier_person_total(resp)),
     list(id = "cier_autocorrelation", fn = function() cier_autocorrelation(resp)),
@@ -207,6 +237,18 @@ test_that("a fully-missing respondent gets zero votes and no flag in cier_screen
   # Positive control: the screen is otherwise live (some respondents ARE flagged),
   # so the exclusion above is not vacuous.
   expect_gt(length(cier_flagged_cases(sc, min_votes = 1L)), 0L)
+  # The FALSE vote is a no-vote, and $evidence is where that is recorded: no vote could
+  # evaluate this respondent, so even the default "any" rule reaches no verdict for them.
+  # Zero votes and "cleared" would be the same output otherwise.
+  ev <- sc$evidence[na_row, ]
+  expect_identical(ev$n_eligible, 0L)
+  expect_identical(ev$n_flagging, 0L)
+  expect_identical(ev$n_abstained, ncol(sc$votes))
+  expect_identical(ev$status, "partial_evidence")
+  expect_true(all(sc$status[na_row, ] %in% c("abstained", "unresolved")))
+  # Positive control: a respondent the battery COULD evaluate is not partial evidence,
+  # so the status above is about this row, not about the whole screen.
+  expect_true(any(sc$evidence$status != "partial_evidence"))
 })
 
 # ---- 3. one scored-denominator convention across index and screen -----------
@@ -300,4 +342,78 @@ test_that("p=1 pins the documented error-vs-compute split", {
                "page_time p=1")
   expect_index(function() cier_attention(matrix(c(1, 3, 2), 3L, 1L), list(1)),
                "attention p=1")
+})
+
+# ---- 5. a constant row abstains, and the abstention survives to the combiner ----
+
+test_that("a constant row scores NA on every consistency-family index", {
+  # The straightliner has NO missing data -- it answered every item, identically. The
+  # consistency family is nonetheless undefined for them (zero within-person variance),
+  # so it must return NA, never a computed score and never a FALSE flag.
+  flat_row <- 7L
+  resp <- abst_responses_flat(flat_row = flat_row)
+  items <- abst_items()
+  family <- abst_consistency_family()
+  # critical_r = 0.4: at the 0.6 default the BFI yields no qualifying pair at all, so the
+  # two pair indices would abstain for EVERYONE and the flat row's NA would prove nothing.
+  flagged_straightlining <- FALSE
+  for (r in abst_available(abst_matrix_runners(resp, items, critical_r = 0.4))) {
+    out <- run_quiet(r$fn)
+    in_family <- r$id %in% family
+    # NA score <=> consistency family, pinned on BOTH sides: an index leaving the family
+    # (silently computing a degenerate score on a flat row) fails here too.
+    expect_identical(is.na(out$value[flat_row]), in_family,
+                     info = paste(r$id, "constant-row score"))
+    # The NA score forces an NA flag -- never the FALSE that would read as "evaluated,
+    # not flagged".
+    expect_identical(is.na(out$flagged[flat_row]), in_family,
+                     info = paste(r$id, "constant-row flag"))
+    if (identical(r$id, "cier_longstring")) {
+      flagged_straightlining <- isTRUE(out$flagged[flat_row])
+    }
+  }
+  # Liveness: the straightlining family DOES catch this respondent, so the abstentions
+  # above are the loud indices falling silent, not a fixture nobody flags.
+  expect_true(flagged_straightlining)
+})
+
+test_that("no NA -> FALSE coercion happens between scoring and the combiner", {
+  flat_row <- 7L
+  resp <- abst_responses_flat(flat_row = flat_row)
+  items <- abst_items()
+  family <- abst_consistency_family()
+  sc <- run_quiet(function() {
+    cier_screen(resp, items, seed = 1,
+                control = list(cier_psychsyn = list(critical_r = 0.4),
+                               cier_psychant = list(critical_r = 0.4)))
+  })
+  long <- as.data.frame(sc)
+  for (m in family) {
+    # scoring -> index object -> screen flag table -> tidy frame: NA at every hop.
+    expect_true(is.na(sc$indices[[m]]$value[flat_row]), info = paste(m, "value"))
+    expect_true(is.na(sc$indices[[m]]$flagged[flat_row]), info = paste(m, "index flag"))
+    expect_true(is.na(sc$flags[[m]][flat_row]), info = paste(m, "screen flag"))
+    expect_true(is.na(long$flagged[long$method == m][flat_row]),
+                info = paste(m, "tidy flag"))
+    # And the cell is NAMED as an abstention, not left for the reader to infer from NA.
+    expect_identical(sc$status[[m]][flat_row], "abstained", info = paste(m, "status"))
+  }
+  # The ONE place the coercion is allowed: the vote collapse. The consistency vote is
+  # FALSE for this respondent ...
+  expect_false(sc$votes$consistency[flat_row])
+  expect_false(anyNA(as.matrix(sc$votes)))
+  # ... and $evidence is what stops that FALSE reading as a clearance: five of the eight
+  # votes could not evaluate this straightliner at all.
+  ev <- sc$evidence[flat_row, ]
+  expect_identical(ev$n_eligible + ev$n_abstained, ncol(sc$votes))
+  expect_gt(ev$n_abstained, 0L)
+  # The denominators agree with the per-index statuses they summarise: a vote is eligible
+  # exactly when one of its members reached a verdict on this respondent.
+  evaluated <- names(sc$indices)[sc$status[flat_row, ] %in% c("flagged", "cleared")]
+  expect_identical(ev$n_eligible,
+                   length(unique(unname(sc$vote_group[evaluated]))))
+  expect_identical(ev$n_flagging, sum(unlist(sc$votes[flat_row, ])))
+  # Liveness: the straightlining vote DID fire, so this is a straightliner the battery
+  # partly caught, not a respondent nothing saw.
+  expect_true(sc$votes$straightlining[flat_row])
 })
