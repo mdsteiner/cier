@@ -16,7 +16,8 @@ internally) of responses, one row per respondent and one column per item.
 Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on D², a finite number \verb{>= 0}; respondents
-at or above it are flagged. Or \code{"none"} for scores with no cutoff at all.}
+at or above it are flagged. Or \code{"none"} for scores with no cutoff at all, or a
+\code{\link[=cier_cutoff]{cier_cutoff()}} spec, to cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

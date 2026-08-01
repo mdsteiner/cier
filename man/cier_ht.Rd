@@ -35,10 +35,12 @@ Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the scalability coefficient, a finite
 number in \verb{[-1, 1]}; respondents at or below it are flagged. Overrides \code{method}.
-Or \code{"none"} for scores with no cutoff at all.}
+Or \code{"none"} for scores with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 
 \item{method}{Cutoff strategy, \code{"percentile"} (default) or \code{"mc_null"} (see
-Details). Ignored when a literal \code{cutoff} is supplied.}
+Details). Ignored when \code{cutoff} is supplied -- a literal threshold or a
+\code{\link[=cier_cutoff]{cier_cutoff()}} spec names the strategy itself.}
 
 \item{seed}{Optional integer making the \code{mc_null} null reproducible. \code{NULL}
 (default) draws from the ambient random stream (null cutoff and flags vary call to

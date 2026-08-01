@@ -372,7 +372,8 @@ warn_gnormed_abstention <- function(abstain, call) {
       c("Cannot resolve a Gnormed cutoff: only {n} item{?s} present.",
         "i" = "The recursive Guttman denominator needs at least three items; \\
                returning {.val NA} as the cutoff."),
-      data = list(reason = "fewer than three items", n_items = n), call = call
+      data = list(reason = "fewer than three items", status = "too_few_items",
+                  n_items = n), call = call
     )
   } else {
     cier_warn(
@@ -381,7 +382,8 @@ warn_gnormed_abstention <- function(abstain, call) {
         "i" = "Gnormed needs at least two complete respondents; returning \\
                {.val NA} as the cutoff."),
       data = list(reason = "fewer than two complete respondents",
-                  n_used = n, n_required = 2L), call = call
+                  status = "too_few_complete", n_used = n, n_required = 2L),
+      call = call
     )
   }
 }
@@ -540,7 +542,8 @@ warn_ht_abstention <- function(abstain, call) {
         "i" = "This arises when the scored sample pins each item to a single \\
                category -- the fitted null then draws only constant vectors, \\
                which Ht excludes; returning {.val NA} as the cutoff."),
-      data = list(reason = "degenerate Monte-Carlo null"), call = call
+      data = list(reason = "degenerate Monte-Carlo null",
+                  status = "degenerate_null"), call = call
     )
     return(invisible(NULL))
   }
@@ -551,7 +554,8 @@ warn_ht_abstention <- function(abstain, call) {
       c("Cannot resolve an Ht Monte-Carlo null cutoff: only {n} item{?s} present.",
         "i" = "Person scalability needs at least two items; returning {.val NA} \\
                as the cutoff."),
-      data = list(reason = "fewer than two items", n_items = n), call = call
+      data = list(reason = "fewer than two items", status = "too_few_items",
+                  n_items = n), call = call
     )
   } else if (identical(abstain$kind, "few_complete")) {
     cier_warn(
@@ -561,7 +565,8 @@ warn_ht_abstention <- function(abstain, call) {
         "i" = "Ht needs at least two complete respondents; returning {.val NA} \\
                as the cutoff."),
       data = list(reason = "fewer than two complete respondents",
-                  n_used = n, n_required = 2L), call = call
+                  status = "too_few_complete", n_used = n, n_required = 2L),
+      call = call
     )
   } else {
     cier_warn(
@@ -571,7 +576,8 @@ warn_ht_abstention <- function(abstain, call) {
         "i" = "Ht needs at least two non-constant complete respondents; returning \\
                {.val NA} as the cutoff."),
       data = list(reason = "fewer than two non-constant complete respondents",
-                  n_used = n, n_required = 2L), call = call
+                  status = "too_few_varying", n_used = n, n_required = 2L),
+      call = call
     )
   }
 }

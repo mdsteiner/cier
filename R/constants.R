@@ -1,11 +1,33 @@
 # Controlled vocabularies for cier internals. Each accessor returns a fresh
 # character vector; element [1] is the documented default where one exists.
 
-# Cutoff resolution strategies. "mc_null" (nonparametric Monte-Carlo null for
-# person-fit indices) needs the scored response block, so it resolves at the
-# bridge rather than from a value alone.
+# Cutoff resolution strategies -- the selector ids of cier_cutoff_specs(), in registry
+# order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
-  c("percentile", "fixed", "chisq", "mc_null")
+  c("percentile", "fixed", "chisq", "mc_null", "chord", "median_relative", "literal")
+}
+
+# What a selector's resolver needs. "values" reads the score vector alone, so it can cut
+# any index; "index" needs something only the owning index has (a df, an item count);
+# "calibration" needs a reference sample the index generates (the person-fit Monte-Carlo
+# null, resolved at its bridge rather than from a value alone); "none" needs no data.
+cier_cutoff_inputs <- function() {
+  c("values", "index", "calibration", "none")
+}
+
+# The argument names a selector's level can arrive under, and what each one means.
+# They are not interchangeable: "share" is a review budget (cut this share of the
+# sample) controlling no error rate, "alpha" a calibrated level read off a reference
+# distribution, "frac" a multiplier on a sample statistic (the item count, the median).
+cier_cutoff_rate_args <- function() {
+  c("share", "alpha", "frac")
+}
+
+# Why a selector returned no cutoff. Every one of these forces `flagged = NA` -- nobody
+# was evaluated -- and is recorded in cier_screen()'s $unresolved.
+cier_cutoff_statuses <- function() {
+  c("too_few_scores", "constant_scores", "no_finite_values", "nonpositive_median",
+    "too_few_items", "too_few_complete", "too_few_varying", "degenerate_null")
 }
 
 # Which tail of a statistic flags carelessness.
@@ -20,9 +42,10 @@ cier_flag_ties <- function() {
   c("inclusive", "strict")
 }
 
-# Cutoff provenance recorded on each cier_index; finer-grained than the method-spec
-# `default_cutoff_method`: splits "fixed" into fraction / literal-count and adds the
-# override-only resolvers (median-relative, chord, literal). `NA` = no provenance.
+# Cutoff provenance recorded on each cier_index: how the cutoff in hand was cut, in the
+# vocabulary print / summary render. One label per selector (cier_cutoff_specs()
+# validates that), except "fixed", which splits by what its level meant -- a fraction of
+# the item count or a literal count. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
     "median_relative", "chord", "literal")

@@ -19,11 +19,14 @@ realised flag rate above \code{share}. Mutually exclusive with \code{cutoff} and
 
 \item{cutoff}{Optional literal cutoff in seconds, a finite number \verb{>= 0}; flags
 respondents at or below it. Mutually exclusive with \code{share} and \code{frac_median}. Or
-\code{"none"} for scores with no cutoff at all.}
+\code{"none"} for scores with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 
 \item{frac_median}{Optional median-relative cutoff in \verb{(0, 1]}, resolving to
 \code{frac_median * median} of the finite times; flags respondents at or below it.
-Mutually exclusive with \code{share} and \code{cutoff}.}
+Mutually exclusive with \code{share} and \code{cutoff}. A fraction of the median only orders
+scores on a positive scale, so a non-positive sample median abstains -- unreachable
+here, where every time is strictly positive.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

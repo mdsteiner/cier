@@ -20,7 +20,8 @@ realised flag rate above \code{share}. Mutually exclusive with \code{cutoff} and
 
 \item{cutoff}{Optional literal cutoff on the Laz.R score, finite in \verb{[0, 1]}.
 Mutually exclusive with \code{share}, \code{cutoff_method = "chord"}. Or \code{"none"} for scores
-with no cutoff at all.}
+with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 
 \item{cutoff_method}{How to cut when no literal \code{cutoff} is given: \code{"percentile"}
 (default, the upper \code{share} quantile) or \code{"chord"}, the sample-specific knee of the

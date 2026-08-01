@@ -67,7 +67,8 @@
 #'   exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the score, a number in `[0, 1]`;
 #'   respondents at or above it are flagged. Or `"none"` for scores with no cutoff at
-#'   all -- which skips the Monte-Carlo null, most of the cost of this call.
+#'   all -- which skips the Monte-Carlo null, most of the cost of this call. Or a
+#'   [cier_cutoff()] spec, to cut by a named rule instead.
 #' @param seed Optional integer making the Monte-Carlo null reproducible; applied
 #'   locally and restores the session's random state. `NULL` (default) draws from the
 #'   ambient random stream, so cutoff and flags can vary. Ignored when `cutoff` is
@@ -119,10 +120,21 @@ cier_gnormed <- function(responses, items, alpha = NULL, cutoff = NULL,
   if (cutoff_none(cutoff)) {
     return(score_only_index(res$value, row))
   }
-  cutoff_value <- resolve_gnormed_cutoff(res, alpha, cutoff,
-                                         row$default_cutoff_value, seed,
-                                         call = call)
+  # The Monte-Carlo null is built from the scored block, so a spec naming it resolves
+  # through a bridge rather than from the score vector.
+  resolved <- spec_cutoff(cutoff, res$value, row, call = call,
+                          bridges = list(mc_null = function(rate) {
+                            resolve_gnormed_cutoff(res, rate, NULL, rate, seed,
+                                                   call = call)
+                          }))
+  cutoff_value <- if (!is.null(resolved)) {
+    resolved$cutoff
+  } else {
+    resolve_gnormed_cutoff(res, alpha, cutoff, row$default_cutoff_value, seed,
+                           call = call)
+  }
   flag_and_assemble(res$value, cutoff_value, row, cutoff, "mc_null",
                     if (is.null(alpha)) row$default_cutoff_value else alpha,
-                    call = call)
+                    tie = resolved_tie(resolved),
+                    provenance = resolved$provenance, call = call)
 }

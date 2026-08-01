@@ -33,7 +33,8 @@
 #' @templateVar rivals `cutoff`
 #' @template share-cutoff
 #' @param cutoff Optional literal cutoff in `[-1, 1]`; respondents at or above it are
-#'   flagged. Or `"none"` for scores with no cutoff at all.
+#'   flagged. Or `"none"` for scores with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'

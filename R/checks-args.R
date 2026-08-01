@@ -182,12 +182,15 @@ reject_unknown_keys <- function(nms, allowed, arg, label,
   )
 }
 
-# Validate a wrapper's `cutoff`: `NULL` (use the index default), the score-only sentinel
-# `"none"` (skip the cutoff entirely), or a literal threshold on the score -- a finite
-# number in `[lower, upper]`, whole when the score is a count.
+# Validate a wrapper's `cutoff`, which takes four forms: `NULL` (use the index default),
+# the score-only sentinel `"none"` (skip the cutoff entirely), a cier_cutoff() spec
+# naming a cutoff rule, or a literal threshold on the score -- a finite number in
+# `[lower, upper]`, whole when the score is a count. The bounds apply to the literal form
+# only; a spec resolves its own cutoff and is checked against the index by
+# check_spec_for_index().
 check_cutoff <- function(cutoff, lower = -Inf, upper = Inf, whole = FALSE,
                          call = rlang::caller_env()) {
-  if (is.null(cutoff) || cutoff_none(cutoff)) {
+  if (is.null(cutoff) || cutoff_none(cutoff) || is_cier_cutoff_spec(cutoff)) {
     return(invisible(cutoff))
   }
   # Catch a misspelled sentinel here: check_number()'s numeric message would not
@@ -195,7 +198,8 @@ check_cutoff <- function(cutoff, lower = -Inf, upper = Inf, whole = FALSE,
   if (is.character(cutoff)) {
     cier_abort(
       "cier_error_input",
-      c("{.arg cutoff} must be a number or the string {.val none}.",
+      c("{.arg cutoff} must be a number, the string {.val none}, or a \\
+         {.fn cier_cutoff} spec.",
         "i" = "{.code cutoff = \"none\"} returns the scores and resolves no \\
                cutoff, so nobody is flagged."),
       data = list(arg = "cutoff", observed = cutoff), call = call

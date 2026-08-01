@@ -43,10 +43,13 @@
 #' @template share-cutoff
 #' @param cutoff Optional literal cutoff in seconds, a finite number `>= 0`; flags
 #'   respondents at or below it. Mutually exclusive with `share` and `frac_median`. Or
-#'   `"none"` for scores with no cutoff at all.
+#'   `"none"` for scores with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #' @param frac_median Optional median-relative cutoff in `(0, 1]`, resolving to
 #'   `frac_median * median` of the finite times; flags respondents at or below it.
-#'   Mutually exclusive with `share` and `cutoff`.
+#'   Mutually exclusive with `share` and `cutoff`. A fraction of the median only orders
+#'   scores on a positive scale, so a non-positive sample median abstains -- unreachable
+#'   here, where every time is strictly positive.
 #'
 #' @template return-cier-index
 #'

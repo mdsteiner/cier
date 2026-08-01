@@ -1,0 +1,271 @@
+# Internal (not a public registry): one row per cutoff selector -- the rules that turn a
+# score vector into one threshold. `cier_method_specs()` says what each INDEX does;
+# this says what each SELECTOR does, and the two are joined by `default_cutoff_method`.
+#
+# `rate_arg` is the name of the argument carrying the selector's level, and is also what
+# that level MEANS. The three are not interchangeable: `share` is a review budget (cut
+# this share of the sample -- a ranking convention controlling no error rate), `alpha` is
+# a calibrated level read off a reference distribution, `frac` a multiplier on a sample
+# statistic. A selector with no level at all (chord reads the curve's shape) carries NA.
+#
+# `input` is what the resolver needs:
+#   values       resolvable from the score vector alone -- usable on any index
+#   index        needs something only the owning index has (a df, an item count)
+#   calibration  needs a reference sample the index generates (the person-fit null)
+#   none         no data at all (a threshold the user supplied)
+#
+# `eligibility` forward-declares which of the four frozen data rules a selector is
+# subject to; the module that enforces them is not written yet, so today the column
+# documents rather than gates. `abstains` is the selector's abstention vocabulary -- the
+# `status` its resolver reports when it returns no cutoff.
+
+.cier_cutoff_specs <- data.frame(
+  method = c(
+    "percentile",
+    "fixed",
+    "chisq",
+    "mc_null",
+    "chord",
+    "median_relative",
+    "literal"
+  ),
+  default_rate = c(
+    0.05,
+    NA_real_,
+    0.001,
+    0.05,
+    NA_real_,
+    0.5,
+    NA_real_
+  ),
+  rate_arg = c(
+    "share",
+    "frac",
+    "alpha",
+    "alpha",
+    NA_character_,
+    "frac",
+    NA_character_
+  ),
+  # Extra hyperparameters beyond the level, semicolon-joined. None of the seven has one;
+  # rep() rather than a length-1 recycle so an eighth selector errors here rather than
+  # silently inheriting an empty set.
+  params = rep("", 7L),
+  input = c(
+    "values",
+    "index",
+    "index",
+    "calibration",
+    "values",
+    "values",
+    "none"
+  ),
+  # The tail a selector can cut. NA = either, so the index's own `flag_direction`
+  # decides; a named direction means the rule is defined for that tail only.
+  direction = c(
+    NA_character_,
+    NA_character_,
+    "upper",
+    NA_character_,
+    "upper",
+    "lower",
+    NA_character_
+  ),
+  # No shipped selector walks a sorted score curve on a grid yet, so cier_cutoff()
+  # refuses `grid` / `n_grid` outright; the curve selectors turn this on.
+  supports_grid = rep(FALSE, 7L),
+  seeded = c(
+    FALSE,
+    FALSE,
+    FALSE,
+    TRUE,
+    FALSE,
+    FALSE,
+    FALSE
+  ),
+  # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
+  gateable = rep(FALSE, 7L),
+  # Suggests package the selector needs; all seven are pure base, so a missing engine
+  # cannot yet be a reason to abstain.
+  engine = rep(NA_character_, 7L),
+  eligibility = c(
+    "R-SUPPORT",
+    "",
+    "",
+    "R-SUPPORT",
+    "R-SUPPORT;R-SCALE",
+    "",
+    ""
+  ),
+  abstains = c(
+    "too_few_scores;constant_scores",
+    "",
+    "",
+    "too_few_items;too_few_complete;too_few_varying;degenerate_null",
+    "too_few_scores;constant_scores",
+    "no_finite_values;nonpositive_median",
+    ""
+  ),
+  provenance = c(
+    "percentile",
+    "fixed_fraction",
+    "chisq",
+    "mc_null",
+    "chord",
+    "median_relative",
+    "literal"
+  ),
+  # Whether cier_cutoff() will build a spec for it. `fixed` and `literal` are already
+  # spelled by a wrapper argument (`frac` / `cutoff = <number>`), so a spec form would
+  # be a second spelling of one knob; they stay here because the registry describes
+  # every resolution path and resolve_cutoff() dispatches through it.
+  user_selectable = c(
+    TRUE,
+    FALSE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    FALSE
+  ),
+  stringsAsFactors = FALSE
+)
+
+# The resolver behind each selector, keyed by method: one function of the argument
+# bundle resolve_cutoff() assembles, returning a scalar cutoff (NA_real_ on abstention).
+# NULL where the selector is not resolvable from a value vector -- the person-fit
+# Monte-Carlo null resolves at its bridge from the scored response block.
+.cier_cutoff_resolvers <- list(
+  percentile      = function(a) {
+    resolve_percentile_cutoff(a$values, a$direction, a$share, a$call)
+  },
+  fixed           = function(a) resolve_fixed_cutoff(a$value, a$n_items),
+  chisq           = function(a) as.numeric(stats::qchisq(1 - a$alpha, df = a$df)),
+  mc_null         = NULL,
+  chord           = function(a) resolve_chord_cutoff(a$values, call = a$call),
+  median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
+  literal         = function(a) as.numeric(a$value)
+)
+
+cier_cutoff_specs <- function() {
+  validate_cier_cutoff_specs(.cier_cutoff_specs)
+  .cier_cutoff_specs
+}
+
+validate_cier_cutoff_specs <- function(x) {
+  validate_cier_cutoff_spec_schema(x)
+  validate_cier_cutoff_spec_values(x)
+  invisible(x)
+}
+
+validate_cier_cutoff_spec_schema <- function(x) {
+  required <- c("method", "default_rate", "rate_arg", "params", "input", "direction",
+                "supports_grid", "seeded", "gateable", "engine", "eligibility",
+                "abstains", "provenance", "user_selectable")
+  if (!identical(names(x), required)) {
+    cier_abort(
+      "cier_error_state",
+      "{.cls cier_cutoff_specs} columns do not match the internal schema."
+    )
+  }
+  if (anyNA(x$method) || any(!nzchar(x$method)) || anyDuplicated(x$method) > 0L) {
+    cier_abort("cier_error_state", "Selector ids must be unique and non-missing.")
+  }
+  # The registry IS the cutoff-method vocabulary, and every selector needs a resolver
+  # entry: a selector with no entry is unreachable, an entry with no selector is dead.
+  if (!identical(x$method, cier_cutoff_methods()) ||
+        !identical(names(.cier_cutoff_resolvers), x$method)) {
+    cier_abort(
+      "cier_error_state",
+      "Selector ids, {.fn cier_cutoff_methods} and the resolver table disagree."
+    )
+  }
+  invisible(x)
+}
+
+validate_cier_cutoff_spec_values <- function(x) {
+  if (anyNA(x$input) || length(setdiff(x$input, cier_cutoff_inputs())) > 0L) {
+    cier_abort("cier_error_state", "Unknown selector input kind.")
+  }
+  # Only a value-resolvable selector may carry a resolver: the rest need data
+  # resolve_cutoff() never sees, so a resolver there would run on the wrong inputs.
+  has_resolver <- !vapply(.cier_cutoff_resolvers, is.null, logical(1L))
+  if (!identical(unname(has_resolver), x$input != "calibration")) {
+    cier_abort("cier_error_state",
+               "Selector resolvers do not match the declared input kinds.")
+  }
+  rate_ok <- is.na(x$rate_arg) | x$rate_arg %in% cier_cutoff_rate_args()
+  if (!all(rate_ok)) {
+    cier_abort("cier_error_state", "Unknown selector rate argument.")
+  }
+  # A default level needs an argument name to be set through. The converse does not
+  # hold: `fixed` carries a level whose default is the index's, not the selector's.
+  if (any(!is.na(x$default_rate) & is.na(x$rate_arg))) {
+    cier_abort("cier_error_state",
+               "A selector default level needs a rate argument to carry it.")
+  }
+  if (any(!is.na(x$direction) &
+            !x$direction %in% cier_flag_directions())) {
+    cier_abort("cier_error_state", "Unknown selector flag direction.")
+  }
+  if (length(setdiff(x$provenance, cier_index_cutoff_provenance())) > 0L) {
+    cier_abort("cier_error_state",
+               "Selector provenance labels are not in the display vocabulary.")
+  }
+  if (length(setdiff(split_registry_field(x$abstains),
+                     cier_cutoff_statuses())) > 0L) {
+    cier_abort("cier_error_state", "Unknown selector abstention status.")
+  }
+  flags <- c("supports_grid", "seeded", "gateable", "user_selectable")
+  for (f in flags) {
+    if (anyNA(x[[f]]) || !is.logical(x[[f]])) {
+      cier_abort("cier_error_state", "Selector flags must be non-missing logicals.")
+    }
+  }
+  invisible(x)
+}
+
+# Split a semicolon-joined registry field into its elements, dropping the empty entries
+# an unset field leaves behind.
+split_registry_field <- function(x) {
+  out <- unlist(strsplit(x, ";", fixed = TRUE), use.names = FALSE)
+  out[nzchar(out)]
+}
+
+# One selector's registry row, or a typed input error naming the known selectors.
+# `user_only = TRUE` restricts the lookup to what cier_cutoff() will build a spec for.
+cier_cutoff_spec_row <- function(method, user_only = FALSE,
+                                 call = rlang::caller_env()) {
+  check_string(method, "method", call = call)
+  specs <- cier_cutoff_specs()
+  known <- if (user_only) specs$method[specs$user_selectable] else specs$method
+  if (is.na(match(method, known))) {
+    msg <- if (user_only && method %in% specs$method) {
+      c("{.val {method}} is not a cutoff method a spec sets.",
+        "i" = "It is already spelled by an argument: pass a literal threshold as \\
+               {.code cutoff = <number>}, or a fraction of the item count as \\
+               {.arg frac}.")
+    } else {
+      c("Unknown cutoff method {.val {method}}.",
+        "i" = "Available cutoff methods: {.val {known}}.")
+    }
+    cier_abort("cier_error_input", msg,
+               data = list(arg = "method", observed = method), call = call)
+  }
+  specs[match(method, specs$method), , drop = FALSE]
+}
+
+# The extra hyperparameter names a selector accepts beyond its own rate argument.
+cier_cutoff_params <- function(row) {
+  split_registry_field(row$params)
+}
+
+# The index-bound selectors one index can resolve: its own default, plus any it exposes
+# as an alternative. Only Ht has one beyond its default (`mc_null` via `method =`), so
+# the extras are a short keyed list rather than a method-spec column.
+.cier_extra_cutoff_methods <- list(cier_ht = "mc_null")
+
+cier_method_cutoff_methods <- function(method) {
+  row <- cier_method_spec(method)
+  unique(c(row$default_cutoff_method, .cier_extra_cutoff_methods[[method]]))
+}

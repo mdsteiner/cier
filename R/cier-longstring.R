@@ -23,7 +23,8 @@
 #'   `(0, 1]`, resolving to `ceiling(frac * p)`. `NULL` (default) uses `0.5`.
 #'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal run-length cutoff: a finite number in `[1, p]`.
-#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all.
+#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all,
+#'   or a [cier_cutoff()] spec, to cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'
@@ -61,8 +62,12 @@ cier_longstring <- function(responses, frac = NULL, cutoff = NULL) {
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  # Literal cutoff passes through; else resolve the fraction of items.
-  cutoff_value <- if (!is.null(cutoff)) {
+  # A cutoff spec cuts by the rule it names; a literal cutoff passes through; else
+  # resolve the fraction of items.
+  resolved <- spec_cutoff(cutoff, value, row, call = call)
+  cutoff_value <- if (!is.null(resolved)) {
+    resolved$cutoff
+  } else if (!is.null(cutoff)) {
     cutoff
   } else {
     f <- if (is.null(frac)) row$default_cutoff_value else frac
@@ -73,7 +78,8 @@ cier_longstring <- function(responses, frac = NULL, cutoff = NULL) {
   }
   flag_and_assemble(value, cutoff_value, row, cutoff, "fixed_fraction",
                     if (is.null(frac)) row$default_cutoff_value else frac,
-                    call = call)
+                    tie = resolved_tie(resolved),
+                    provenance = resolved$provenance, call = call)
 }
 
 

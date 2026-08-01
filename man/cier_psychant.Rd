@@ -30,7 +30,8 @@ realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal correlation cutoff, a finite number in \verb{[-1, 1]};
 respondents at or above it are flagged. Mutually exclusive with \code{share}. Or \code{"none"}
-for scores with no cutoff at all.}
+for scores with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 
 \item{reference}{Optional clean source for pair discovery only (scoring always uses
 the full \code{responses}). \code{NULL} (default) self-pairs on \code{responses}. Otherwise a

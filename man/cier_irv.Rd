@@ -19,7 +19,8 @@ quality, and controls no false-positive rate. Ties at the cutoff push the
 realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal IRV cutoff; respondents at or below it are flagged.
-Mutually exclusive with \code{share}. Or \code{"none"} for scores with no cutoff at all.}
+Mutually exclusive with \code{share}. Or \code{"none"} for scores with no cutoff at all,
+or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

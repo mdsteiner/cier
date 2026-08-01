@@ -77,7 +77,8 @@ warn_page_time_all_flagged <- function(value, flagged, min_seconds,
 #'   to `ceiling(frac * pages)`. `NULL` (default) uses count `1`. Mutually exclusive
 #'   with `cutoff`.
 #' @param cutoff Optional literal rapid-page count, a whole number in `[1, pages]`.
-#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all.
+#'   Mutually exclusive with `frac`. Or `"none"` for scores with no cutoff at all,
+#'   or a [cier_cutoff()] spec, to cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'
@@ -124,8 +125,12 @@ cier_page_time <- function(page_seconds, items_per_page, min_seconds = 2,
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  # Literal `cutoff` verbatim; `frac` as a page-count fraction; else default count 1.
-  cutoff_value <- if (!is.null(cutoff)) {
+  # A cutoff spec cuts by the rule it names; a literal `cutoff` verbatim; `frac` as a
+  # page-count fraction; else default count 1.
+  resolved <- spec_cutoff(cutoff, value, row, call = call)
+  cutoff_value <- if (!is.null(resolved)) {
+    resolved$cutoff
+  } else if (!is.null(cutoff)) {
     cutoff
   } else if (!is.null(frac)) {
     resolve_cutoff(method = "fixed", value = frac, n_items = n_pages, call = call)
@@ -135,11 +140,12 @@ cier_page_time <- function(page_seconds, items_per_page, min_seconds = 2,
   # Flag explicitly (not flag_and_assemble) so the all-flagged warning can read
   # `flagged`; `min_seconds == 2` signals the default hint. One `tie` feeds both the
   # comparator and the record of it, so they cannot disagree.
-  tie <- cier_flag_ties()[[1L]]
+  tie <- resolved_tie(resolved)
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   warn_page_time_all_flagged(value, flagged, min_seconds, min_seconds == 2, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
                             row$flag_direction, cutoff,
                             if (is.null(frac)) "fixed_count" else "fixed_fraction",
-                            if (is.null(frac)) NA_real_ else frac, tie = tie)
+                            if (is.null(frac)) NA_real_ else frac, tie = tie,
+                            provenance = resolved$provenance)
 }

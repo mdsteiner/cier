@@ -18,7 +18,8 @@
 #' @templateVar rivals `cutoff`
 #' @template share-cutoff
 #' @param cutoff Optional literal IRV cutoff; respondents at or below it are flagged.
-#'   Mutually exclusive with `share`. Or `"none"` for scores with no cutoff at all.
+#'   Mutually exclusive with `share`. Or `"none"` for scores with no cutoff at all,
+#'   or a [cier_cutoff()] spec, to cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'

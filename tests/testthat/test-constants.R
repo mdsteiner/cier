@@ -1,8 +1,24 @@
 # Controlled-vocabulary accessors in R/constants.R.
 
-test_that("cutoff-method vocabulary is the v0 set", {
+test_that("cutoff-method vocabulary is the selector registry, in its order", {
+  # Extended from the v0 four (percentile / fixed / chisq / mc_null) to every selector
+  # the registry describes, so cier_cutoff() and resolve_cutoff() dispatch off one list.
   expect_identical(cier_cutoff_methods(),
-                   c("percentile", "fixed", "chisq", "mc_null"))
+                   c("percentile", "fixed", "chisq", "mc_null", "chord",
+                     "median_relative", "literal"))
+  expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
+})
+
+test_that("selector input kinds, rate arguments and abstention statuses are pinned", {
+  expect_identical(cier_cutoff_inputs(),
+                   c("values", "index", "calibration", "none"))
+  # `share`, `alpha` and `frac` name three different quantities and are never
+  # interchangeable; the vocabulary is what keeps them apart.
+  expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
+  expect_identical(cier_cutoff_statuses(),
+                   c("too_few_scores", "constant_scores", "no_finite_values",
+                     "nonpositive_median", "too_few_items", "too_few_complete",
+                     "too_few_varying", "degenerate_null"))
 })
 
 test_that("flag-direction vocabulary is upper/lower", {

@@ -250,10 +250,18 @@ new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
 #'   moved (tune via `control`).
 #'   A per-index `control` entry setting `share`, a literal `cutoff`, or another cutoff
 #'   knob (`frac_median`, `cutoff_method`) wins.
-#' @param cutoff Optional `"none"` for score-only mode: run every selected index for its
-#'   `$value` and resolve no cutoff (see *Scores without cutoffs* above). `NULL`
-#'   (default) resolves each index's cutoff as usual. No other value is accepted here --
-#'   a literal threshold, or score-only for a single index, goes through `control`.
+#' @param cutoff Optional battery-wide cutoff mode. `"none"` runs every selected index
+#'   for its `$value` and resolves no cutoff (see *Scores without cutoffs* above); a
+#'   [cier_cutoff()] spec cuts every selected index by one named rule, including the
+#'   indices whose own default is something else -- so
+#'   `cutoff = cier_cutoff("percentile", share = 0.10)` puts longstring, Mahalanobis
+#'   and Gnormed on the same review budget as the rest, which `share` alone does not.
+#'   A spec some selected index cannot honour is a typed error naming it, raised before
+#'   anything runs. `NULL` (default) resolves each index's cutoff as usual. A bare
+#'   number is not accepted: the indices are on unrelated scales (a run length, a
+#'   correlation, a squared distance, seconds), so one threshold across them is not a
+#'   quantity that exists -- put a literal threshold, or score-only for a single index,
+#'   through `control`.
 #' @param rule How a respondent's votes become a verdict in `$evidence$status`:
 #'   `"any"` (default) flags at one vote, `"k_of_eligible"` at `k` of the votes able to
 #'   evaluate that respondent and records the rest as `"partial_evidence"` rather than
@@ -356,10 +364,11 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
   # Splice a battery-wide share into the percentile family; per-index control or a
-  # literal cutoff wins (see screen_apply_share). Score-only mode splices instead into
-  # every index and tolerates no per-index cutoff knob.
+  # literal cutoff wins (see screen_apply_share). A battery-wide `cutoff` -- score-only
+  # mode or one cutoff rule -- splices instead into every index and tolerates no
+  # per-index cutoff knob.
   control <- screen_apply_share(control, selected, share, call)
-  control <- screen_apply_score_only(control, selected, cutoff, call)
+  control <- screen_apply_cutoff(control, selected, cutoff, call)
   # Emit the unkeyed warning once here (per-index repeats muffled) when any
   # keying-sensitive index runs.
   if (any(selected %in% cier_methods_requiring_items())) {

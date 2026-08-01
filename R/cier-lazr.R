@@ -51,7 +51,8 @@
 #' @template share-cutoff
 #' @param cutoff Optional literal cutoff on the Laz.R score, finite in `[0, 1]`.
 #'   Mutually exclusive with `share`, `cutoff_method = "chord"`. Or `"none"` for scores
-#'   with no cutoff at all.
+#'   with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #' @param cutoff_method How to cut when no literal `cutoff` is given: `"percentile"`
 #'   (default, the upper `share` quantile) or `"chord"`, the sample-specific knee of the
 #'   sorted scores -- the score of maximum distance below the chord joining the lowest

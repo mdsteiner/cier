@@ -16,7 +16,8 @@ internally) of responses, one row per respondent and one column per item.
 Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal run-length cutoff: a finite number in \verb{[1, p]}.
-Mutually exclusive with \code{frac}. Or \code{"none"} for scores with no cutoff at all.}
+Mutually exclusive with \code{frac}. Or \code{"none"} for scores with no cutoff at all,
+or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

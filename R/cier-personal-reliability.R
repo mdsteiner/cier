@@ -53,7 +53,8 @@
 #' @template share-cutoff
 #' @param cutoff Optional literal score cutoff in `[-1, 1]`; respondents at or above it
 #'   are flagged. Mutually exclusive with `share`. Or `"none"` for scores with no cutoff
-#'   at all.
+#'   at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'

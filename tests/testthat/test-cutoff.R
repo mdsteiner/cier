@@ -525,3 +525,57 @@ test_that("saturation_pct never reports 100% unless every scored respondent is f
   expect_identical(saturation_pct(999L, 1000L), 99)    # 99.9% -> 99%, never 100%
   expect_identical(saturation_pct(199L, 200L), 99)     # 99.5% rounds to 100 -> capped
 })
+
+# ---- median-relative: the fraction is only a fraction on a positive scale ----
+# `frac_median` reached only completion time before the cutoff spec, and cier_total_time
+# forces its values strictly positive, so the guard below is inert there. A spec puts the
+# same rule on any lower-tail index, including the signed consistency scores -- where a
+# negative median INVERTS it.
+
+test_that("median-relative abstains at a non-positive median (the rule inverts)", {
+  # Measured on a negated person-total vector: at a median of -0.43, frac = 0.5 flagged
+  # 254 of 376 and frac = 0.9 flagged 206 -- a smaller fraction cutting a LARGER tail,
+  # because multiplying a negative median by frac moves the cutoff toward zero. A number
+  # that reads like a speed ratio and orders the opposite way is worse than no cutoff.
+  neg <- c(-0.8, -0.6, -0.5, -0.4, -0.3, -0.2, -0.1)
+  expect_gt(sum(neg <= 0.5 * stats::median(neg)),      # what the unguarded rule did
+            sum(neg <= 0.9 * stats::median(neg)))
+  expect_warning(res <- resolve_median_cutoff(neg, 0.5),
+                 class = "cier_warning_insufficient_items")
+  expect_identical(res, NA_real_)
+  # Zero is the same failure with the sign removed: every `frac` gives the same cutoff.
+  expect_warning(zero <- resolve_median_cutoff(c(-1, 0, 0, 0, 1), 0.5),
+                 class = "cier_warning_insufficient_items")
+  expect_identical(zero, NA_real_)
+  # A positive median is untouched -- the completion-time path cannot reach the guard.
+  expect_identical(resolve_median_cutoff(c(100, 200, 300, 400), 0.5), 125)
+})
+
+test_that("a median-relative spec abstains rather than inverting, end to end", {
+  # 20 straightliners (IRV 0) among 35 respondents puts the sample median at exactly 0,
+  # where every `frac` gives the same cutoff. The index still scores; the cutoff does
+  # not resolve, so every flag is NA -- never a FALSE that would read as "evaluated
+  # everyone, flagged nobody".
+  flat <- rbind(matrix(3, nrow = 20L, ncol = 10L),
+                matrix(rep_len(1:5, 150L), nrow = 15L))
+  out <- suppressWarnings(
+    cier_irv(flat, cutoff = cier_cutoff("median_relative", frac = 0.5))
+  )
+  expect_identical(stats::median(out$value), 0)
+  expect_true(is.na(out$cutoff))
+  expect_true(all(is.na(out$flagged)))
+  # The strategy it tried is still recorded, so cier_screen() reports it as unresolved
+  # rather than as score-only.
+  expect_identical(out$cutoff_method, "median_relative")
+  expect_identical(out$cutoff_rate, 0.5)
+  expect_false(is_score_only(out))
+
+  # Positive control: the same rule on the same index resolves once the median is
+  # positive, so the abstention above is the guard and not the spec path failing.
+  varied <- withr::with_seed(4L, matrix(sample.int(5L, 300L, replace = TRUE),
+                                        nrow = 30L))
+  ok <- cier_irv(varied, cutoff = cier_cutoff("median_relative", frac = 0.5))
+  expect_gt(stats::median(ok$value), 0)            # the fixture's precondition
+  expect_false(is.na(ok$cutoff))
+  expect_identical(ok$cutoff, 0.5 * stats::median(ok$value))
+})

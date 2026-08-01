@@ -89,7 +89,8 @@ warn_attention_all_flagged <- function(value, flagged,
 #'   non-empty numeric vector of the value(s) that pass check `j`.
 #' @param cutoff Optional whole-number failed-check count in `[1, ncol(checks)]`;
 #'   `NULL` (default) flags any failed check. Or `"none"` for scores with no cutoff
-#'   at all.
+#'   at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'
@@ -133,8 +134,12 @@ cier_attention <- function(checks, pass, cutoff = NULL) {
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  # Literal `cutoff` verbatim; otherwise the package default count of 1.
-  cutoff_value <- if (!is.null(cutoff)) {
+  # A cutoff spec cuts by the rule it names; a literal `cutoff` verbatim; otherwise the
+  # package default count of 1.
+  resolved <- spec_cutoff(cutoff, value, row, call = call)
+  cutoff_value <- if (!is.null(resolved)) {
+    resolved$cutoff
+  } else if (!is.null(cutoff)) {
     cutoff
   } else {
     resolve_cutoff(method = "fixed", value = row$default_cutoff_value, call = call)
@@ -142,10 +147,10 @@ cier_attention <- function(checks, pass, cutoff = NULL) {
   # Flag explicitly (not flag_and_assemble): all-flagged warning reads `flagged`
   # before assembly. One `tie` feeds both the comparator and the record of it, so
   # they cannot disagree about how these flags were made.
-  tie <- cier_flag_ties()[[1L]]
+  tie <- resolved_tie(resolved)
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   warn_attention_all_flagged(value, flagged, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
                             row$flag_direction, cutoff, "fixed_count", NA_real_,
-                            tie = tie)
+                            tie = tie, provenance = resolved$provenance)
 }

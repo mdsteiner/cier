@@ -32,8 +32,10 @@ resolve_percentile_cutoff <- function(values, direction, share, call) {
         "i" = "Returning {.val NA} as the cutoff; no respondent is evaluated \\
                against it, so every flag is {.val NA}."),
       # `reason` is the short machine-readable cause cier_screen() records in
-      # $unresolved; the counts travel alongside it.
+      # $unresolved; `status` is the same cause in the selector's declared abstention
+      # vocabulary (cier_cutoff_specs()$abstains); the counts travel alongside them.
       data = list(reason = "too few finite scores to cut the share tail",
+                  status = "too_few_scores",
                   n_used = n_used, n_required = min_n, share = share), call = call
     )
     return(NA_real_)
@@ -51,7 +53,7 @@ resolve_percentile_cutoff <- function(values, direction, share, call) {
         "i" = "Returning {.val NA} as the cutoff; no respondent is evaluated \\
                against it, so every flag is {.val NA}."),
       data = list(reason = "the scores are effectively constant",
-                  n_used = n_used), call = call
+                  status = "constant_scores", n_used = n_used), call = call
     )
     return(NA_real_)
   }
@@ -72,10 +74,9 @@ resolve_percentile_cutoff <- function(values, direction, share, call) {
   cutoff
 }
 
-# Median-relative cutoff for the timing family: flag respondents faster than `frac` of
-# the sample median (Leiner 2019 Relative Speed Index; Greszki et al. 2015). Drops
-# non-finite values, abstains when none remain. Override resolver dispatched inline by
-# the total-time wrapper, not routed through resolve_cutoff().
+# Median-relative cutoff: flag respondents below `frac` of the sample median (Leiner
+# 2019 Relative Speed Index; Greszki et al. 2015). Drops non-finite values, then two
+# guards abstain.
 resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
   finite <- value[is.finite(value)]
   if (length(finite) == 0L) {
@@ -83,11 +84,35 @@ resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
       "cier_warning_insufficient_items",
       c("Cannot resolve a median-relative cutoff: no finite values remain.",
         "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}."),
-      data = list(reason = "no finite values remain", n_used = 0L), call = call
+      data = list(reason = "no finite values remain", status = "no_finite_values",
+                  n_used = 0L), call = call
     )
     return(NA_real_)
   }
-  frac * stats::median(finite)
+  med <- stats::median(finite)
+  # "Below `frac` of the median" is only a fraction of the median on a positive scale.
+  # At a negative median, multiplying by frac moves the cutoff TOWARD zero, so a
+  # SMALLER frac cuts a BIGGER tail -- measured on a signed consistency score, frac 0.5
+  # flagged 254 of 376 where frac 0.9 flagged 206. At a zero median every frac gives the
+  # same cutoff. Both are inverted rather than merely lenient, so abstain rather than
+  # return a number that reads like a speed ratio. (Inert on completion time, whose
+  # values the wrapper already forces strictly positive.)
+  if (med <= 0) {
+    cier_warn(
+      "cier_warning_insufficient_items",
+      c("Cannot resolve a median-relative cutoff: the sample median is \\
+         {.val {med}}.",
+        "i" = "A fraction of the median only orders scores on a positive scale; at a \\
+               median of zero or below, a smaller {.arg frac} cuts a larger tail.",
+        "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}. Use a \\
+               {.arg share} tail on a signed score."),
+      data = list(reason = "the sample median is not positive",
+                  status = "nonpositive_median", n_used = length(finite),
+                  median = med), call = call
+    )
+    return(NA_real_)
+  }
+  frac * med
 }
 
 # Maximum-distance-to-chord knee (Biemann et al. 2025) for a convex increasing curve --
@@ -127,8 +152,14 @@ resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
          all scores equal -- the sorted curve has no knee.",
         "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}."),
       # No n_required: the same abstention covers "all scores equal", where a required
-      # count of 3 would contradict the n_used it sits beside.
+      # count of 3 would contradict the n_used it sits beside. `status` keeps the two
+      # causes apart even though one message covers both.
       data = list(reason = "fewer than three finite scores, or all equal",
+                  status = if (length(finite) < 3L) {
+                    "too_few_scores"
+                  } else {
+                    "constant_scores"
+                  },
                   n_used = length(finite)), call = call
     )
     return(NA_real_)
@@ -168,32 +199,125 @@ resolve_fixed_cutoff <- function(value, n_items) {
   ceiling(round(as.numeric(value) * n_items, 9L))
 }
 
-# Resolve a flagging cutoff from per-respondent index values. Dispatches on `method`:
-# "percentile" (quantile cutting a `share` tail in `direction`), "fixed" (literal
-# threshold, or a fraction of the item count when `n_items` is given), or "chisq" (qchisq
-# tail at `alpha`, df = `df`). Returns a numeric scalar, NA_real_ when percentile abstains.
+# Resolve a flagging cutoff from per-respondent index values. Dispatch goes through the
+# selector registry: every argument a selector might read is assembled into one bundle
+# and handed to that selector's resolver, so adding a selector adds a registry row and a
+# resolver, never a branch here. Returns a numeric scalar, NA_real_ when the resolver
+# abstains.
 resolve_cutoff <- function(values = NULL, direction = "upper",
                            method = "percentile", share = 0.05,
                            df = NULL, alpha = 0.001, value = NULL,
-                           n_items = NULL, call = rlang::caller_env()) {
-  if (identical(method, "fixed")) {
-    return(resolve_fixed_cutoff(value, n_items))
+                           n_items = NULL, frac = 0.5,
+                           call = rlang::caller_env()) {
+  resolver <- .cier_cutoff_resolvers[[method]]
+  # NULL covers both an unknown method and a registered one with no value-only resolver
+  # (mc_null is null-referenced). Neither can be resolved here, and resolve_cutoff() is
+  # internal -- the wrappers validate what a user supplied -- so both are a state error.
+  if (is.null(resolver)) {
+    cier_abort(
+      "cier_error_state",
+      c("Cutoff method {.val {method}} is not resolved by {.fn resolve_cutoff}.",
+        "i" = "Null-referenced cutoffs (e.g. {.val mc_null}) are resolved at \\
+               their bridge from the scored response block, not the value-only path."),
+      data = list(arg = "method", observed = method), call = call
+    )
   }
-  if (identical(method, "chisq")) {
-    return(as.numeric(stats::qchisq(1 - alpha, df = df)))
+  resolver(list(values = values, direction = direction, share = share, alpha = alpha,
+                value = value, n_items = n_items, df = df, frac = frac, call = call))
+}
+
+# ---- cutoff specs on an index ------------------------------------------------
+
+# Every cutoff method one index can be cut with: the value-based selectors defined for
+# its flag direction, plus the index-bound ones it owns. It is also what the error for
+# an illegal spec lists, so the message names exactly what would have worked.
+index_cutoff_methods <- function(row) {
+  specs <- cier_cutoff_specs()
+  usable <- specs$user_selectable &
+    (is.na(specs$direction) | specs$direction == row$flag_direction) &
+    (specs$input == "values" |
+       specs$method %in% cier_method_cutoff_methods(row$method))
+  specs$method[usable]
+}
+
+# Reject a cier_cutoff_spec this index cannot honour, for the two reasons a selector can
+# be wrong for an index: it is defined for the other tail, or it needs data only its own
+# index carries. Returns the selector's registry row.
+check_spec_for_index <- function(spec, row, call) {
+  spec_row <- cier_cutoff_spec_row(spec$method, call = call)
+  usable <- index_cutoff_methods(row)
+  if (!is.na(spec_row$direction) &&
+        !identical(spec_row$direction, row$flag_direction)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.val {spec$method}} cuts an {spec_row$direction} tail, but \\
+         {.fn {row$method}} flags the {row$flag_direction} one.",
+        "i" = "Cutoff methods for this index: {.val {usable}}."),
+      data = list(arg = "cutoff", method = row$method, observed = spec$method),
+      call = call
+    )
   }
-  if (identical(method, "percentile")) {
-    return(resolve_percentile_cutoff(values, direction, share, call))
+  if (!spec$method %in% usable) {
+    cier_abort(
+      "cier_error_input",
+      c("{.fn {row$method}} cannot cut with {.val {spec$method}}.",
+        "i" = "{.val {spec$method}} needs data only its own index carries.",
+        "i" = "Cutoff methods for this index: {.val {usable}}."),
+      data = list(arg = "cutoff", method = row$method, observed = spec$method),
+      call = call
+    )
   }
-  # Other methods (e.g. "mc_null") are null-referenced and resolved at their bridge from
-  # the scored response block; erroring guards a future caller that wires one here.
-  cier_abort(
-    "cier_error_state",
-    c("Cutoff method {.val {method}} is not resolved by {.fn resolve_cutoff}.",
-      "i" = "Null-referenced cutoffs (e.g. {.val mc_null}) are resolved at \\
-             their bridge from the scored response block, not the value-only path."),
-    data = list(arg = "method", observed = method), call = call
-  )
+  spec_row
+}
+
+# The cutoff a cier_cutoff_spec resolves to on one index's scores, with the provenance
+# and comparator to record beside it -- or NULL when `cutoff` is not a spec, so every
+# caller keeps the branch it already had.
+#
+# `bridges` maps a selector id to a `function(rate)` for the index-bound selectors the
+# owning wrapper resolves itself (the chi-square reference, the person-fit Monte-Carlo
+# null); everything else resolves from the score vector alone.
+spec_cutoff <- function(cutoff, value, row, bridges = list(),
+                        call = rlang::caller_env()) {
+  if (!is_cier_cutoff_spec(cutoff)) {
+    return(NULL)
+  }
+  spec_row <- check_spec_for_index(cutoff, row, call)
+  bridge <- bridges[[cutoff$method]]
+  # An index-bound selector reaches here only for an index that owns it, and such an
+  # index must hand over the bridge -- resolve_cutoff() would otherwise run the selector
+  # without the df / block only the wrapper has, and fail untyped inside the resolver
+  # rather than saying what is wrong.
+  if (!identical(spec_row$input, "values") && !is.function(bridge)) {
+    cier_abort(
+      "cier_error_state",
+      c("{.fn {row$method}} accepts {.val {cutoff$method}} but supplied no resolver \\
+         for it.",
+        "i" = "A selector reading anything but the score vector needs a \\
+               {.arg bridges} entry from the wrapper that owns it."),
+      data = list(arg = "cutoff", method = row$method, observed = cutoff$method),
+      call = call
+    )
+  }
+  cutoff_value <- if (is.function(bridge)) {
+    bridge(cutoff$rate)
+  } else {
+    # One rate under whichever name this selector's resolver reads it by; the registry
+    # already guaranteed only one of them is meaningful.
+    resolve_cutoff(values = value, direction = row$flag_direction,
+                   method = cutoff$method, share = cutoff$rate,
+                   alpha = cutoff$rate, frac = cutoff$rate, call = call)
+  }
+  list(cutoff = cutoff_value,
+       provenance = list(method = spec_row$provenance, rate = cutoff$rate),
+       tie = if (is.na(cutoff$tie)) NULL else cutoff$tie)
+}
+
+# The comparator a resolved spec asks for, or the package default when it names none
+# (and when there was no spec at all). For the wrappers that flag outside
+# resolve_index_cutoff().
+resolved_tie <- function(resolved) {
+  resolved$tie %||% cier_flag_ties()[[1L]]
 }
 
 # The comparator a (direction, tie) pair flags with: `fn` applies it, `symbol` is how
@@ -261,11 +385,14 @@ index_provenance <- function(cutoff, default_method, default_rate) {
 }
 
 # Assemble a cier_index for a wrapper that resolved its own cutoff: derive the
-# provenance (literal override vs default strategy) and construct.
+# provenance (literal override vs default strategy) and construct. `provenance` is the
+# already-derived pair a caller that cut some other way supplies -- a cier_cutoff_spec,
+# or one of the override resolvers -- and wins over the derivation.
 new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
                                       direction, cutoff, default_method,
-                                      default_rate, tie = cier_flag_ties()[[1L]]) {
-  prov <- index_provenance(cutoff, default_method, default_rate)
+                                      default_rate, tie = cier_flag_ties()[[1L]],
+                                      provenance = NULL) {
+  prov <- provenance %||% index_provenance(cutoff, default_method, default_rate)
   new_cier_index(value, flagged, method, cutoff_value, direction,
                  cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie)
 }
@@ -275,7 +402,7 @@ new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
 # an explicit apply_flag(): their all-flagged warning reads `flagged` before assembly.)
 flag_and_assemble <- function(value, cutoff_value, row, cutoff,
                               default_method, default_rate, tie = cier_flag_ties()[[1L]],
-                              call = rlang::caller_env()) {
+                              provenance = NULL, call = rlang::caller_env()) {
   # Backstop only: every wrapper reaching here already returned on `cutoff = "none"`.
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
@@ -283,17 +410,18 @@ flag_and_assemble <- function(value, cutoff_value, row, cutoff,
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   new_cier_index_provenance(value, flagged, row$method, cutoff_value,
                             row$flag_direction, cutoff, default_method,
-                            default_rate, tie = tie)
+                            default_rate, tie = tie, provenance = provenance)
 }
 
 # Resolve the cutoff and assemble the cier_index for a percentile index -- the shared
 # cutoff -> flag -> assemble tail of cier_irv, cier_even_odd, cier_person_total,
-# cier_personal_reliability. A literal `cutoff` passes through verbatim, otherwise the
-# empirical percentile cutting a `share` tail. `provenance` optionally overrides the
-# recorded label/rate (total_time / lazr pass it for their median-relative / chord
-# overrides, which arrive as `cutoff`).
+# cier_personal_reliability. A `cier_cutoff_spec` cuts by the rule it names, a literal
+# `cutoff` passes through verbatim, otherwise the empirical percentile cuts a `share`
+# tail. `provenance` optionally overrides the recorded label/rate (total_time / lazr
+# pass it for their median-relative / chord overrides, which arrive as `cutoff`);
+# `bridges` carries the index-bound resolvers a spec may name (see spec_cutoff).
 resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
-                                 tie = cier_flag_ties()[[1L]],
+                                 tie = cier_flag_ties()[[1L]], bridges = list(),
                                  call = rlang::caller_env()) {
   # Score-only for the wrappers that pass `cutoff` straight through (irv, even-odd,
   # person-total, personal reliability, psychsyn, psychant, autocorrelation); the rest
@@ -301,19 +429,25 @@ resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
   if (cutoff_none(cutoff)) {
     return(score_only_index(value, row))
   }
-  rate <- if (is.null(share)) row$default_cutoff_value else share
-  cutoff_value <- if (!is.null(cutoff)) {
-    cutoff
+  resolved <- spec_cutoff(cutoff, value, row, bridges, call = call)
+  if (!is.null(resolved)) {
+    # A spec carries its own comparator; an unset one leaves the index's default.
+    cutoff_value <- resolved$cutoff
+    provenance <- resolved$provenance
+    tie <- resolved$tie %||% tie
   } else {
-    resolve_cutoff(values = value, direction = row$flag_direction,
-                   method = row$default_cutoff_method, share = rate, call = call)
-  }
-  prov <- if (!is.null(provenance)) {
-    provenance
-  } else {
-    index_provenance(cutoff, row$default_cutoff_method, rate)
+    rate <- if (is.null(share)) row$default_cutoff_value else share
+    cutoff_value <- if (!is.null(cutoff)) {
+      cutoff
+    } else {
+      resolve_cutoff(values = value, direction = row$flag_direction,
+                     method = row$default_cutoff_method, share = rate, call = call)
+    }
+    provenance <- provenance %||%
+      index_provenance(cutoff, row$default_cutoff_method, rate)
   }
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   new_cier_index(value, flagged, row$method, cutoff_value, row$flag_direction,
-                 cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie)
+                 cutoff_method = provenance$method, cutoff_rate = provenance$rate,
+                 tie = tie)
 }

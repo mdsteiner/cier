@@ -1,0 +1,319 @@
+# The cier_cutoff_spec object: a validated, printable description of ONE cutoff rule,
+# built by cier_cutoff() and accepted by every index wrapper (and cier_screen()) in
+# place of the `cutoff` argument. Every knob a selector takes lives here, so adding a
+# selector adds no wrapper argument. The registry (R/cutoff-registry.R) says which
+# knobs each selector accepts; this file enforces it.
+
+new_cier_cutoff_spec <- function(method, rate, rate_arg, tie, grid, n_grid, gate,
+                                 params) {
+  structure(
+    list(method = method, rate = rate, rate_arg = rate_arg, tie = tie,
+         grid = grid, n_grid = n_grid, gate = gate, params = params),
+    class = "cier_cutoff_spec"
+  )
+}
+
+is_cier_cutoff_spec <- function(x) {
+  inherits(x, "cier_cutoff_spec")
+}
+
+# Validate the selector's level: at most one of `share` / `alpha` / a `...` rate, and it
+# must be the name the selector actually uses -- naming a review budget `alpha` (or a
+# calibrated level `share`) is the one confusion this package refuses to let pass.
+# Returns the resolved level, defaulting to the registry's.
+cutoff_spec_rate <- function(row, share, alpha, dots, call) {
+  supplied <- c(list(share = share, alpha = alpha),
+                dots[intersect(names(dots), cier_cutoff_rate_args())])
+  supplied <- supplied[!vapply(supplied, is.null, logical(1L))]
+  wrong <- setdiff(names(supplied), row$rate_arg)
+  if (length(wrong) > 0L) {
+    hint <- if (is.na(row$rate_arg)) {
+      "{.val {row$method}} takes no level -- it reads the shape of the score \\
+       distribution instead."
+    } else {
+      "{.val {row$method}} takes its level as {.arg {row$rate_arg}}."
+    }
+    cier_abort(
+      "cier_error_input",
+      c("{cli::qty(wrong)}{.arg {wrong}} {?is/are} not {?a level/levels} \\
+         {.val {row$method}} accepts.",
+        "i" = hint,
+        "i" = "{.arg share} is a review budget, {.arg alpha} a calibrated level and \\
+               {.arg frac} a multiplier on a sample statistic; they are different \\
+               quantities and never interchangeable."),
+      data = list(arg = wrong, method = row$method, observed = wrong),
+      call = call
+    )
+  }
+  if (length(supplied) == 0L) {
+    return(row$default_rate)
+  }
+  rate <- supplied[[1L]]
+  if (identical(row$rate_arg, "frac")) {
+    check_fraction(rate, row$rate_arg, call = call)
+  } else {
+    check_open_unit(rate, row$rate_arg, call = call)
+  }
+  rate
+}
+
+# Validate the non-level hyperparameters passed through `...`: unknown names are a typed
+# error rather than a silent no-op, so a misspelt knob cannot leave the selector running
+# on its default.
+cutoff_spec_params <- function(row, dots, call) {
+  if (length(dots) == 0L) {
+    return(list())
+  }
+  check_unique_names(names(dots), "...", call = call)
+  allowed <- c(cier_cutoff_params(row),
+               if (!is.na(row$rate_arg)) row$rate_arg else character(0L))
+  reject_unknown_keys(names(dots), allowed, "...", "hyperparameter", call = call)
+  dots[setdiff(names(dots), cier_cutoff_rate_args())]
+}
+
+# Validate the grid knobs. No shipped selector resolves on a grid yet, so the registry
+# says FALSE everywhere and both arguments refuse; the curve selectors that need them
+# turn the column on.
+cutoff_spec_grid <- function(row, grid, n_grid, call) {
+  if (is.null(grid) && is.null(n_grid)) {
+    return(list(grid = NA_character_, n_grid = NA_integer_))
+  }
+  if (!row$supports_grid) {
+    cier_abort(
+      "cier_error_input",
+      c("{.val {row$method}} does not resolve on a grid, so {.arg grid} / \\
+         {.arg n_grid} have nothing to set.",
+        "i" = "Only a selector that walks a sorted score curve takes a grid; none \\
+               of the shipped selectors does yet."),
+      data = list(arg = "grid", method = row$method), call = call
+    )
+  }
+  list(grid = grid, n_grid = n_grid)
+}
+
+# Validate the shape gate. Gating is a spec field rather than something baked into a
+# selector, so "does gating help?" stays a question you can answer by changing one
+# argument -- but no gate is implemented yet, so asking for one is an error, not a
+# switch that silently does nothing.
+cutoff_spec_gate <- function(row, gate, call) {
+  if (is.null(gate)) {
+    return(FALSE)
+  }
+  check_flag(gate, "gate", call = call)
+  if (gate && !row$gateable) {
+    cier_abort(
+      "cier_error_input",
+      c("{.val {row$method}} has no shape gate to apply.",
+        "i" = "A gate asks whether the score distribution has the shape the selector \\
+               assumes before letting it cut; none is implemented yet."),
+      data = list(arg = "gate", method = row$method), call = call
+    )
+  }
+  gate
+}
+
+#' Describe one cutoff rule
+#'
+#' Builds a `cier_cutoff_spec`: a portable description of how to turn per-respondent
+#' index scores into one threshold. Pass it as the `cutoff` argument of any index
+#' function, or of [cier_screen()], in place of that index's own cutoff arguments. Every
+#' knob a rule takes lives on the spec, so choosing a different rule never means learning
+#' a different argument.
+#'
+#' @details
+#' **The methods.** Each cuts at a different thing, and they are not substitutes: a
+#' percentile cuts a share of *this* sample, a chi-square or Monte-Carlo tail cuts where
+#' a careful respondent would be surprising, and a chord knee cuts where the sorted
+#' scores bend.
+#'
+#' | `method` | cuts at | source |
+#' |---|---|---|
+#' | `"percentile"` | the `share` quantile of the observed scores | ranking convention |
+#' | `"chisq"` | the chi-square tail at `alpha`, `df` = items | Tabachnick & Fidell (2014) |
+#' | `"mc_null"` | the `alpha` tail of a null simulated from your data | Niessen et al. (2016) |
+#' | `"chord"` | the knee of the sorted score curve | Biemann et al. (2025) |
+#' | `"median_relative"` | `frac` x the sample median | Leiner (2019) |
+#'
+#' When to use which:
+#'
+#' - `"percentile"` -- the default, and the safe choice: you have a review budget
+#'   ("we will inspect the worst 5%") and want a rule that always produces a cutoff.
+#' - `"chisq"` -- [cier_mahalanobis()] only, the one index whose score has a real
+#'   reference distribution.
+#' - `"mc_null"` -- the person-fit indices ([cier_gnormed()], [cier_ht()]), when the
+#'   flag rate should be a finding about the sample rather than a number you set. Costs
+#'   a simulation; pass the index's `seed` to make it reproducible.
+#' - `"chord"` -- an upper-tail index whose sorted scores show a visible break between a
+#'   careful bulk and a careless tail, and you would rather the data placed the cut. On
+#'   a strongly bimodal sample the knee can flag a majority; cier warns when it does.
+#' - `"median_relative"` -- a lower-tail index, above all completion time: "faster than
+#'   half the typical respondent". Robust to up to half the sample responding
+#'   carelessly. A fraction of the median only orders scores on a positive scale, so it
+#'   abstains on a signed score whose sample median is zero or below -- use a `share`
+#'   tail there.
+#'
+#' **`share` and `alpha` are different quantities.** `share` is a review budget: the
+#' cutoff is a quantile of *these* scores, so it cuts that share of this sample whatever
+#' the sample's quality, and it controls no false-positive rate. `alpha` is a level read
+#' off a reference distribution -- a chi-square tail, a simulated null -- so the share of
+#' your sample flagged is free to differ from it. Each method takes one or the other,
+#' never both, and supplying the wrong one is an error rather than a silent rename.
+#'
+#' **Which methods an index accepts.** A method that reads only the score vector
+#' (`"percentile"`, `"chord"`, `"median_relative"`) works on any index whose flag
+#' direction it is defined for -- `"chord"` cuts an upper tail, `"median_relative"` a
+#' lower one, `"percentile"` either. `"chisq"` and `"mc_null"` need data only their own
+#' index has (the degrees of freedom, the scored response block), so they are accepted
+#' only by the indices that own them. Anything else is a typed error naming what the
+#' index can cut with.
+#'
+#' **A literal threshold needs no spec.** Pass the number itself
+#' (`cutoff = 3`), and `cutoff = "none"` for scores with no cutoff at all.
+#'
+#' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
+#'   `"chord"`, `"median_relative"` (see the table under *Details*).
+#' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
+#'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
+#' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
+#'   Accepted by `"chisq"` (`0.001` by default) and `"mc_null"` (`0.05`).
+#' @param grid,n_grid How to thin a sorted score curve before walking it, for the
+#'   selectors that walk one. No shipped selector does yet, so supplying either is a
+#'   typed error.
+#' @param tie How a respondent sitting exactly *on* the cutoff is treated:
+#'   `"inclusive"` flags them (`>=` / `<=`), `"strict"` does not (`>` / `<`). `NULL`
+#'   (default) leaves the index's own default, `"inclusive"`. It matters whenever scores
+#'   pile up on the cut -- a bounded index with a point mass at its extreme can put a
+#'   large tie group on one side or the other.
+#' @param gate Whether to check the score distribution has the shape the method assumes
+#'   before letting it cut. No gate is implemented yet, so `TRUE` is a typed error;
+#'   `NULL` (default) and `FALSE` are the current behaviour.
+#' @param ... Further hyperparameters for `method`. `"median_relative"` takes `frac`,
+#'   the multiplier on the sample median (a number in `(0, 1]`, `0.5` by default). An
+#'   argument the chosen method does not accept is a typed error, never ignored.
+#'
+#' @return A `cier_cutoff_spec`. Pass it as `cutoff =` to any index function or to
+#'   [cier_screen()]; `print()` describes it.
+#'
+#' @references
+#' Biemann, T., Koch-Bayram, I. F., Meier-Barthold, M., & Aguinis, H. (2025).
+#' Using Markov chains to detect careless responding in survey research.
+#' *Organizational Research Methods*, 28(4), 543-568.
+#' \doi{10.1177/10944281251334778}
+#'
+#' Greszki, R., Meyer, M., & Schoen, H. (2015). Exploring the effects of removing
+#' "too fast" responses and respondents from web surveys. *Public Opinion
+#' Quarterly*, 79(2), 471-503.
+#'
+#' Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
+#' indicators for meaningless data in internet surveys. *Survey Research Methods*,
+#' 13(3), 229-248.
+#'
+#' Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
+#' respondents in web-based questionnaires: Which method to use? *Journal of
+#' Research in Personality*, 63, 1-11. \doi{10.1016/j.jrp.2016.04.010}
+#'
+#' Tabachnick, B. G., & Fidell, L. S. (2014). *Using Multivariate Statistics*
+#' (6th ed.). Pearson New International Edition.
+#'
+#' @family orchestration
+#' @export
+#' @examples
+#' # A wider review budget on one index.
+#' cier_cutoff("percentile", share = 0.10)
+#'
+#' # The chord knee -- let the data place the cut -- on an upper-tail index.
+#' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord"))
+#'
+#' # The same rule across the whole battery, including the indices whose own
+#' # default is not a percentile.
+#' nm <- names(bfi_careless)[1:44]
+#' items <- data.frame(
+#'   scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
+#'   reverse_keyed = grepl("_R$", nm),
+#'   max = 5L
+#' )
+#' cier_screen(bfi_careless[, 1:44], items, seed = 1,
+#'             cutoff = cier_cutoff("percentile", share = 0.10))
+#'
+#' # Flag respondents faster than half the sample median.
+#' secs <- c(420, 412, 505, 388, 470, 401, 440, 415, 380, 460, 95, 47, 88, 110)
+#' cier_total_time(secs, cutoff = cier_cutoff("median_relative", frac = 0.5))
+cier_cutoff <- function(method, share = NULL, alpha = NULL, grid = NULL,
+                        n_grid = NULL, tie = NULL, gate = NULL, ...) {
+  call <- rlang::current_env()
+  row <- cier_cutoff_spec_row(method, user_only = TRUE, call = call)
+  dots <- list(...)
+  rate <- cutoff_spec_rate(row, share, alpha, dots, call)
+  params <- cutoff_spec_params(row, dots, call)
+  grids <- cutoff_spec_grid(row, grid, n_grid, call)
+  if (!is.null(tie)) check_choice(tie, "tie", cier_flag_ties(), call = call)
+  new_cier_cutoff_spec(
+    method = row$method, rate = rate, rate_arg = row$rate_arg,
+    tie = tie %||% NA_character_, grid = grids$grid, n_grid = grids$n_grid,
+    gate = cutoff_spec_gate(row, gate, call), params = params
+  )
+}
+
+# What each selector cuts at, in one clause, for print(). Deliberately duplicates none
+# of cutoff_descriptor(): that renders a RESOLVED cutoff (whose direction and realised
+# position are known), this describes a rule that has not met any data yet.
+cutoff_spec_headline <- function(method) {
+  switch(
+    method,
+    percentile      = "the requested quantile of the observed scores",
+    fixed           = "a fraction of the item count",
+    chisq           = "the chi-square tail at the requested level",
+    mc_null         = "the tail of a null simulated from your data",
+    chord           = "the sorted-score knee: furthest below the chord joining the ends",
+    median_relative = "a multiple of the sample median",
+    literal         = "the threshold you supplied",
+    # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.
+    cier_abort(
+      "cier_error_state",
+      "No headline for cutoff method {.val {method}}.",
+      data = list(arg = "method", observed = method)
+    )
+  )
+}
+
+# What the spec's level means, spelt out so `share` is never read as an error rate.
+cutoff_spec_rate_line <- function(x) {
+  if (is.na(x$rate_arg) || is.na(x$rate)) {
+    return("Level: none -- the rule reads the shape of the scores.")
+  }
+  meaning <- switch(
+    x$rate_arg,
+    share = "a review budget: it cuts this share of the sample whatever its quality",
+    alpha = "a calibrated level: the realised flag rate is free to differ",
+    frac  = "a multiplier on the sample statistic the rule cuts against"
+  )
+  sprintf("Level: %s = %s -- %s.", x$rate_arg, format(x$rate), meaning)
+}
+
+#' Print a cier cutoff spec
+#'
+#' @param x A `cier_cutoff_spec`, as returned by [cier_cutoff()].
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @export
+print.cier_cutoff_spec <- function(x, ...) {
+  row <- cier_cutoff_spec_row(x$method)
+  tie <- if (is.na(x$tie)) "inclusive (the index default)" else x$tie
+  headline <- cutoff_spec_headline(x$method)
+  rate_line <- cutoff_spec_rate_line(x)
+  side <- if (is.na(row$direction)) NULL else row$direction
+  lines <- cli::cli_format_method({
+    cli::cli_rule(left = "cier_cutoff_spec")
+    cli::cli_text("Method: {x$method} -- cuts at {headline}.")
+    cli::cli_text("{rate_line}")
+    cli::cli_text("Ties at the cutoff: {tie}.")
+    if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
+    if (row$seeded) {
+      cli::cli_text("Draws random numbers: pass the index's {.arg seed} to fix it.")
+    }
+    cli::cli_alert_info("Pass as {.code cutoff =} to an index or {.fn cier_screen}.")
+  })
+  cat(lines, sep = "\n")
+  cat("\n")
+  invisible(x)
+}

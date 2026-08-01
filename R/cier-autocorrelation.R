@@ -89,7 +89,8 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' @template share-cutoff
 #' @param cutoff Optional **literal** cutoff on the autocorrelation magnitude, in
 #'   `[0, 1]`, supplied instead of `share`; scores at or above it are flagged. Or
-#'   `"none"` for scores with no cutoff at all.
+#'   `"none"` for scores with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'

@@ -28,7 +28,8 @@ to \code{ceiling(frac * pages)}. \code{NULL} (default) uses count \code{1}. Mutu
 with \code{cutoff}.}
 
 \item{cutoff}{Optional literal rapid-page count, a whole number in \verb{[1, pages]}.
-Mutually exclusive with \code{frac}. Or \code{"none"} for scores with no cutoff at all.}
+Mutually exclusive with \code{frac}. Or \code{"none"} for scores with no cutoff at all,
+or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

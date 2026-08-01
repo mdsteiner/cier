@@ -26,7 +26,8 @@ exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff on the score, a number in \verb{[0, 1]};
 respondents at or above it are flagged. Or \code{"none"} for scores with no cutoff at
-all -- which skips the Monte-Carlo null, most of the cost of this call.}
+all -- which skips the Monte-Carlo null, most of the cost of this call. Or a
+\code{\link[=cier_cutoff]{cier_cutoff()}} spec, to cut by a named rule instead.}
 
 \item{seed}{Optional integer making the Monte-Carlo null reproducible; applied
 locally and restores the session's random state. \code{NULL} (default) draws from the

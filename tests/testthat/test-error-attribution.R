@@ -45,6 +45,7 @@ keyed_items <- function(max = 5L) blocked_items(2L, 3L, max, reverse_keyed = FAL
 error_cases <- list(
   cier_attention             = function() cier_attention("nope", list(1)),
   cier_autocorrelation       = function() cier_autocorrelation(bad_matrix()),
+  cier_cutoff                = function() cier_cutoff("nope"),
   cier_even_odd              = function() cier_even_odd(bad_matrix(), keyed_items()),
   cier_flagged_cases         = function() cier_flagged_cases(1),
   cier_gnormed               = function() cier_gnormed(bad_matrix(), keyed_items()),

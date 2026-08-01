@@ -61,10 +61,18 @@ moved (tune via \code{control}).
 A per-index \code{control} entry setting \code{share}, a literal \code{cutoff}, or another cutoff
 knob (\code{frac_median}, \code{cutoff_method}) wins.}
 
-\item{cutoff}{Optional \code{"none"} for score-only mode: run every selected index for its
-\verb{$value} and resolve no cutoff (see \emph{Scores without cutoffs} above). \code{NULL}
-(default) resolves each index's cutoff as usual. No other value is accepted here --
-a literal threshold, or score-only for a single index, goes through \code{control}.}
+\item{cutoff}{Optional battery-wide cutoff mode. \code{"none"} runs every selected index
+for its \verb{$value} and resolves no cutoff (see \emph{Scores without cutoffs} above); a
+\code{\link[=cier_cutoff]{cier_cutoff()}} spec cuts every selected index by one named rule, including the
+indices whose own default is something else -- so
+\code{cutoff = cier_cutoff("percentile", share = 0.10)} puts longstring, Mahalanobis
+and Gnormed on the same review budget as the rest, which \code{share} alone does not.
+A spec some selected index cannot honour is a typed error naming it, raised before
+anything runs. \code{NULL} (default) resolves each index's cutoff as usual. A bare
+number is not accepted: the indices are on unrelated scales (a run length, a
+correlation, a squared distance, seconds), so one threshold across them is not a
+quantity that exists -- put a literal threshold, or score-only for a single index,
+through \code{control}.}
 
 \item{rule}{How a respondent's votes become a verdict in \verb{$evidence$status}:
 \code{"any"} (default) flags at one vote, \code{"k_of_eligible"} at \code{k} of the votes able to
@@ -349,5 +357,8 @@ careless respondents in web-based questionnaires: Which method to use?
 \seealso{
 The index functions \code{\link[=cier_longstring]{cier_longstring()}}, \code{\link[=cier_irv]{cier_irv()}},
 \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}}, \code{\link[=cier_ht]{cier_ht()}}
+
+Other orchestration:
+\code{\link[=cier_cutoff]{cier_cutoff()}}
 }
 \concept{orchestration}

@@ -55,7 +55,8 @@
 #' @template share-cutoff
 #' @param cutoff Optional literal correlation cutoff, a finite number in `[-1, 1]`;
 #'   respondents at or above it are flagged. Mutually exclusive with `share`. Or `"none"`
-#'   for scores with no cutoff at all.
+#'   for scores with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #' @param reference Optional clean source for pair discovery only (scoring always uses
 #'   the full `responses`). `NULL` (default) self-pairs on `responses`. Otherwise a
 #'   logical mask (length `nrow(responses)`) or integer row indices selecting a clean

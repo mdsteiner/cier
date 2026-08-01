@@ -77,7 +77,8 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 #'   `0.001`, else a number in `(0, 1)` giving cutoff `qchisq(1 - alpha, df = p)`.
 #'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on D², a finite number `>= 0`; respondents
-#'   at or above it are flagged. Or `"none"` for scores with no cutoff at all.
+#'   at or above it are flagged. Or `"none"` for scores with no cutoff at all, or a
+#'   [cier_cutoff()] spec, to cut by a named rule instead.
 #'
 #' @template return-cier-index
 #'
@@ -114,7 +115,16 @@ cier_mahalanobis <- function(responses, alpha = NULL, cutoff = NULL) {
   if (cutoff_none(cutoff)) {
     return(score_only_index(res$value, row))
   }
-  cutoff_value <- if (!is.null(cutoff)) {
+  # The chi-square reference needs this index's df, so a spec naming it resolves through
+  # a bridge rather than from the score vector.
+  resolved <- spec_cutoff(cutoff, res$value, row, call = call,
+                          bridges = list(chisq = function(rate) {
+                            resolve_cutoff(method = "chisq", df = ncol(responses),
+                                           alpha = rate, call = call)
+                          }))
+  cutoff_value <- if (!is.null(resolved)) {
+    resolved$cutoff
+  } else if (!is.null(cutoff)) {
     cutoff
   } else {
     resolve_cutoff(method = row$default_cutoff_method, df = ncol(responses),
@@ -123,5 +133,6 @@ cier_mahalanobis <- function(responses, alpha = NULL, cutoff = NULL) {
   }
   flag_and_assemble(res$value, cutoff_value, row, cutoff, "chisq",
                     if (is.null(alpha)) row$default_cutoff_value else alpha,
-                    call = call)
+                    tie = resolved_tie(resolved),
+                    provenance = resolved$provenance, call = call)
 }

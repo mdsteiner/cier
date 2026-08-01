@@ -36,7 +36,8 @@ realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional \strong{literal} cutoff on the autocorrelation magnitude, in
 \verb{[0, 1]}, supplied instead of \code{share}; scores at or above it are flagged. Or
-\code{"none"} for scores with no cutoff at all.}
+\code{"none"} for scores with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

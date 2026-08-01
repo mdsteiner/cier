@@ -28,7 +28,8 @@ quality, and controls no false-positive rate. Ties at the cutoff push the
 realised flag rate above \code{share}. Mutually exclusive with \code{cutoff}.}
 
 \item{cutoff}{Optional literal cutoff in \verb{[-1, 1]}; respondents at or above it are
-flagged. Or \code{"none"} for scores with no cutoff at all.}
+flagged. Or \code{"none"} for scores with no cutoff at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

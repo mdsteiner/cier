@@ -69,9 +69,11 @@
 #'   Mutually exclusive with `cutoff`.
 #' @param cutoff Optional literal cutoff on the scalability coefficient, a finite
 #'   number in `[-1, 1]`; respondents at or below it are flagged. Overrides `method`.
-#'   Or `"none"` for scores with no cutoff at all.
+#'   Or `"none"` for scores with no cutoff at all. Or a [cier_cutoff()] spec, to
+#'   cut by a named rule instead.
 #' @param method Cutoff strategy, `"percentile"` (default) or `"mc_null"` (see
-#'   Details). Ignored when a literal `cutoff` is supplied.
+#'   Details). Ignored when `cutoff` is supplied -- a literal threshold or a
+#'   [cier_cutoff()] spec names the strategy itself.
 #' @param seed Optional integer making the `mc_null` null reproducible. `NULL`
 #'   (default) draws from the ambient random stream (null cutoff and flags vary call to
 #'   call); a non-`NULL` seed is applied locally and restores the session's random
@@ -125,19 +127,26 @@ cier_ht <- function(responses, items, share = NULL, cutoff = NULL,
     return(score_only_index(res$value, row))
   }
   # Percentile resolves via resolve_index_cutoff (override = NULL); mc_null and a
-  # literal `cutoff` are passed as explicit overrides, the latter taking precedence.
+  # literal `cutoff` are passed as explicit overrides, the latter taking precedence. A
+  # cutoff spec travels as the override too, and resolve_index_cutoff resolves it --
+  # through this bridge when the spec names the Monte-Carlo null, which needs the scored
+  # block rather than the score vector.
+  bridges <- list(mc_null = function(rate) {
+    resolve_ht_cutoff(res, rate, seed, call = call)
+  })
   override <- NULL
   provenance <- NULL
   if (!is.null(cutoff)) {
     override <- cutoff
   } else if (identical(method, "mc_null")) {
-    # `share` doubles as this null's nominal, so under mc_null alone it is a calibrated
-    # level rather than a budget. Splitting it off as `alpha` waits on the cutoff spec,
-    # which will carry both knobs -- one wrapper argument cannot be both names.
+    # `share` doubles as this null's nominal, so on THIS path alone it is a calibrated
+    # level rather than a budget -- one wrapper argument cannot be both names. The name
+    # that says which is meant lives on the spec instead:
+    # `cutoff = cier_cutoff("mc_null", alpha = )` resolves through `bridges` above.
     level <- if (is.null(share)) row$default_cutoff_value else share
     override <- resolve_ht_cutoff(res, level, seed, call = call)
     provenance <- list(method = "mc_null", rate = level)
   }
   resolve_index_cutoff(res$value, row, share, override, provenance = provenance,
-                       call = call)
+                       bridges = bridges, call = call)
 }

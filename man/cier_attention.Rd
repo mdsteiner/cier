@@ -16,7 +16,8 @@ non-empty numeric vector of the value(s) that pass check \code{j}.}
 
 \item{cutoff}{Optional whole-number failed-check count in \verb{[1, ncol(checks)]};
 \code{NULL} (default) flags any failed check. Or \code{"none"} for scores with no cutoff
-at all.}
+at all. Or a \code{\link[=cier_cutoff]{cier_cutoff()}} spec, to
+cut by a named rule instead.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on

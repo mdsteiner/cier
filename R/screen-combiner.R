@@ -261,22 +261,57 @@ screen_apply_share <- function(control, selected, share, call) {
   control
 }
 
-# Battery-wide score-only mode: splice `cutoff = "none"` into every selected index, so the
-# screen scores the whole battery and resolves no cutoff anywhere. Unlike `share` this is a
-# mode, not a tuning -- a per-index cutoff knob would leave half the battery flagging, so
-# the clash is a typed error rather than a silent per-index win.
-screen_apply_score_only <- function(control, selected, cutoff, call) {
+# Reject a battery-wide cutoff spec that some selected index cannot honour, before any
+# index runs -- a spec is checked per index at resolution, and dying on the tenth member
+# after nine have been scored is a worse answer than refusing the call.
+screen_check_cutoff_spec <- function(spec, selected, call) {
+  usable <- vapply(selected, function(m) {
+    spec$method %in% index_cutoff_methods(cier_method_spec(m))
+  }, logical(1L))
+  if (all(usable)) {
+    return(invisible(NULL))
+  }
+  bad <- selected[!usable]
+  cier_abort(
+    "cier_error_input",
+    c("{.val {spec$method}} cannot cut {cli::qty(bad)}{?this index/these \\
+       indices}: {.val {bad}}.",
+      "i" = "A rule defined for one tail cannot cut the other, and a rule bound to \\
+             one index cannot cut another.",
+      "i" = "Narrow the battery with {.arg methods}, or set the rule on individual \\
+             indices through {.arg control}."),
+    data = list(arg = "cutoff", observed = bad), call = call
+  )
+}
+
+# Battery-wide cutoff mode: splice `cutoff` into every selected index, so the whole
+# battery either scores without cutting (`"none"`) or cuts by one named rule (a
+# cier_cutoff() spec). Unlike `share` this is a mode, not a tuning -- a per-index
+# cutoff knob would leave half the battery on a different rule, so the clash is a typed
+# error rather than a silent per-index win.
+#
+# A bare number is refused: the indices are on unrelated scales (a run length, a
+# correlation, a squared distance, seconds), so one threshold across them is not a
+# quantity that exists. Per-index thresholds go through `control`.
+screen_apply_cutoff <- function(control, selected, cutoff, call) {
   if (is.null(cutoff)) {
     return(control)
   }
-  if (!cutoff_none(cutoff)) {
+  if (!cutoff_none(cutoff) && !is_cier_cutoff_spec(cutoff)) {
     cier_abort(
       "cier_error_input",
-      c("{.arg cutoff} must be {.code NULL} or the string {.val none}.",
+      c("{.arg cutoff} must be {.code NULL}, the string {.val none}, or a \\
+         {.fn cier_cutoff} spec.",
         "i" = "{.code cutoff = \"none\"} scores every index and resolves no \\
-               cutoff; a per-index threshold goes through {.arg control}."),
+               cutoff; a cutoff spec cuts every index by one rule.",
+        "i" = "A single literal threshold has no meaning across indices on \\
+               different scales -- put one through {.arg control}."),
       data = list(arg = "cutoff", observed = cutoff), call = call
     )
+  }
+  score_only <- cutoff_none(cutoff)
+  if (!score_only) {
+    screen_check_cutoff_spec(cutoff, selected, call)
   }
   for (m in selected) {
     clash <- cutoff_args_set(control[[m]], .cier_cutoff_args)
@@ -285,15 +320,19 @@ screen_apply_score_only <- function(control, selected, cutoff, call) {
         "cier_error_input",
         # qty() per element: cli resolves plurals within one message element, so the
         # second bullet needs its own quantity.
-        c("{.arg cutoff} {.val none} conflicts with the {.arg control} \\
+        c("The battery-wide {.arg cutoff} conflicts with the {.arg control} \\
            {cli::qty(clash)}entr{?y/ies} for {.val {m}}: {.val {clash}}.",
-          "i" = "Score-only mode resolves no cutoff at all -- drop the \\
-                 {cli::qty(clash)}per-index cutoff argument{?s}, or drop \\
-                 {.arg cutoff}."),
+          "i" = if (score_only) {
+            "Score-only mode resolves no cutoff at all -- drop the \\
+             {cli::qty(clash)}per-index cutoff argument{?s}, or drop {.arg cutoff}."
+          } else {
+            "One rule cuts the whole battery -- drop the \\
+             {cli::qty(clash)}per-index cutoff argument{?s}, or drop {.arg cutoff}."
+          }),
         data = list(arg = "cutoff", method = m, observed = clash), call = call
       )
     }
-    control[[m]] <- c(control[[m]], list(cutoff = "none"))
+    control[[m]] <- c(control[[m]], list(cutoff = cutoff))
   }
   control
 }
@@ -600,6 +639,13 @@ screen_null_rate <- function(groups, vote_group, control) {
     }
     row <- cier_method_spec(members)
     args <- control[[members]]
+    # A cutoff spec IS the strategy in force, so read the nominal off it; only the
+    # null-referenced rules carry one, and a percentile spec is as tautological as the
+    # default percentile.
+    if (is_cier_cutoff_spec(args$cutoff)) {
+      spec <- args$cutoff
+      return(if (spec$method %in% c("chisq", "mc_null")) spec$rate else NA_real_)
+    }
     # Honour a control `method` override (Ht's opt-in "mc_null"), not just the static
     # default -- else a control-calibrated Ht vote is mis-reported as percentile.
     method <- args$method %||% row$default_cutoff_method
