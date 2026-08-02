@@ -438,6 +438,31 @@ screen_index_lines <- function(x) {
   c("", "Per-index flags (transparent; not independent votes):", body)
 }
 
+# One line per index whose cutoff has respondents sitting exactly ON it -- the tie mass
+# the `tie` comparator decides. Omitted entirely when no index has one, which is the
+# common case on a continuous score. Without it the per-index counts above look settled
+# where they are one argument away from moving: a bounded index cutting at its own extreme
+# (the longest-string cut landing on the scale maximum) can put a large group either side.
+screen_tie_lines <- function(x) {
+  if (length(x$indices) == 0L) {
+    return(character(0L))
+  }
+  tied <- vapply(x$indices, function(ix) sum(index_boundary(ix), na.rm = TRUE),
+                 integer(1L))
+  live <- names(tied)[tied > 0L]
+  if (length(live) == 0L) {
+    return(character(0L))
+  }
+  body <- vapply(live, function(m) {
+    ix <- x$indices[[m]]
+    n_scored <- sum(!is.na(ix$value))
+    disp <- cutoff_display(ix$cutoff)
+    sprintf("  %-26s %d / %d sit exactly at %s%s (%s)", m, tied[[m]], n_scored,
+            disp$mark, format(disp$value), tie_side_word(ix$tie))
+  }, character(1L), USE.NAMES = FALSE)
+  c("", "Tie mass at the cutoff (the `tie` rule decides these; see ?cier_cutoff):", body)
+}
+
 # "<reason> (n_used available, n_required needed)" -- the count clause only where the
 # abstention is about a score count. "%.0f" not "%d": the counts are doubles (a percentile
 # n_required can exceed the integer range; see screen_unresolved_row).
@@ -566,6 +591,7 @@ print.cier_screen <- function(x, ...) {
   body <- c(
     screen_header_line(x),
     screen_index_lines(x),
+    screen_tie_lines(x),
     screen_notes_lines(x$notes, x$unresolved),
     screen_evidence_lines(x),
     screen_agreement_lines(x$agreement, x$n_respondents, ncol(x$votes)),
@@ -601,22 +627,28 @@ summary.cier_screen <- function(object, ...) {
 #' `mean(flagged, na.rm = TRUE)` is a flag rate over the respondents an index actually
 #' cut.
 #'
+#' `boundary` marks the respondents sitting exactly *on* an index's cutoff -- the tie mass
+#' the `tie` comparator decides, and the flags that would move if it were set the other
+#' way (see [cier_cutoff()]). It is `NA` wherever `flagged` is.
+#'
 #' @param x A `cier_screen` object.
 #' @param ... Ignored.
 #' @return A tidy long data frame with one row per respondent x index: columns
-#'   `respondent`, `method`, `value`, `flagged`, and `vote_group`.
+#'   `respondent`, `method`, `value`, `flagged`, `boundary`, and `vote_group`.
 #' @export
 as.data.frame.cier_screen <- function(x, ...) {
   if (length(x$indices) == 0L) {
     return(data.frame(respondent = integer(0L), method = character(0L),
                       value = numeric(0L), flagged = logical(0L),
-                      vote_group = character(0L), stringsAsFactors = FALSE))
+                      boundary = logical(0L), vote_group = character(0L),
+                      stringsAsFactors = FALSE))
   }
   n <- x$n_respondents
   pieces <- lapply(names(x$indices), function(m) {
     ix <- x$indices[[m]]
     data.frame(respondent = seq_len(n), method = m, value = ix$value,
-               flagged = ix$flagged, vote_group = unname(x$vote_group[[m]]),
+               flagged = ix$flagged, boundary = index_boundary(ix),
+               vote_group = unname(x$vote_group[[m]]),
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, pieces)

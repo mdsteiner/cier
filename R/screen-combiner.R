@@ -228,10 +228,13 @@ screen_no_pairs_note <- function(data) {
   )
 }
 
-# Every per-index argument that sets a cutoff. Splicing a battery-wide knob alongside one
-# of them would trip the wrapper's mutually-exclusive guard.
+# Every per-index argument that decides a cutoff: the ones that set it, plus `grid` /
+# `n_grid`, which choose the curve a knee is read off and so decide where it lands.
+# Splicing a battery-wide knob alongside any of them would trip the wrapper's
+# mutually-exclusive guard -- and a battery-wide spec carries its own grid, so a per-index
+# one is a second answer to a question already answered.
 .cier_cutoff_args <- c("share", "alpha", "frac", "frac_median", "cutoff_method",
-                       "cutoff")
+                       "cutoff", "grid", "n_grid")
 
 # Which of `which` the control entry `args` actually sets: `cutoff_method = "percentile"`
 # names a knob without setting a cutoff, so it does not count.

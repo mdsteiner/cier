@@ -71,9 +71,18 @@
     "lower",
     NA_character_
   ),
-  # No shipped selector walks a sorted score curve on a grid yet, so cier_cutoff()
-  # refuses `grid` / `n_grid` outright; the curve selectors turn this on.
-  supports_grid = rep(FALSE, 7L),
+  # Whether the selector walks a sorted score curve, and so must declare the grid it
+  # walks it on. `chord` is the only one today; a selector with this FALSE refuses
+  # `grid` / `n_grid` outright rather than accepting a knob it would ignore.
+  supports_grid = c(
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    TRUE,
+    FALSE,
+    FALSE
+  ),
   seeded = c(
     FALSE,
     FALSE,
@@ -102,7 +111,7 @@
     "",
     "",
     "too_few_items;too_few_complete;too_few_varying;degenerate_null",
-    "too_few_scores;constant_scores",
+    "too_few_scores;constant_scores;too_few_grid_points",
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -132,9 +141,12 @@
 )
 
 # The resolver behind each selector, keyed by method: one function of the argument
-# bundle resolve_cutoff() assembles, returning a scalar cutoff (NA_real_ on abstention).
-# NULL where the selector is not resolvable from a value vector -- the person-fit
-# Monte-Carlo null resolves at its bridge from the scored response block.
+# bundle resolve_cutoff_record() assembles, returning a scalar cutoff (NA_real_ on
+# abstention) -- or, for a selector that walks a sorted curve, the record form
+# list(cutoff, grid, n_grid) carrying the grid it realised. as_cutoff_record() normalises
+# the two, so only a curve selector pays for the extra shape. NULL where the selector is
+# not resolvable from a value vector -- the person-fit Monte-Carlo null resolves at its
+# bridge from the scored response block.
 .cier_cutoff_resolvers <- list(
   percentile      = function(a) {
     resolve_percentile_cutoff(a$values, a$direction, a$share, a$call)
@@ -142,7 +154,9 @@
   fixed           = function(a) resolve_fixed_cutoff(a$value, a$n_items),
   chisq           = function(a) as.numeric(stats::qchisq(1 - a$alpha, df = a$df)),
   mc_null         = NULL,
-  chord           = function(a) resolve_chord_cutoff(a$values, call = a$call),
+  chord           = function(a) {
+    resolve_chord_cutoff(a$values, a$grid, a$n_grid, a$tie, call = a$call)
+  },
   median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)
 )

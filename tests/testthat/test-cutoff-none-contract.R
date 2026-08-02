@@ -131,6 +131,11 @@ test_that("cutoff = 'none' keeps the score and resolves no cutoff (every index)"
                      info = paste(r$id, "cutoff_method"))
     expect_identical(out$cutoff_rate, NA_real_, info = paste(r$id, "cutoff_rate"))
     expect_identical(out$tie, NA_character_, info = paste(r$id, "tie"))
+    # No resolver ran, so no curve was walked and there is no realised grid either.
+    expect_identical(out$grid, NA_character_, info = paste(r$id, "grid"))
+    expect_identical(out$n_grid, NA_integer_, info = paste(r$id, "n_grid"))
+    # And nobody was compared to anything, so no respondent is "on the cutoff".
+    expect_true(all(is.na(index_boundary(out))), info = paste(r$id, "boundary"))
     expect_true(all(is.na(out$flagged)), info = paste(r$id, "flagged all NA"))
     expect_length(out$flagged, length(out$value))
     expect_identical(cier_flagged_cases(out), integer(0L),
@@ -246,6 +251,10 @@ test_that("every abstaining resolver keeps its provenance, so none reads as scor
     expect_true(is.na(out$cutoff), info = paste(k, "abstained"))
     expect_identical(out$cutoff_method, expected[[k]], info = paste(k, "provenance"))
     expect_false(is_score_only(out), info = paste(k, "not score-only"))
+    # The strategy survives an abstention; the REALISED grid cannot, because nothing was
+    # walked. An abstaining curve selector reporting a grid would be reporting fiction.
+    expect_identical(out$grid, NA_character_, info = paste(k, "grid"))
+    expect_identical(out$n_grid, NA_integer_, info = paste(k, "n_grid"))
   }
 })
 

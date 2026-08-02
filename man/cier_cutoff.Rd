@@ -25,15 +25,26 @@ Accepted by \code{"percentile"} only; \code{NULL} (default) uses \code{0.05}.}
 \item{alpha}{Calibrated level for a reference distribution, a number in \verb{(0, 1)}.
 Accepted by \code{"chisq"} (\code{0.001} by default) and \code{"mc_null"} (\code{0.05}).}
 
-\item{grid, n_grid}{How to thin a sorted score curve before walking it, for the
-selectors that walk one. No shipped selector does yet, so supplying either is a
-typed error.}
+\item{grid}{Which sorted score curve a curve rule walks: \code{"all"} every finite score
+(default), \code{"unique"} the distinct scores, \code{"thin"} \code{n_grid} evenly spaced ranks.
+Accepted by \code{"chord"} only; on any other method it is a typed error, since there is
+no curve to grid.}
+
+\item{n_grid}{Points to thin to, a whole number of at least 3. Meaningful only with
+\code{grid = "thin"} (\code{2000} by default); supplying it alongside another grid is a typed
+error rather than a knob that does nothing. Thinning a curve with fewer than \code{n_grid}
+scores keeps all of them, and the realised point count -- not the request -- is what
+the index records.}
 
 \item{tie}{How a respondent sitting exactly \emph{on} the cutoff is treated:
 \code{"inclusive"} flags them (\code{>=} / \code{<=}), \code{"strict"} does not (\code{>} / \code{<}). \code{NULL}
 (default) leaves the index's own default, \code{"inclusive"}. It matters whenever scores
 pile up on the cut -- a bounded index with a point mass at its extreme can put a
-large tie group on one side or the other.}
+large tie group on one side or the other. On the bundled \code{bfi_careless} data a 2.5\%
+budget puts the longest-string cut on the scale maximum (44), where 18 perfect
+straightliners sit exactly: \code{"inclusive"} flags all 18, \code{"strict"} flags nobody at
+all. \code{print()} and \code{summary()} report that tie mass beside the cutoff, so the choice
+is never silent.}
 
 \item{gate}{Whether to check the score distribution has the shape the method assumes
 before letting it cut. No gate is implemented yet, so \code{TRUE} is a typed error;
@@ -87,6 +98,18 @@ abstains on a signed score whose sample median is zero or below -- use a \code{s
 tail there.
 }
 
+\strong{A curve rule is under-specified without a grid.} \code{"chord"} reads the shape of the
+sorted score curve, and \emph{which} curve it reads is a choice: every finite score
+(\code{grid = "all"}, the default), the distinct scores (\code{"unique"}), or \code{n_grid} evenly
+spaced ranks (\code{"thin"} -- roughly what you would get by reading the knee off a plot).
+These are three different curves, and the same rule lands in a different place on each.
+On one public 874,434-respondent Big Five sample the chord knee cuts between 5.9\% and
+13.5\% of respondents, and the Kneedle rule between 0.2\% and 6.5\%, by grid choice alone
+-- so two researchers following the same published recommendation, one passing all the
+scores and one passing a plotting grid, can differ by an order of magnitude. cier
+therefore records the grid it actually walked on every index it cuts this way; you can
+read it back with \code{print()} or \code{summary()}.
+
 \strong{\code{share} and \code{alpha} are different quantities.} \code{share} is a review budget: the
 cutoff is a quantile of \emph{these} scores, so it cuts that share of this sample whatever
 the sample's quality, and it controls no false-positive rate. \code{alpha} is a level read
@@ -111,6 +134,15 @@ cier_cutoff("percentile", share = 0.10)
 
 # The chord knee -- let the data place the cut -- on an upper-tail index.
 cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord"))
+
+# The same knee read off the distinct scores instead of all of them. The grid
+# is part of the rule, and the printed cutoff records which one was walked.
+cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord", grid = "unique"))
+
+# Ties at the cutoff: a 2.5\% budget puts the longest-string cut on the scale
+# maximum, where 18 perfect straightliners sit. "strict" flags none of them.
+cier_longstring(bfi_careless[, 1:44],
+                cutoff = cier_cutoff("percentile", share = 0.025))
 
 # The same rule across the whole battery, including the indices whose own
 # default is not a percentile.

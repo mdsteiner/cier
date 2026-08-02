@@ -16,13 +16,20 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   # interchangeable; the vocabulary is what keeps them apart.
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
   expect_identical(cier_cutoff_statuses(),
-                   c("too_few_scores", "constant_scores", "no_finite_values",
-                     "nonpositive_median", "too_few_items", "too_few_complete",
-                     "too_few_varying", "degenerate_null"))
+                   c("too_few_scores", "constant_scores", "too_few_grid_points",
+                     "no_finite_values", "nonpositive_median", "too_few_items",
+                     "too_few_complete", "too_few_varying", "degenerate_null"))
 })
 
 test_that("flag-direction vocabulary is upper/lower", {
   expect_identical(cier_flag_directions(), c("upper", "lower"))
+})
+
+test_that("the evaluation-grid vocabulary defaults to every score", {
+  # Element [1] is the default, and "all" is today's behaviour: turning the grid on did
+  # not move any existing cutoff.
+  expect_identical(cier_cutoff_grids(), c("all", "unique", "thin"))
+  expect_identical(cier_cutoff_grid_points(), 2000L)
 })
 
 test_that("accessors are pure (return a fresh copy each call)", {

@@ -476,6 +476,77 @@ test_that("cutoff_method = 'chord' is mutually exclusive with share and with cut
   expect_no_error(cier_lazr(x, cutoff_method = "percentile", share = 0.1))
 })
 
+test_that("the wrapper's grid is the spec's grid, cutoff for cutoff", {
+  # Two spellings of one rule, so they must agree on the number AND on the provenance
+  # they record; anything else is a second implementation of the same selector.
+  x <- lazr_fixture(n = 80L, p = 24L)
+  for (g in list(list(grid = "all"), list(grid = "unique"),
+                 list(grid = "thin", n_grid = 20L))) {
+    a <- suppressWarnings(
+      do.call(cier_lazr, c(list(x, cutoff_method = "chord"), g))
+    )
+    b <- suppressWarnings(
+      cier_lazr(x, cutoff = do.call(cier_cutoff, c(list("chord"), g)))
+    )
+    info <- g$grid
+    expect_identical(a$cutoff, b$cutoff, info = info)
+    expect_identical(a$flagged, b$flagged, info = info)
+    expect_identical(a$grid, g$grid, info = info)
+    expect_identical(a$grid, b$grid, info = info)
+    expect_identical(a$n_grid, b$n_grid, info = info)
+  }
+  # The default is "all" -- turning the knob on moved no existing cutoff.
+  expect_identical(suppressWarnings(cier_lazr(x, cutoff_method = "chord")),
+                   suppressWarnings(cier_lazr(x, cutoff_method = "chord",
+                                              grid = "all")))
+})
+
+test_that("the grid needs cutoff_method = 'chord', on every other cutoff path", {
+  # A grid picks the curve a knee is read off, so on a percentile / literal / score-only
+  # / spec-driven call there is no curve to pick -- and a spec carries its own grid,
+  # which honouring the wrapper's would silently override.
+  x <- lazr_fixture(n = 40L, p = 16L)
+  for (extra in list(list(), list(share = 0.1), list(cutoff = 0.5),
+                     list(cutoff = "none"),
+                     list(cutoff = cier_cutoff("chord", grid = "unique")))) {
+    err <- expect_error(
+      do.call(cier_lazr, c(list(x, grid = "unique"), extra)),
+      class = "cier_error_input"
+    )
+    expect_identical(cier_condition_data(err)$arg, "grid")
+    # `observed` is the knob that caused it, as everywhere else in the package -- NOT
+    # `cutoff_method`, which on the spec / literal / score-only paths is only its own
+    # untouched default and would report "percentile" for a call that named chord.
+    expect_identical(cier_condition_data(err)$observed, "grid")
+    err2 <- expect_error(do.call(cier_lazr, c(list(x, n_grid = 100L), extra)),
+                         class = "cier_error_input")
+    expect_identical(cier_condition_data(err2)$observed, "n_grid")
+    err3 <- expect_error(
+      do.call(cier_lazr, c(list(x, grid = "unique", n_grid = 100L), extra)),
+      class = "cier_error_input"
+    )
+    expect_identical(cier_condition_data(err3)$observed, c("grid", "n_grid"))
+  }
+})
+
+test_that("the wrapper's grid knobs are validated exactly as the spec's are", {
+  x <- lazr_fixture(n = 40L, p = 16L)
+  expect_error(cier_lazr(x, cutoff_method = "chord", grid = "coarse"),
+               class = "cier_error_input")
+  # `n_grid` sizes the thinning and nothing else, so it is refused beside another grid
+  # rather than silently ignored.
+  expect_error(cier_lazr(x, cutoff_method = "chord", n_grid = 100L),
+               class = "cier_error_input")
+  expect_error(cier_lazr(x, cutoff_method = "chord", grid = "unique", n_grid = 100L),
+               class = "cier_error_input")
+  # Two points cannot bend.
+  expect_error(cier_lazr(x, cutoff_method = "chord", grid = "thin", n_grid = 2L),
+               class = "cier_error_input")
+  # ... and the default point count is the declared one.
+  out <- suppressWarnings(cier_lazr(x, cutoff_method = "chord", grid = "thin"))
+  expect_identical(out$n_grid, sum(is.finite(out$value)))   # thinner than the data
+})
+
 test_that("an unknown cutoff_method is a typed input error", {
   x <- lazr_fixture(n = 12L)
   expect_error(cier_lazr(x, cutoff_method = "kneedle"), class = "cier_error_input")

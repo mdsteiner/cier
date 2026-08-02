@@ -13,7 +13,7 @@
 }
 \value{
 A tidy long data frame with one row per respondent x index: columns
-\code{respondent}, \code{method}, \code{value}, \code{flagged}, and \code{vote_group}.
+\code{respondent}, \code{method}, \code{value}, \code{flagged}, \code{boundary}, and \code{vote_group}.
 }
 \description{
 Coerce a cier screen to a data frame
@@ -24,4 +24,8 @@ it could not, or because \code{cutoff = "none"} asked for none -- contributes \c
 \code{FALSE}: nobody was evaluated against it. The frame is therefore self-describing, and
 \code{mean(flagged, na.rm = TRUE)} is a flag rate over the respondents an index actually
 cut.
+
+\code{boundary} marks the respondents sitting exactly \emph{on} an index's cutoff -- the tie mass
+the \code{tie} comparator decides, and the flags that would move if it were set the other
+way (see \code{\link[=cier_cutoff]{cier_cutoff()}}). It is \code{NA} wherever \code{flagged} is.
 }

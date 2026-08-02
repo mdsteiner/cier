@@ -4,7 +4,14 @@
 \alias{cier_lazr}
 \title{Laz.R first-order Markov predictability C/IER index}
 \usage{
-cier_lazr(responses, share = NULL, cutoff = NULL, cutoff_method = "percentile")
+cier_lazr(
+  responses,
+  share = NULL,
+  cutoff = NULL,
+  cutoff_method = "percentile",
+  grid = NULL,
+  n_grid = NULL
+)
 }
 \arguments{
 \item{responses}{Numeric matrix (or data.frame / tibble, coerced internally) of
@@ -29,6 +36,14 @@ sorted scores -- the score of maximum distance below the chord joining the lowes
 and highest score, the rule Biemann et al.'s companion app deploys. \code{"chord"}
 abstains (\code{NA} cutoff, with a warning) when fewer than three finite scores remain
 or all scores are equal, and is mutually exclusive with \code{share} and \code{cutoff}.}
+
+\item{grid, n_grid}{Which sorted score curve \code{cutoff_method = "chord"} reads its knee
+off: \code{"all"} every finite score (the default), \code{"unique"} the distinct scores, or
+\code{"thin"} \code{n_grid} evenly spaced ranks (\code{2000} by default, and only then). They need
+\code{cutoff_method = "chord"} -- on any other cutoff path there is no curve to grid, and
+supplying them is a typed error. The choice moves the cut, sometimes by a lot, so
+the grid actually walked is recorded on the result and shown by \code{print()}. See
+\code{\link[=cier_cutoff]{cier_cutoff()}} for the size of the effect.}
 }
 \value{
 A \code{cier_index}: a list with per-respondent \code{value} (numeric, \code{NA} on
@@ -57,6 +72,8 @@ sample-specific knee their companion app deploys: sort the scores, draw the chor
 the lowest to the highest, and cut at the score furthest below it). On a strongly
 bimodal sample the knee can flag a majority -- legitimate for a low-quality panel, but
 cier warns when it flags more than half; for a fixed top-tail share prefer \code{share}.
+The knee is read off a curve, and \code{grid} says which one -- a choice that moves the cut,
+so the grid walked is recorded on the result rather than left to the call.
 
 \strong{Integer anchors.} Laz.R is a first-order Markov chain over discrete anchors, so
 responses must be integer-coded (non-integer input errors). Invariant to anchor

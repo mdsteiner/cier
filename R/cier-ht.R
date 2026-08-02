@@ -145,7 +145,7 @@ cier_ht <- function(responses, items, share = NULL, cutoff = NULL,
     # `cutoff = cier_cutoff("mc_null", alpha = )` resolves through `bridges` above.
     level <- if (is.null(share)) row$default_cutoff_value else share
     override <- resolve_ht_cutoff(res, level, seed, call = call)
-    provenance <- list(method = "mc_null", rate = level)
+    provenance <- cutoff_provenance("mc_null", level)
   }
   resolve_index_cutoff(res$value, row, share, override, provenance = provenance,
                        bridges = bridges, call = call)

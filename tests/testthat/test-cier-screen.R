@@ -128,7 +128,8 @@ test_that("as.data.frame.cier_screen returns a tidy long table", {
   df <- as.data.frame(sc)
   expect_s3_class(df, "data.frame")
   expect_identical(names(df),
-                   c("respondent", "method", "value", "flagged", "vote_group"))
+                   c("respondent", "method", "value", "flagged", "boundary",
+                     "vote_group"))
   expect_identical(nrow(df), length(sc$indices) * 40L)
   expect_setequal(unique(df$method), names(sc$indices))
   # Cell content must match the source index object and the method-spec vote_group
@@ -136,6 +137,7 @@ test_that("as.data.frame.cier_screen returns a tidy long table", {
   irv_rows <- df[df$method == "cier_irv", ]
   expect_identical(irv_rows$value, sc$indices$cier_irv$value)
   expect_identical(irv_rows$flagged, sc$indices$cier_irv$flagged)
+  expect_identical(irv_rows$boundary, index_boundary(sc$indices$cier_irv))
   expect_true(all(irv_rows$vote_group == "straightlining"))
   expect_true(all(df$vote_group[df$method == "cier_even_odd"] == "consistency"))
   expect_true(all(df$vote_group[df$method == "cier_personal_reliability"] ==
@@ -1065,7 +1067,8 @@ test_that("when every selected index is skipped the screen is empty, not an erro
   df <- as.data.frame(sc)
   expect_identical(nrow(df), 0L)
   expect_identical(names(df),
-                   c("respondent", "method", "value", "flagged", "vote_group"))
+                   c("respondent", "method", "value", "flagged", "boundary",
+                     "vote_group"))
 })
 
 test_that("a single-respondent matrix screens without crashing", {

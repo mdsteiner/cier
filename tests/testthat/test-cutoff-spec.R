@@ -84,7 +84,11 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_chord_cutoff(c(0.4, 0.9))), "too_few_scores")
   expect_identical(status_of(resolve_chord_cutoff(rep(0.42, 50L))),
                    "constant_scores")
-  expect_setequal(declared("chord"), c("too_few_scores", "constant_scores"))
+  expect_identical(status_of(resolve_chord_cutoff(rep(c(1, 2), each = 25L),
+                                                  "unique")),
+                   "too_few_grid_points")
+  expect_setequal(declared("chord"),
+                  c("too_few_scores", "constant_scores", "too_few_grid_points"))
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
@@ -150,12 +154,35 @@ test_that("an unsupported knob is a typed error rather than a silent no-op", {
   # says otherwise -- the failure mode the spec exists to prevent.
   expect_error(cier_cutoff("percentile", grid = "unique"), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", n_grid = 500L), class = "cier_error_input")
-  expect_error(cier_cutoff("chord", grid = "all"), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", gate = TRUE), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", S = 1), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", tie = "loose"), class = "cier_error_input")
   # `gate = FALSE` IS the current behaviour, so it is accepted rather than refused.
   expect_false(cier_cutoff("percentile", gate = FALSE)$gate)
+})
+
+test_that("a curve rule always carries a declared grid, defaulted when unset", {
+  # The point of the column: a selector that reads the shape of a curve is
+  # under-specified without saying which curve, so the spec never leaves it blank.
+  s <- cier_cutoff("chord")
+  expect_identical(s$grid, "all")
+  expect_identical(s$n_grid, NA_integer_)     # nothing to thin
+  expect_identical(cier_cutoff("chord", grid = "unique")$grid, "unique")
+  thin <- cier_cutoff("chord", grid = "thin")
+  expect_identical(thin$n_grid, 2000L)        # the declared default
+  expect_identical(cier_cutoff("chord", grid = "thin", n_grid = 500L)$n_grid, 500L)
+  expect_error(cier_cutoff("chord", grid = "coarse"), class = "cier_error_input")
+  # `n_grid` sizes the thinning and nothing else; silently ignoring it elsewhere would
+  # leave the call saying one thing and the resolver doing another.
+  err <- expect_error(cier_cutoff("chord", n_grid = 500L), class = "cier_error_input")
+  expect_identical(cier_condition_data(err)$arg, "n_grid")
+  expect_error(cier_cutoff("chord", grid = "unique", n_grid = 500L),
+               class = "cier_error_input")
+  # Two points cannot bend, so they are not a grid a curve rule can be asked for.
+  expect_error(cier_cutoff("chord", grid = "thin", n_grid = 2L),
+               class = "cier_error_input")
+  expect_error(cier_cutoff("chord", grid = "thin", n_grid = 10.5),
+               class = "cier_error_input")
 })
 
 test_that("cier_cutoff refuses a method that is already an argument, or unknown", {
@@ -186,6 +213,27 @@ test_that("print names the method, what the level means, and the tie rule", {
   # A rate-free rule must not print a level it does not have.
   expect_match(r, "Level: none", fixed = TRUE)
   expect_match(r, "upper-tail indices only", fixed = TRUE)
+})
+
+test_that("print says which curve a grid-supporting rule will walk", {
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    a <- paste(capture.output(print(cier_cutoff("chord"))), collapse = " ")
+    u <- paste(capture.output(print(cier_cutoff("chord", grid = "unique"))),
+               collapse = " ")
+    t <- paste(capture.output(print(cier_cutoff("chord", grid = "thin",
+                                                n_grid = 500L))), collapse = " ")
+    p <- paste(capture.output(print(cier_cutoff("percentile"))), collapse = " ")
+  })
+  expect_match(a, "Grid: all -- walks every finite score.", fixed = TRUE)
+  expect_match(u, "Grid: unique -- walks the distinct scores.", fixed = TRUE)
+  # "up to": the spec has met no data, so the realised count can be smaller.
+  expect_match(t, "Grid: thin -- walks up to 500 evenly spaced ranks.", fixed = TRUE)
+  # A rule that walks no curve must not print a grid it does not have.
+  expect_false(grepl("Grid:", p, fixed = TRUE))
+  # Same fail-loudly convention as the headline switch beside it.
+  bad <- cier_cutoff("chord")
+  bad$grid <- "coarse"
+  expect_error(cutoff_spec_grid_line(bad), class = "cier_error_state")
 })
 
 # ---- a spec re-expresses the existing rules, cutoff for cutoff --------------
@@ -271,6 +319,91 @@ test_that("a spec's tie rule reaches the flags and is recorded", {
   # respondents rather than being a no-op on this fixture.
   expect_identical(strict$cutoff, loose$cutoff)
   expect_lt(sum(strict$flagged, na.rm = TRUE), sum(loose$flagged, na.rm = TRUE))
+})
+
+# ---- grid x tie: the two knobs that change the answer without changing the rule ----
+# Both are recorded on the index rather than left to the call site, because both move the
+# flag set on their own: the grid decides which curve a knee is read off (chord ranges
+# 5.85%-13.5% on one public sample by grid choice alone), the comparator decides which
+# side of the cut a tie mass falls on. The matrix runs every selector declaring
+# `supports_grid`, so a curve selector added without provenance fails here.
+
+test_that("every grid-supporting selector records grid x tie in its provenance", {
+  resp <- spec_matrix(200L)
+  specs <- cier_cutoff_specs()
+  curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
+  expect_identical(curve_methods, "chord")           # extend the fixture, not the loop
+  # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
+  # enough for the three grids to differ and repeat enough to put a mass on the cut.
+  grids <- list(list(grid = "all"), list(grid = "unique"),
+                list(grid = "thin", n_grid = 25L))
+  seen <- 0L
+  for (m in curve_methods) {
+    for (g in grids) {
+      for (tie in cier_flag_ties()) {
+        spec <- do.call(cier_cutoff, c(list(m), g, list(tie = tie)))
+        out <- suppressWarnings(cier_lazr(resp, cutoff = spec))
+        info <- paste(m, g$grid, tie)
+        expect_identical(out$grid, g$grid, info = info)
+        expect_identical(out$tie, tie, info = info)
+        # The REALISED count, not the request: thinning past the data keeps the data.
+        expect_true(out$n_grid <= sum(is.finite(out$value)), info = info)
+        expect_gte(out$n_grid, 3L)
+        expect_identical(out$cutoff_method, m, info = info)
+        # The comparator that produced the flags is the one recorded beside them.
+        expect_identical(out$flagged,
+                         apply_flag(out$value, out$cutoff, out$direction, tie),
+                         info = info)
+        seen <- seen + 1L
+      }
+    }
+  }
+  expect_identical(seen, length(curve_methods) * length(grids) * 2L)
+})
+
+test_that("the grid and the comparator each move the flag set on their own", {
+  # Neither is cosmetic: holding the tie rule fixed, the grid changes the cutoff; holding
+  # the grid fixed, the comparator changes the flags at an unchanged cutoff.
+  resp <- spec_matrix(200L)
+  by_grid <- lapply(c("all", "unique"), function(g) {
+    suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("chord", grid = g)))
+  })
+  expect_false(identical(by_grid[[1L]]$cutoff, by_grid[[2L]]$cutoff))
+  loose <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("chord")))
+  strict <- suppressWarnings(
+    cier_lazr(resp, cutoff = cier_cutoff("chord", tie = "strict"))
+  )
+  expect_identical(strict$cutoff, loose$cutoff)
+  expect_lt(sum(strict$flagged, na.rm = TRUE), sum(loose$flagged, na.rm = TRUE))
+  # ... and the difference is exactly the tie mass the index reports.
+  expect_identical(sum(loose$flagged, na.rm = TRUE) - sum(strict$flagged, na.rm = TRUE),
+                   sum(index_boundary(loose), na.rm = TRUE))
+})
+
+test_that("a selector that walks no curve leaves the realised grid empty", {
+  # The grid pair is a record of what happened, not a slot everything fills in: an index
+  # cut at a percentile or a chi-square tail walked no curve and says so.
+  resp <- spec_matrix(60L)
+  for (out in list(suppressWarnings(cier_irv(resp)),
+                   suppressWarnings(cier_mahalanobis(resp)),
+                   cier_longstring(resp),
+                   cier_irv(resp, cutoff = "none"))) {
+    expect_identical(out$grid, NA_character_, info = out$method)
+    expect_identical(out$n_grid, NA_integer_, info = out$method)
+  }
+})
+
+test_that("an abstaining curve selector records no realised grid", {
+  # Nothing was walked, so there is no grid to report -- but the strategy it TRIED is
+  # still in cutoff_method, which is what keeps it out of score-only mode.
+  flat <- matrix(3, nrow = 40L, ncol = 12L)
+  out <- suppressWarnings(cier_lazr(flat, cutoff = cier_cutoff("chord",
+                                                               grid = "unique")))
+  expect_identical(out$cutoff, NA_real_)
+  expect_identical(out$cutoff_method, "chord")
+  expect_identical(out$grid, NA_character_)
+  expect_identical(out$n_grid, NA_integer_)
+  expect_false(is_score_only(out))
 })
 
 # ---- which selectors an index accepts ---------------------------------------
@@ -382,6 +515,68 @@ test_that("cier_screen still refuses a bare number, and the score-only sentinel 
   expect_error(cier_screen(resp, items, cutoff = cier_cutoff("percentile"),
                            control = list(cier_irv = list(share = 0.2))),
                class = "cier_error_input")
+})
+
+test_that("cier_screen's tie block names the side the comparator actually puts them on", {
+  # The block's whole job is to say which way a tie mass fell, so the strict branch has to
+  # be pinned too -- inverted, it would tell every strict-comparator user that the
+  # respondents it EXCLUDED were flagged.
+  resp <- as.matrix(bfi_careless[, 1:44])
+  storage.mode(resp) <- "double"
+  items <- spec_items()
+  lines <- function(tie) {
+    sc <- suppressWarnings(
+      cier_screen(resp, items, methods = "cier_longstring",
+                  cutoff = cier_cutoff("percentile", share = 0.025, tie = tie))
+    )
+    withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+      paste(capture.output(print(sc)), collapse = " ")
+    })
+  }
+  expect_match(lines("inclusive"),
+               "cier_longstring            18 / 394 sit exactly at 44 (flagged)",
+               fixed = TRUE)
+  expect_match(lines("strict"),
+               "cier_longstring            18 / 394 sit exactly at 44 (not flagged)",
+               fixed = TRUE)
+})
+
+test_that("a per-index grid clashes with a battery-wide cutoff, before anything runs", {
+  # `grid` sets no cutoff, but it decides where a curve rule's cutoff lands -- and a
+  # battery-wide spec carries its own. Honouring both is not a thing the call can mean, so
+  # it is refused up front rather than reported by the tenth index after nine have scored.
+  resp <- spec_matrix()
+  items <- spec_items()
+  upper <- c("cier_lazr", "cier_longstring")       # both upper tail, so chord is legal
+  for (knob in list(list(grid = "unique"), list(n_grid = 100L))) {
+    err <- expect_error(
+      cier_screen(resp, items, methods = upper, cutoff = cier_cutoff("chord"),
+                  control = list(cier_lazr = knob)),
+      class = "cier_error_input"
+    )
+    expect_identical(cier_condition_data(err)$observed, names(knob))
+    # Score-only mode resolves no cutoff at all, so a grid is just as contradictory there.
+    expect_error(
+      cier_screen(resp, items, methods = upper, cutoff = "none",
+                  control = list(cier_lazr = knob)),
+      class = "cier_error_input"
+    )
+  }
+  # The battery-wide spec's own grid still reaches every member -- the clash is about two
+  # answers, not about grids in a screen.
+  sc <- suppressWarnings(
+    cier_screen(resp, items, methods = upper,
+                cutoff = cier_cutoff("chord", grid = "unique"))
+  )
+  expect_true(all(vapply(sc$indices, function(ix) ix$grid, character(1L)) == "unique"))
+  # And a per-index grid is fine when nothing else is claiming the cutoff.
+  sc2 <- suppressWarnings(
+    cier_screen(resp, items, methods = upper,
+                control = list(cier_lazr = list(cutoff_method = "chord",
+                                                grid = "unique")))
+  )
+  expect_identical(sc2$indices$cier_lazr$grid, "unique")
+  expect_identical(sc2$indices$cier_longstring$grid, NA_character_)
 })
 
 test_that("a null-referenced spec still supplies the agreement baseline's nominal", {

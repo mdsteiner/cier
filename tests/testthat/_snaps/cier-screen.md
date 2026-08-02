@@ -16,6 +16,9 @@
         cier_mahalanobis           0 / 300 (0.0%)
         cier_person_total          15 / 300 (5.0%)
       
+      Tie mass at the cutoff (the `tie` rule decides these; see ?cier_cutoff):
+        cier_even_odd              45 / 300 sit exactly at 1 (flagged)
+      
       Notes:
         * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.19); see cier_psychsyn_critval()
         * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.198); see cier_psychsyn_critval(antonym = TRUE)
@@ -97,6 +100,11 @@
         cier_total_time            15 / 300 (5.0%)  [timing]
         cier_page_time             46 / 300 (15.3%)  [timing]
         cier_attention             109 / 300 (36.3%)
+      
+      Tie mass at the cutoff (the `tie` rule decides these; see ?cier_cutoff):
+        cier_even_odd              45 / 300 sit exactly at 1 (flagged)
+        cier_page_time             46 / 300 sit exactly at 1 (flagged)
+        cier_attention             99 / 300 sit exactly at 1 (flagged)
       
       Notes:
         * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.19); see cier_psychsyn_critval()

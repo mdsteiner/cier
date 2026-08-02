@@ -12,8 +12,15 @@
 \item{...}{Ignored.}
 }
 \value{
-A data frame with one \code{value} and one \code{flagged} column per respondent.
+A data frame with one \code{value}, \code{flagged} and \code{boundary} column per respondent.
 }
 \description{
 Coerce a cier index to a data frame
+}
+\details{
+\code{boundary} marks the respondents sitting exactly \emph{on} the cutoff -- the tie mass the
+\code{tie} comparator decides. \code{sum(boundary, na.rm = TRUE)} is how many flags would move if
+it were set the other way; where it is zero, \code{tie} changes nothing. It is \code{NA} wherever
+\code{flagged} is: an unscored respondent, and an index that resolved no cutoff, were
+compared against nothing.
 }

@@ -109,7 +109,7 @@ cier_total_time <- function(seconds, share = NULL, cutoff = NULL,
   # A median-relative override arrives as `cutoff`; pass provenance explicitly so the
   # resolver does not label it "literal".
   provenance <- if (!is.null(frac_median)) {
-    list(method = "median_relative", rate = frac_median)
+    cutoff_provenance("median_relative", frac_median)
   } else {
     NULL
   }

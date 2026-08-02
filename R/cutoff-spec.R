@@ -71,24 +71,44 @@ cutoff_spec_params <- function(row, dots, call) {
   dots[setdiff(names(dots), cier_cutoff_rate_args())]
 }
 
-# Validate the grid knobs. No shipped selector resolves on a grid yet, so the registry
-# says FALSE everywhere and both arguments refuse; the curve selectors that need them
-# turn the column on.
+# Validate the grid knobs. A selector that walks no sorted curve refuses both outright
+# rather than accepting a knob it would ignore; one that does walk a curve always ends up
+# with a grid recorded, defaulted when the caller named none -- an undeclared grid is what
+# makes a curve selector under-specified in the first place.
 cutoff_spec_grid <- function(row, grid, n_grid, call) {
-  if (is.null(grid) && is.null(n_grid)) {
-    return(list(grid = NA_character_, n_grid = NA_integer_))
-  }
   if (!row$supports_grid) {
+    if (is.null(grid) && is.null(n_grid)) {
+      return(no_grid())
+    }
     cier_abort(
       "cier_error_input",
       c("{.val {row$method}} does not resolve on a grid, so {.arg grid} / \\
          {.arg n_grid} have nothing to set.",
-        "i" = "Only a selector that walks a sorted score curve takes a grid; none \\
-               of the shipped selectors does yet."),
+        "i" = "Only a selector that walks a sorted score curve takes a grid."),
       data = list(arg = "grid", method = row$method), call = call
     )
   }
-  list(grid = grid, n_grid = n_grid)
+  grid <- grid %||% cier_cutoff_grids()[[1L]]
+  check_choice(grid, "grid", cier_cutoff_grids(), call = call)
+  # `n_grid` sizes the thinning and nothing else. Silently ignoring it elsewhere would
+  # leave the call saying one thing and the resolver doing another.
+  if (!identical(grid, "thin")) {
+    if (!is.null(n_grid)) {
+      cier_abort(
+        "cier_error_input",
+        c("{.arg n_grid} thins a sorted curve, but the {.val {grid}} grid walks \\
+           it whole.",
+          "i" = "Set {.code grid = \"thin\"} to thin to {.arg n_grid} points."),
+        data = list(arg = "n_grid", method = row$method, observed = grid), call = call
+      )
+    }
+    return(list(grid = grid, n_grid = no_grid()$n_grid))
+  }
+  n_grid <- n_grid %||% cier_cutoff_grid_points()
+  # Three points is the floor for a curve that can bend at all: with two the chord IS
+  # the curve.
+  check_number(n_grid, "n_grid", lower = 3, whole = TRUE, call = call)
+  list(grid = grid, n_grid = as.integer(n_grid))
 }
 
 # Validate the shape gate. Gating is a spec field rather than something baked into a
@@ -152,6 +172,18 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   abstains on a signed score whose sample median is zero or below -- use a `share`
 #'   tail there.
 #'
+#' **A curve rule is under-specified without a grid.** `"chord"` reads the shape of the
+#' sorted score curve, and *which* curve it reads is a choice: every finite score
+#' (`grid = "all"`, the default), the distinct scores (`"unique"`), or `n_grid` evenly
+#' spaced ranks (`"thin"` -- roughly what you would get by reading the knee off a plot).
+#' These are three different curves, and the same rule lands in a different place on each.
+#' On one public 874,434-respondent Big Five sample the chord knee cuts between 5.9% and
+#' 13.5% of respondents, and the Kneedle rule between 0.2% and 6.5%, by grid choice alone
+#' -- so two researchers following the same published recommendation, one passing all the
+#' scores and one passing a plotting grid, can differ by an order of magnitude. cier
+#' therefore records the grid it actually walked on every index it cuts this way; you can
+#' read it back with `print()` or `summary()`.
+#'
 #' **`share` and `alpha` are different quantities.** `share` is a review budget: the
 #' cutoff is a quantile of *these* scores, so it cuts that share of this sample whatever
 #' the sample's quality, and it controls no false-positive rate. `alpha` is a level read
@@ -176,14 +208,24 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
 #'   Accepted by `"chisq"` (`0.001` by default) and `"mc_null"` (`0.05`).
-#' @param grid,n_grid How to thin a sorted score curve before walking it, for the
-#'   selectors that walk one. No shipped selector does yet, so supplying either is a
-#'   typed error.
+#' @param grid Which sorted score curve a curve rule walks: `"all"` every finite score
+#'   (default), `"unique"` the distinct scores, `"thin"` `n_grid` evenly spaced ranks.
+#'   Accepted by `"chord"` only; on any other method it is a typed error, since there is
+#'   no curve to grid.
+#' @param n_grid Points to thin to, a whole number of at least 3. Meaningful only with
+#'   `grid = "thin"` (`2000` by default); supplying it alongside another grid is a typed
+#'   error rather than a knob that does nothing. Thinning a curve with fewer than `n_grid`
+#'   scores keeps all of them, and the realised point count -- not the request -- is what
+#'   the index records.
 #' @param tie How a respondent sitting exactly *on* the cutoff is treated:
 #'   `"inclusive"` flags them (`>=` / `<=`), `"strict"` does not (`>` / `<`). `NULL`
 #'   (default) leaves the index's own default, `"inclusive"`. It matters whenever scores
 #'   pile up on the cut -- a bounded index with a point mass at its extreme can put a
-#'   large tie group on one side or the other.
+#'   large tie group on one side or the other. On the bundled `bfi_careless` data a 2.5%
+#'   budget puts the longest-string cut on the scale maximum (44), where 18 perfect
+#'   straightliners sit exactly: `"inclusive"` flags all 18, `"strict"` flags nobody at
+#'   all. `print()` and `summary()` report that tie mass beside the cutoff, so the choice
+#'   is never silent.
 #' @param gate Whether to check the score distribution has the shape the method assumes
 #'   before letting it cut. No gate is implemented yet, so `TRUE` is a typed error;
 #'   `NULL` (default) and `FALSE` are the current behaviour.
@@ -223,6 +265,15 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'
 #' # The chord knee -- let the data place the cut -- on an upper-tail index.
 #' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord"))
+#'
+#' # The same knee read off the distinct scores instead of all of them. The grid
+#' # is part of the rule, and the printed cutoff records which one was walked.
+#' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord", grid = "unique"))
+#'
+#' # Ties at the cutoff: a 2.5% budget puts the longest-string cut on the scale
+#' # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
+#' cier_longstring(bfi_careless[, 1:44],
+#'                 cutoff = cier_cutoff("percentile", share = 0.025))
 #'
 #' # The same rule across the whole battery, including the indices whose own
 #' # default is not a percentile.
@@ -290,6 +341,28 @@ cutoff_spec_rate_line <- function(x) {
   sprintf("Level: %s = %s -- %s.", x$rate_arg, format(x$rate), meaning)
 }
 
+# Which sorted curve the rule will walk, for print(). NULL for a rule that walks none.
+# The count is the REQUEST -- no data has been seen yet, so the realised grid (which the
+# resolved index carries) can be smaller.
+cutoff_spec_grid_line <- function(x) {
+  if (is.na(x$grid)) {
+    return(NULL)
+  }
+  what <- switch(
+    x$grid,
+    all    = "every finite score",
+    unique = "the distinct scores",
+    thin   = sprintf("up to %d evenly spaced ranks", x$n_grid),
+    # switch must stay exhaustive over cier_cutoff_grids(); fail loudly.
+    cier_abort(
+      "cier_error_state",
+      "No description for evaluation grid {.val {x$grid}}.",
+      data = list(arg = "grid", observed = x$grid)
+    )
+  )
+  sprintf("Grid: %s -- walks %s.", x$grid, what)
+}
+
 #' Print a cier cutoff spec
 #'
 #' @param x A `cier_cutoff_spec`, as returned by [cier_cutoff()].
@@ -301,11 +374,13 @@ print.cier_cutoff_spec <- function(x, ...) {
   tie <- if (is.na(x$tie)) "inclusive (the index default)" else x$tie
   headline <- cutoff_spec_headline(x$method)
   rate_line <- cutoff_spec_rate_line(x)
+  grid_line <- cutoff_spec_grid_line(x)
   side <- if (is.na(row$direction)) NULL else row$direction
   lines <- cli::cli_format_method({
     cli::cli_rule(left = "cier_cutoff_spec")
     cli::cli_text("Method: {x$method} -- cuts at {headline}.")
     cli::cli_text("{rate_line}")
+    if (!is.null(grid_line)) cli::cli_text("{grid_line}")
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
     if (row$seeded) {

@@ -17,6 +17,8 @@
 #' the lowest to the highest, and cut at the score furthest below it). On a strongly
 #' bimodal sample the knee can flag a majority -- legitimate for a low-quality panel, but
 #' cier warns when it flags more than half; for a fixed top-tail share prefer `share`.
+#' The knee is read off a curve, and `grid` says which one -- a choice that moves the cut,
+#' so the grid walked is recorded on the result rather than left to the call.
 #'
 #' **Integer anchors.** Laz.R is a first-order Markov chain over discrete anchors, so
 #' responses must be integer-coded (non-integer input errors). Invariant to anchor
@@ -59,6 +61,13 @@
 #'   and highest score, the rule Biemann et al.'s companion app deploys. `"chord"`
 #'   abstains (`NA` cutoff, with a warning) when fewer than three finite scores remain
 #'   or all scores are equal, and is mutually exclusive with `share` and `cutoff`.
+#' @param grid,n_grid Which sorted score curve `cutoff_method = "chord"` reads its knee
+#'   off: `"all"` every finite score (the default), `"unique"` the distinct scores, or
+#'   `"thin"` `n_grid` evenly spaced ranks (`2000` by default, and only then). They need
+#'   `cutoff_method = "chord"` -- on any other cutoff path there is no curve to grid, and
+#'   supplying them is a typed error. The choice moves the cut, sometimes by a lot, so
+#'   the grid actually walked is recorded on the result and shown by `print()`. See
+#'   [cier_cutoff()] for the size of the effect.
 #'
 #' @template return-cier-index
 #'
@@ -77,7 +86,7 @@
 #' out
 #' head(as.data.frame(out))
 cier_lazr <- function(responses, share = NULL, cutoff = NULL,
-                      cutoff_method = "percentile") {
+                      cutoff_method = "percentile", grid = NULL, n_grid = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_integer_responses(responses, call = call)
@@ -89,6 +98,31 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
   knobs <- list(share = share, cutoff = cutoff,
                 cutoff_method = if (use_chord) cutoff_method else NULL)
   assert_single_cutoff(knobs, call = call)
+  # The grid picks which curve the knee is read off, so it means nothing on any other
+  # cutoff path -- and a spec brings its own, which honouring this one would silently
+  # override.
+  grid_knobs <- c(if (!is.null(grid)) "grid", if (!is.null(n_grid)) "n_grid")
+  if (length(grid_knobs) > 0L && !use_chord) {
+    cier_abort(
+      "cier_error_input",
+      c("{cli::qty(grid_knobs)}{.arg {grid_knobs}} choose{?s/} the curve the knee is \\
+         read off, so {?it needs/they need} {.code cutoff_method = \"chord\"}.",
+        "i" = "A {.fn cier_cutoff} spec carries its own grid: pass \\
+               {.code cutoff = cier_cutoff(\"chord\", grid = )} instead."),
+      # `observed` is the offending input, as everywhere else -- not `cutoff_method`,
+      # which on the spec and literal paths is only its own untouched default.
+      data = list(arg = "grid", method = "cier_lazr", observed = grid_knobs),
+      call = call
+    )
+  }
+  # Validated by the same helper the spec form uses, so the two spellings of one rule
+  # cannot drift. Only on the chord path: the guard above already proved both knobs are
+  # NULL on every other, where the helper can only return the NA pair it starts from.
+  grids <- if (use_chord) {
+    cutoff_spec_grid(cier_cutoff_spec_row("chord"), grid, n_grid, call)
+  } else {
+    no_grid()
+  }
   row <- cier_method_spec("cier_lazr")
   value <- kernel_lazr(responses, call = call)
   if (cutoff_none(cutoff)) {
@@ -96,15 +130,21 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
   }
   # Literal `cutoff` or the chord knee is an explicit override; `NULL` lets the shared
   # percentile tail resolve the `share` default.
+  knee <- if (use_chord) {
+    resolve_chord_cutoff(value, grids$grid, grids$n_grid, call = call)
+  }
   override <- if (!is.null(cutoff)) {
     cutoff
   } else if (use_chord) {
-    resolve_chord_cutoff(value, call = call)
+    knee$cutoff
   } else {
     NULL
   }
-  # The chord knee arrives as `cutoff`, so tag its provenance explicitly.
-  provenance <- if (use_chord) list(method = "chord", rate = NA_real_) else NULL
+  # The chord knee arrives as `cutoff`, so tag its provenance explicitly -- including the
+  # curve it was read off, which is the whole of what makes the knee reproducible.
+  provenance <- if (use_chord) {
+    cutoff_provenance("chord", NA_real_, knee$grid, knee$n_grid)
+  }
   resolve_index_cutoff(value, row, share, override, provenance = provenance,
                        call = call)
 }

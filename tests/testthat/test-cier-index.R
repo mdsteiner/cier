@@ -123,7 +123,7 @@ test_that("new_cier_index carries the provenance fields in the pinned schema", {
                        tie = "inclusive")
   expect_identical(names(ix),
                    c("value", "flagged", "method", "cutoff", "direction",
-                     "cutoff_method", "cutoff_rate", "tie"))
+                     "cutoff_method", "cutoff_rate", "tie", "grid", "n_grid"))
   expect_identical(ix$cutoff_method, "percentile")
   expect_identical(ix$cutoff_rate, 0.05)
   expect_identical(ix$tie, "inclusive")
@@ -134,12 +134,32 @@ test_that("new_cier_index defaults the provenance fields to NA (back-compat)", {
   expect_identical(ix$cutoff_method, NA_character_)
   expect_identical(ix$cutoff_rate, NA_real_)
   expect_identical(ix$tie, NA_character_)
+  expect_identical(ix$grid, NA_character_)
+  expect_identical(ix$n_grid, NA_integer_)
 })
 
 test_that("new_cier_index rejects an out-of-vocabulary tie", {
   expect_error(
     new_cier_index(c(1, 2), c(TRUE, FALSE), "cier_irv", 2, "lower",
                    tie = "loose"),
+    class = "cier_error_state"
+  )
+})
+
+test_that("new_cier_index rejects a realised grid that names no curve", {
+  # The grid pair is the record of what was actually walked: an unknown method, a point
+  # count belonging to no method, and a method with no count are all incoherent.
+  expect_error(
+    new_cier_index(c(1, 2), c(TRUE, FALSE), "cier_irv", 2, "lower",
+                   grid = "coarse", n_grid = 2L),
+    class = "cier_error_state"
+  )
+  expect_error(
+    new_cier_index(c(1, 2), c(TRUE, FALSE), "cier_irv", 2, "lower", n_grid = 2L),
+    class = "cier_error_state"
+  )
+  expect_error(
+    new_cier_index(c(1, 2), c(TRUE, FALSE), "cier_irv", 2, "lower", grid = "unique"),
     class = "cier_error_state"
   )
 })
@@ -195,11 +215,13 @@ test_that("as.data.frame.cier_index drops respondent names from the row index", 
   f <- c(a = TRUE, b = FALSE, c = FALSE)
   ix <- new_cier_index(v, f, "cier_irv", 2, "lower")
   df <- as.data.frame(ix)
-  # The tidy frame is exactly the two per-respondent columns (this is the single,
+  # The tidy frame is exactly the three per-respondent columns (this is the single,
   # index-independent pin of the as.data.frame.cier_index column contract; the
   # per-index schema tests assert only the cier_index object, not its frame).
   expect_s3_class(df, "data.frame")
-  expect_identical(names(df), c("value", "flagged"))
+  expect_identical(names(df), c("value", "flagged", "boundary"))
+  # `boundary` is the tie mass per respondent: b sits exactly on the cutoff of 2.
+  expect_identical(df$boundary, c(FALSE, TRUE, FALSE))
   # The row index is THE discriminator: without the fix data.frame() adopts the
   # value vector's names (a, b, c) as row labels; with it the index is 1..n.
   expect_identical(rownames(df), as.character(seq_len(3L)))
@@ -360,6 +382,101 @@ test_that("gnormed records the Monte-Carlo null nominal", {
   expect_identical(gn$cutoff_rate, 0.05)
 })
 
+# ---- tie mass at the cutoff -------------------------------------------------
+# The comparator only matters where respondents sit exactly ON the cut, so the realised
+# cutoff is not a reproducible number without the mass beside it. The motivating case is
+# real and bundled: on the Bruehlmann data a 2.5% review budget puts the longest-string
+# cut on the scale maximum (44), where 18 perfect straightliners are tied -- `"inclusive"`
+# flags all 18, `"strict"` flags nobody at all.
+
+test_that("index_boundary marks exactly the respondents sitting on the cutoff", {
+  ix <- new_cier_index(c(1, 2, 2, NA, 5), c(FALSE, TRUE, TRUE, NA, TRUE),
+                       "cier_irv", 2, "upper", cutoff_method = "literal",
+                       cutoff_rate = NA_real_, tie = "inclusive")
+  expect_identical(index_boundary(ix), c(FALSE, TRUE, TRUE, NA, FALSE))
+  # NA cutoff -> nobody was compared to anything, so every cell is NA, not FALSE.
+  none <- new_cier_index(c(1, 2, 3), rep(NA, 3L), "cier_irv", NA_real_, "upper")
+  expect_true(all(is.na(index_boundary(none))))
+})
+
+test_that("the tie mass is the whole difference between the two comparators", {
+  resp <- as.matrix(bfi_careless[, 1:44])
+  storage.mode(resp) <- "double"
+  budget <- function(tie) {
+    suppressWarnings(
+      cier_longstring(resp, cutoff = cier_cutoff("percentile", share = 0.025,
+                                                 tie = tie))
+    )
+  }
+  loose <- budget("inclusive")
+  strict <- budget("strict")
+  expect_identical(loose$cutoff, 44)                      # the scale maximum
+  expect_identical(strict$cutoff, loose$cutoff)
+  expect_identical(sum(index_boundary(loose), na.rm = TRUE), 18L)
+  expect_identical(sum(loose$flagged, na.rm = TRUE), 18L)
+  expect_identical(sum(strict$flagged, na.rm = TRUE), 0L)
+  # The boundary column is the same set under either comparator: it says who is ON the
+  # cut, not who was flagged.
+  expect_identical(index_boundary(loose), index_boundary(strict))
+})
+
+test_that("print reports a non-zero tie mass and summary reports its absence", {
+  resp <- as.matrix(bfi_careless[, 1:44])
+  storage.mode(resp) <- "double"
+  tied <- suppressWarnings(
+    cier_longstring(resp, cutoff = cier_cutoff("percentile", share = 0.025))
+  )
+  strict <- suppressWarnings(
+    cier_longstring(resp, cutoff = cier_cutoff("percentile", share = 0.025,
+                                               tie = "strict"))
+  )
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    p <- paste(capture.output(print(tied)), collapse = " ")
+    q <- paste(capture.output(print(strict)), collapse = " ")
+    clean <- paste(capture.output(print(cier_irv(prov_matrix()))), collapse = " ")
+    s <- paste(capture.output(summary(cier_irv(prov_matrix()))), collapse = " ")
+  })
+  expect_match(p, "Tie mass at the cutoff: 18 of 394 scored, flagged", fixed = TRUE)
+  expect_match(p, "tie = \"strict\" would flag 18 fewer", fixed = TRUE)
+  # Under the strict comparator the same 18 are on the cut and NOT flagged, and the
+  # sentence names the move in the other direction.
+  expect_match(q, "18 of 394 scored, not flagged", fixed = TRUE)
+  expect_match(q, "tie = \"inclusive\" would flag 18 more", fixed = TRUE)
+  # A continuous score puts nobody on the cut. print stays quiet; summary -- the fuller
+  # view -- says so, because "the comparator is irrelevant here" is itself the answer.
+  expect_false(grepl("Tie mass", clean, fixed = TRUE))
+  expect_match(s, "Tie mass at the cutoff: none", fixed = TRUE)
+})
+
+test_that("no tie mass is reported for an index that evaluated nobody", {
+  # "none" is a measured finding, and there is nothing to measure when no respondent was
+  # scored -- the same reason no_cutoff_cause() replaces the flag rate with "--" rather
+  # than printing a 0.0% for an index that never cut anything.
+  none <- new_cier_index(rep(NA_real_, 5L), rep(NA, 5L), "cier_irv", 2, "lower",
+                         cutoff_method = "literal", cutoff_rate = NA_real_,
+                         tie = "inclusive")
+  expect_null(tie_mass_phrase(none, report_zero = TRUE))
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    joined <- paste(capture.output(summary(none)), collapse = " ")
+  })
+  expect_match(joined, "Scored 0 of 5", fixed = TRUE)
+  expect_false(grepl("Tie mass", joined, fixed = TRUE))
+  # An unresolved cutoff is the same story from the other direction.
+  unres <- suppressWarnings(cier_irv(prov_matrix(10L)))
+  expect_true(is.na(unres$cutoff))
+  expect_null(tie_mass_phrase(unres, report_zero = TRUE))
+})
+
+test_that("the tie mass reports the denominator it derives, not one it is handed", {
+  # The count and its denominator come from one object, so no caller can print 18 of 999.
+  ix <- suppressWarnings(
+    cier_longstring(as.matrix(bfi_careless[, 1:44]),
+                    cutoff = cier_cutoff("percentile", share = 0.025))
+  )
+  expect_identical(names(formals(tie_mass_phrase)), c("x", "report_zero"))
+  expect_match(tie_mass_phrase(ix), "18 of 394 scored", fixed = TRUE)
+})
+
 # ---- print: the Cutoff method line (values pinned; snapshot locks format) ----
 
 test_that("print adds a Cutoff method line naming the provenance", {
@@ -369,6 +486,70 @@ test_that("print adds a Cutoff method line naming the provenance", {
   line <- out[grepl("Cutoff method:", out, fixed = TRUE)]
   expect_length(line, 1L)
   expect_match(line, "5th sample percentile (share = 0.05)", fixed = TRUE)
+})
+
+test_that("print and summary name the realised grid beside the cutoff method", {
+  # The grid is the whole of what makes a chord knee reproducible, so it has to reach the
+  # page -- and as the count REALISED, not the count requested.
+  resp <- as.matrix(bfi_careless[, 1:44])
+  storage.mode(resp) <- "double"
+  grids <- list(list(grid = "all"), list(grid = "unique"),
+                list(grid = "thin", n_grid = 25L))
+  out <- lapply(grids, function(g) {
+    spec <- do.call(cier_cutoff, c(list("chord"), g))
+    suppressWarnings(cier_lazr(resp, cutoff = spec))
+  })
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    lines <- vapply(out, function(o) {
+      paste(capture.output(print(o)), collapse = " ")
+    }, character(1L))
+    inline <- paste(capture.output(summary(out[[2L]])), collapse = " ")
+  })
+  expect_match(lines[[1L]], "knee (grid: all 394 scores)", fixed = TRUE)
+  expect_match(lines[[2L]], "knee (grid: 368 unique scores)", fixed = TRUE)
+  # Requested 25 of 394, so 25 walked -- and the phrase says so rather than "2000".
+  expect_match(lines[[3L]], "knee (grid: 25 thinned points)", fixed = TRUE)
+  # summary folds the same clause into its single Cutoff line.
+  expect_match(inline, "chord knee; grid: 368 unique scores)", fixed = TRUE)
+  # A selector that walks no curve adds no clause at all.
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    plain <- paste(capture.output(print(cier_irv(prov_matrix()))), collapse = " ")
+  })
+  expect_false(grepl("grid:", plain, fixed = TRUE))
+})
+
+test_that("an unrecognised grid fails loudly rather than dropping the clause", {
+  # Same convention as cutoff_descriptor / cutoff_spec_headline: the switch must stay
+  # exhaustive over cier_cutoff_grids(). Falling through would silently omit exactly the
+  # provenance the grid is recorded for.
+  ix <- suppressWarnings(cier_lazr(as.matrix(bfi_careless[, 1:44]),
+                                   cutoff_method = "chord"))
+  for (g in cier_cutoff_grids()) {
+    ix$grid <- g
+    expect_true(nzchar(cutoff_grid_phrase(ix)), info = g)
+  }
+  ix$grid <- "coarse"
+  expect_error(cutoff_grid_phrase(ix), class = "cier_error_state")
+})
+
+test_that("print survives a cier_index built before the grid pair existed", {
+  # print() is a public method, and the objects reaching it are not all ours: one saved
+  # by an older version, or rebuilt downstream, can be missing either half of the pair.
+  # Testing only one half leaves is.na(NULL) -> logical(0) to turn the guard's `if` into
+  # an NA and abort mid-render, which is what this pins.
+  base <- list(value = c(1, 2, 3), flagged = c(TRUE, FALSE, FALSE),
+               method = "cier_lazr", cutoff = 1, direction = "upper",
+               cutoff_method = "chord", cutoff_rate = NA_real_, tie = "inclusive")
+  for (extra in list(list(), list(grid = "all"), list(n_grid = 3L),
+                     list(grid = "all", n_grid = NULL))) {
+    legacy <- structure(c(base, extra), class = "cier_index")
+    expect_null(cutoff_grid_phrase(legacy))
+    withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+      out <- expect_no_error(capture.output(print(legacy)))
+    })
+    # It degrades by dropping the clause, not by inventing one.
+    expect_false(any(grepl("grid:", out, fixed = TRUE)))
+  }
 })
 
 test_that("print omits the Cutoff method line when provenance is unknown (NA)", {

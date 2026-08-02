@@ -26,8 +26,24 @@ cier_cutoff_rate_args <- function() {
 # Why a selector returned no cutoff. Every one of these forces `flagged = NA` -- nobody
 # was evaluated -- and is recorded in cier_screen()'s $unresolved.
 cier_cutoff_statuses <- function() {
-  c("too_few_scores", "constant_scores", "no_finite_values", "nonpositive_median",
-    "too_few_items", "too_few_complete", "too_few_varying", "degenerate_null")
+  c("too_few_scores", "constant_scores", "too_few_grid_points", "no_finite_values",
+    "nonpositive_median", "too_few_items", "too_few_complete", "too_few_varying",
+    "degenerate_null")
+}
+
+# The evaluation grid a selector that walks a sorted score curve walks it on: "all" every
+# finite score, "unique" the distinct scores, "thin" `n_grid` evenly spaced ranks. They
+# are three different curves, not three speeds -- the same rule on the same data lands in
+# a different place on each (see ?cier_cutoff), so the realised grid is recorded on every
+# cier_index a curve selector produces. Element [1] is the default.
+cier_cutoff_grids <- function() {
+  c("all", "unique", "thin")
+}
+
+# Points `grid = "thin"` thins to by default -- roughly a plotting grid, the resolution a
+# researcher reading the curve off a figure would be working at.
+cier_cutoff_grid_points <- function() {
+  2000L
 }
 
 # Which tail of a statistic flags carelessness.

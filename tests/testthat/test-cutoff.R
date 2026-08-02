@@ -333,16 +333,24 @@ test_that("chord_knee pins the (i-1)/(n-1) normalisation (off-by-one guard)", {
   expect_identical(chord_knee(v), 4.591)
 })
 
+# resolve_chord_cutoff returns the record form -- list(cutoff, grid, n_grid) -- because a
+# knee is only defined relative to the curve it was read off. Most assertions here are
+# about the number it resolved; the realised grid has its own block below.
+chord_cutoff <- function(...) resolve_chord_cutoff(...)$cutoff
+
 test_that("resolve_chord_cutoff drops non-finite values, then matches the kernel", {
   value <- c(NA_real_, 0.1, 0.2, NaN, 0.3, 0.4, Inf, 0.5, 0.95)
   finite <- c(0.1, 0.2, 0.3, 0.4, 0.5, 0.95)
-  expect_identical(resolve_chord_cutoff(value), chord_knee(finite))
+  expect_identical(chord_cutoff(value), chord_knee(finite))
 })
 
 test_that("resolve_chord_cutoff abstains (NA + warning) below three finite values", {
   expect_warning(res <- resolve_chord_cutoff(c(0.4, 0.9, NA, Inf)),
                  class = "cier_warning_insufficient_items")
-  expect_identical(res, NA_real_)
+  expect_identical(res$cutoff, NA_real_)
+  # Nothing was walked, so there is no realised grid to report either.
+  expect_identical(res$grid, NA_character_)
+  expect_identical(res$n_grid, NA_integer_)
   expect_warning(resolve_chord_cutoff(rep(NA_real_, 5L)),
                  class = "cier_warning_insufficient_items")
 })
@@ -352,7 +360,7 @@ test_that("resolve_chord_cutoff abstains on a constant distribution (no knee)", 
   # everyone): a knee is undefined on a degenerate distribution, so the cutoff abstains.
   expect_warning(res <- resolve_chord_cutoff(rep(0.42, 50L)),
                  class = "cier_warning_insufficient_items")
-  expect_identical(res, NA_real_)
+  expect_identical(res$cutoff, NA_real_)
 })
 
 test_that("resolve_chord_cutoff is deterministic (no RNG, no jitter)", {
@@ -367,7 +375,7 @@ test_that("the chord knee differs from the share=0.05 percentile (a distinct rul
   # The knee lands on the bulk (0.30), flagging 100% -- a saturation warning (the diagnostic under
   # test below); muffled here, where only the cutoff is asserted.
   v <- c(rep(0.30, 40L), seq(0.50, 1.00, length.out = 20L))
-  expect_lt(suppressWarnings(resolve_chord_cutoff(v)),
+  expect_lt(suppressWarnings(chord_cutoff(v)),
             resolve_cutoff(v, "upper", share = 0.05))
 })
 
@@ -459,7 +467,7 @@ test_that("resolve_chord_cutoff warns but resolves when the knee flags a majorit
   # percentile constant-guard abstain. mean(v >= 0.30) = 1.0 (warn); mean(v > 0.30) = 0.4 (< 0.5),
   # so a strict-`>` rate mutant would not warn here and dies on the expect_warning.
   v <- c(rep(0.30, 6L), 0.7, 0.8, 0.9, 1.0)
-  expect_warning(res <- resolve_chord_cutoff(v),
+  expect_warning(res <- chord_cutoff(v),
                  class = "cier_warning_saturated_cutoff")
   expect_identical(res, 0.30)                                        # resolves to the knee
   expect_identical(res, ref_chord(v, "convex", "increasing")$value)  # independent oracle
@@ -475,7 +483,7 @@ test_that("resolve_chord_cutoff does not warn at exactly 50% flagged (strict > 0
   knee <- ref_chord(v, "convex", "increasing")$value
   expect_identical(knee, 5)
   expect_identical(mean(v >= knee), 0.5)                              # exactly half
-  expect_no_warning(res <- resolve_chord_cutoff(v),
+  expect_no_warning(res <- chord_cutoff(v),
                     class = "cier_warning_saturated_cutoff")
   expect_identical(res, 5)                                            # still resolves
 })
@@ -488,7 +496,7 @@ test_that("resolve_chord_cutoff warns when the knee flags just over half (60%)",
   knee <- ref_chord(v, "convex", "increasing")$value
   expect_identical(knee, 8)
   expect_identical(mean(v >= knee), 0.6)
-  expect_warning(res <- resolve_chord_cutoff(v),
+  expect_warning(res <- chord_cutoff(v),
                  class = "cier_warning_saturated_cutoff")
   expect_identical(res, 8)
   # Pin the count / percent arithmetic on a NON-100% share: a hardcoded "100%" or a mis-rounded
@@ -499,6 +507,37 @@ test_that("resolve_chord_cutoff warns when the knee flags just over half (60%)",
   expect_match(msg, "(8)", fixed = TRUE)             # the knee value reported
   expect_match(msg, "6 of 10 scored", fixed = TRUE)  # count over the finite scores
   expect_match(msg, "60%", fixed = TRUE)             # percent of scored respondents
+})
+
+test_that("chord saturation counts through the comparator that will do the flagging", {
+  # A tie mass ON the knee is exactly what saturates the cutoff, so the diagnostic has to
+  # ask the same question apply_flag() will. The plateau puts the knee at 0.30: inclusive
+  # flags 10 / 10, strict flags 4 / 10. Assuming `>=` would warn "more than half" about a
+  # majority the strict comparator never flags.
+  v <- c(rep(0.30, 6L), 0.7, 0.8, 0.9, 1.0)
+  expect_identical(mean(v >= 0.30), 1)
+  expect_identical(mean(v > 0.30), 0.4)
+  expect_warning(inclusive <- resolve_chord_cutoff(v, tie = "inclusive"),
+                 class = "cier_warning_saturated_cutoff")
+  expect_no_warning(strict <- resolve_chord_cutoff(v, tie = "strict"),
+                    class = "cier_warning_saturated_cutoff")
+  # The knee itself does not move -- only the count reported beside it.
+  expect_identical(strict$cutoff, inclusive$cutoff)
+  expect_identical(strict$cutoff, 0.30)
+  # The count in the message is the comparator's, not a hardcoded `>=`.
+  w <- tryCatch(resolve_chord_cutoff(v, tie = "inclusive"),
+                cier_warning_saturated_cutoff = function(w) w)
+  expect_identical(cier_condition_data(w)$n_flagged, 10L)
+  # ... and the dispatch bundle carries the comparator down from a spec, so the spec
+  # spelling reaches the same diagnostic as a direct call.
+  expect_no_warning(
+    resolve_cutoff_record(v, "upper", method = "chord", tie = "strict"),
+    class = "cier_warning_saturated_cutoff"
+  )
+  expect_warning(
+    resolve_cutoff_record(v, "upper", method = "chord", tie = "inclusive"),
+    class = "cier_warning_saturated_cutoff"
+  )
 })
 
 test_that("chord saturation reports finite-score counts and points to share", {
@@ -524,6 +563,90 @@ test_that("saturation_pct never reports 100% unless every scored respondent is f
   expect_identical(saturation_pct(6L, 10L), 60)        # exact half-plus -> 60%
   expect_identical(saturation_pct(999L, 1000L), 99)    # 99.9% -> 99%, never 100%
   expect_identical(saturation_pct(199L, 200L), 99)     # 99.5% rounds to 100 -> capped
+})
+
+# ---- the evaluation grid: a curve rule is under-specified without one -------
+# A knee is read off a CURVE, and which curve is a choice the published recommendations
+# never make. On one public 874,434-respondent Big Five sample the chord method ranges
+# 5.85% to 13.5% of respondents flagged, and Kneedle 0.20% to 6.54%, by grid choice alone.
+# So the grid is an argument with a declared default, and the grid actually walked is
+# recorded on the index -- not reconstructed from the call.
+
+test_that("curve_grid returns the three declared curves, always a subset of the input", {
+  sorted <- c(1, 1, 1, 2, 2, 3, 4, 5, 9)
+  expect_identical(curve_grid(sorted, "all", NA_integer_), sorted)
+  expect_identical(curve_grid(sorted, "unique", NA_integer_), c(1, 2, 3, 4, 5, 9))
+  # Thinning is in the RANK domain: evenly spaced positions, both endpoints kept.
+  expect_identical(curve_grid(sorted, "thin", 3L), c(1, 2, 9))
+  # Ranks, not values: a thinned grid can repeat a value where the curve is flat.
+  expect_identical(curve_grid(sorted, "thin", 5L), c(1, 1, 2, 4, 9))
+  # A request wider than the data keeps every rank rather than padding it.
+  expect_identical(curve_grid(sorted, "thin", 2000L), sorted)
+  for (g in cier_cutoff_grids()) {
+    points <- curve_grid(sorted, g, 5L)
+    expect_true(all(points %in% sorted), info = g)
+    expect_false(is.unsorted(points), info = g)
+  }
+  # The switch must stay exhaustive over cier_cutoff_grids(). Falling through returns
+  # NULL, which the caller's point-count guard would read as an empty curve and report as
+  # a degenerate SAMPLE -- naming the wrong cause for a grid nobody implemented.
+  expect_error(curve_grid(sorted, "coarse", 5L), class = "cier_error_state")
+  expect_error(resolve_chord_cutoff(c(1, 2, 3, 4, 9), "coarse"),
+               class = "cier_error_state")
+  # A malformed grid must not be quietly swapped for the default either: defaulting
+  # anything that is merely "not a set scalar" would answer a question nobody asked.
+  expect_error(curve_grid(sorted, c("all", "unique"), 5L), class = "cier_error_state")
+  expect_error(resolve_chord_cutoff(c(1, 2, 3, 4, 9), c("all", "unique")),
+               class = "cier_error_state")
+  # ... while the two genuine "unset" spellings DO take the declared default.
+  expect_identical(suppressWarnings(resolve_chord_cutoff(c(1, 2, 3, 4, 9), NULL))$grid,
+                   "all")
+  expect_identical(
+    suppressWarnings(resolve_chord_cutoff(c(1, 2, 3, 4, 9), NA_character_))$grid, "all"
+  )
+})
+
+test_that("the grid moves the chord cutoff, and the realised one is recorded", {
+  # Two tied plateaus then a graded ramp. On "all" the plateaus dominate the x axis and
+  # the knee sits on the upper one; collapsing them to a point each re-spaces the curve
+  # and the knee drops to the lower one. Same rule, same data, different cutoff.
+  v <- c(rep(0.2, 60L), rep(0.25, 30L), seq(0.3, 1, length.out = 20L))
+  all_grid <- suppressWarnings(resolve_chord_cutoff(v, "all"))
+  uniq <- suppressWarnings(resolve_chord_cutoff(v, "unique"))
+  thin <- suppressWarnings(resolve_chord_cutoff(v, "thin", 10L))
+  expect_identical(all_grid$cutoff, 0.25)
+  expect_identical(uniq$cutoff, 0.2)
+  expect_identical(all_grid$grid, "all")
+  expect_identical(all_grid$n_grid, 110L)
+  expect_identical(uniq$grid, "unique")
+  expect_identical(uniq$n_grid, 22L)          # 90 tied scores collapse to two
+  expect_identical(thin$grid, "thin")
+  expect_identical(thin$n_grid, 10L)
+  # Whichever curve was walked, the cutoff is an observed score -- so apply_flag() is
+  # comparing respondents against a value one of them actually has.
+  for (r in list(all_grid, uniq, thin)) {
+    expect_true(r$cutoff %in% v)
+  }
+})
+
+test_that("the default grid is 'all', so no existing chord cutoff moved", {
+  v <- c(rep(0.2, 30L), seq(0.3, 1, length.out = 20L))
+  expect_identical(suppressWarnings(resolve_chord_cutoff(v)),
+                   suppressWarnings(resolve_chord_cutoff(v, "all")))
+  # ... and "all" is the plain kernel on every finite score, the pre-grid behaviour.
+  expect_identical(suppressWarnings(resolve_chord_cutoff(v))$cutoff, chord_knee(v))
+})
+
+test_that("a grid that leaves under three points abstains rather than flagging everyone", {
+  # Two distinct values put both unique-grid points ON the chord, so the argmin is the
+  # first of them -- the sample minimum, which flags the whole sample. That is a
+  # degenerate answer, not a knee, and the abstention status names the cause.
+  v <- rep(c(1, 2), each = 25L)
+  expect_identical(suppressWarnings(resolve_chord_cutoff(v, "all"))$cutoff, 1)
+  w <- tryCatch(resolve_chord_cutoff(v, "unique"),
+                cier_warning_insufficient_items = function(w) w)
+  expect_identical(cier_condition_data(w)$status, "too_few_grid_points")
+  expect_identical(suppressWarnings(resolve_chord_cutoff(v, "unique"))$cutoff, NA_real_)
 })
 
 # ---- median-relative: the fraction is only a fraction on a positive scale ----

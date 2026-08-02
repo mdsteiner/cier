@@ -115,11 +115,66 @@ resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
   frac * med
 }
 
+# Whether an optional scalar knob was left unset: NULL (a direct internal call, or a field
+# an older object never carried), or a scalar NA (a spec whose selector declares no such
+# knob). Deliberately NOT a catch-all for "malformed" -- defaulting a vector argument would
+# silently discard it, where leaving it alone carries it to the validator that names what
+# is wrong with it.
+is_unset <- function(x) {
+  is.null(x) || (length(x) == 1L && is.na(x))
+}
+
+# The realised-grid pair of a selector that walked no curve. One definition, because every
+# record carrying the pair -- a resolver's return, an abstention, a provenance record, a
+# spec for a selector with no curve -- has to agree on what "no grid" looks like, and
+# new_cier_index() rejects a half-filled one.
+no_grid <- function() {
+  list(grid = NA_character_, n_grid = NA_integer_)
+}
+
+# The sorted score curve a curve selector actually walks. "all" is every finite score,
+# "unique" the distinct scores, "thin" `n_grid` evenly spaced RANKS of the sorted vector
+# (both endpoints kept). The three are different curves: thinning by rank keeps the shape
+# of the rank-domain curve and only coarsens it, while collapsing to unique values
+# re-spaces the x axis by distinct value, which moves the knee wherever the scores are
+# unevenly repeated. `sorted` must already be sorted ascending; the return is a subset of
+# it, so any cutoff read off the grid is still an observed score.
+curve_grid <- function(sorted, grid, n_grid) {
+  # switch() errors untyped on a non-scalar EXPR, so the shape is checked before it; the
+  # fallthrough below then covers the other way in -- a grid added to the vocabulary
+  # without a branch here.
+  if (!rlang::is_string(grid)) {
+    cier_abort(
+      "cier_error_state",
+      "An evaluation grid must be a single string, not {.cls {class(grid)}} of \\
+       length {length(grid)}.",
+      data = list(arg = "grid", observed = grid)
+    )
+  }
+  switch(
+    grid,
+    all    = sorted,
+    unique = unique(sorted),
+    thin   = sorted[unique(as.integer(round(
+      seq(1, length(sorted), length.out = min(n_grid, length(sorted)))
+    )))],
+    # switch must stay exhaustive over cier_cutoff_grids(); fail loudly. Falling through
+    # would return NULL, which the caller's point-count guard reads as an empty curve and
+    # reports as a degenerate sample rather than an unknown grid.
+    cier_abort(
+      "cier_error_state",
+      "No curve for evaluation grid {.val {grid}}.",
+      data = list(arg = "grid", observed = grid)
+    )
+  )
+}
+
 # Maximum-distance-to-chord knee (Biemann et al. 2025) for a convex increasing curve --
 # the right-skewed C/IER distribution. The knee is the point of greatest distance below
 # the chord joining the sorted endpoints: normalise both axes to [0, 1], take the value
-# where `y_norm - x_norm` is most negative. Precondition: `values` finite, length >= 3,
-# non-constant (resolve_chord_cutoff guarantees this).
+# where `y_norm - x_norm` is most negative. Walks whatever curve it is handed, so the
+# caller's grid choice is the whole of the grid effect. Precondition: `values` finite,
+# length >= 3, non-constant (resolve_chord_cutoff guarantees this).
 chord_knee <- function(values) {
   sorted <- sort(values)
   n <- length(sorted)
@@ -135,13 +190,27 @@ saturation_pct <- function(n_flagged, n_scored) {
   if (pct >= 100 && n_flagged < n_scored) 99 else pct
 }
 
-# Chord-knee cutoff for the upper-tail Laz.R index (cutoff_method = "chord"). Drops
-# non-finite values, abstains when fewer than three remain or all are equal. Otherwise
-# resolves the knee, warning (cier_warning_saturated_cutoff; warn but resolve) when it
-# flags more than half the scored respondents -- the bimodal case where the knee sits at
-# or below the careful bulk. Override resolver dispatched inline by the wrapper, not
-# routed through resolve_cutoff().
-resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
+# Chord-knee cutoff for an upper-tail index (cutoff_method = "chord"). Drops non-finite
+# values, abstains when fewer than three remain, all are equal, or the requested grid
+# leaves fewer than three points. Otherwise resolves the knee, warning
+# (cier_warning_saturated_cutoff; warn but resolve) when it flags more than half the
+# scored respondents -- the bimodal case where the knee sits at or below the careful bulk.
+#
+# Returns the RECORD form of a resolver's return, list(cutoff, grid, n_grid): the knee is
+# only defined relative to the curve it was read off, so the realised grid travels with
+# the number it produced rather than being reconstructible from the call. `grid` /
+# `n_grid` are NA on abstention -- no curve was walked. `tie` is read for the saturation
+# diagnostic only; it does not move the knee.
+resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
+                                 call = rlang::caller_env()) {
+  # Default only what was genuinely left unset; anything malformed travels on to
+  # curve_grid()'s typed state error instead of being quietly replaced by the default.
+  if (is_unset(grid)) grid <- cier_cutoff_grids()[[1L]]
+  if (is_unset(n_grid)) n_grid <- cier_cutoff_grid_points()
+  if (is_unset(tie)) tie <- cier_flag_ties()[[1L]]
+  abstain <- function() {
+    c(list(cutoff = NA_real_), no_grid())
+  }
   finite <- value[is.finite(value)]
   # `||` short-circuits, so min/max are never taken on a < 3-length vector; for
   # length >= 3, `min == max` is the all-equal test.
@@ -162,14 +231,34 @@ resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
                   },
                   n_used = length(finite)), call = call
     )
-    return(NA_real_)
+    return(abstain())
   }
-  knee <- chord_knee(finite)
-  # Realised flag rate with apply_flag's upper `>=`. Strict `> 0.5` leaves the exact-half
-  # boundary unwarned; a bimodal sample lands the knee on the lower cluster, flagging a
-  # majority, which warns.
+  points <- curve_grid(sort(finite), grid, n_grid)
+  # Reachable from `grid = "unique"` alone: "thin" keeps at least three ranks (n_grid is
+  # validated >= 3) and "all" cannot thin a non-constant vector below three. Two distinct
+  # values put both grid points ON the chord, so the argmin is the first of them -- the
+  # sample minimum, which flags everybody. That is a degenerate answer, not a knee.
+  if (length(points) < 3L) {
+    cier_warn(
+      "cier_warning_insufficient_items",
+      c("Cannot resolve a chord cutoff: the {.val {grid}} grid leaves \\
+         {length(points)} point{?s}, and a curve needs three to bend.",
+        "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}. A wider \\
+               grid ({.code grid = \"all\"}) walks every score."),
+      data = list(reason = paste0("the ", grid, " grid leaves fewer than three points"),
+                  status = "too_few_grid_points", n_used = length(points),
+                  n_required = 3L, grid = grid), call = call
+    )
+    return(abstain())
+  }
+  knee <- chord_knee(points)
+  # Realised flag rate through the SAME comparator apply_flag() will use -- a tie mass on
+  # the knee is exactly what saturates it, so assuming `>=` would report a majority the
+  # strict comparator never flags. Direction is "upper": the registry declares chord an
+  # upper-tail rule. Strict `> 0.5` leaves the exact-half boundary unwarned; a bimodal
+  # sample lands the knee on the lower cluster, flagging a majority, which warns.
   n_scored <- length(finite)
-  n_flagged <- sum(finite >= knee)
+  n_flagged <- sum(flag_comparator("upper", tie)$fn(finite, knee))
   rate <- n_flagged / n_scored
   if (rate > 0.5) {
     pct <- saturation_pct(n_flagged, n_scored)
@@ -186,7 +275,7 @@ resolve_chord_cutoff <- function(value, call = rlang::caller_env()) {
       call = call
     )
   }
-  knee
+  list(cutoff = knee, grid = grid, n_grid = length(points))
 }
 
 # Resolve a fixed cutoff. With `n_items` the value is a fraction of the item count
@@ -199,16 +288,29 @@ resolve_fixed_cutoff <- function(value, n_items) {
   ceiling(round(as.numeric(value) * n_items, 9L))
 }
 
+# Normalise a resolver's return into the record every caller reads. A selector that walks
+# no curve returns the scalar cutoff alone (there is no grid to declare); a curve selector
+# returns list(cutoff, grid, n_grid) -- see resolve_chord_cutoff.
+as_cutoff_record <- function(x) {
+  if (is.list(x)) {
+    x
+  } else {
+    c(list(cutoff = x), no_grid())
+  }
+}
+
 # Resolve a flagging cutoff from per-respondent index values. Dispatch goes through the
 # selector registry: every argument a selector might read is assembled into one bundle
 # and handed to that selector's resolver, so adding a selector adds a registry row and a
-# resolver, never a branch here. Returns a numeric scalar, NA_real_ when the resolver
-# abstains.
-resolve_cutoff <- function(values = NULL, direction = "upper",
-                           method = "percentile", share = 0.05,
-                           df = NULL, alpha = 0.001, value = NULL,
-                           n_items = NULL, frac = 0.5,
-                           call = rlang::caller_env()) {
+# resolver, never a branch here. Returns list(cutoff, grid, n_grid); `cutoff` is NA_real_
+# when the resolver abstains, and the grid pair is NA for every selector that walks no
+# sorted curve.
+resolve_cutoff_record <- function(values = NULL, direction = "upper",
+                                  method = "percentile", share = 0.05,
+                                  df = NULL, alpha = 0.001, value = NULL,
+                                  n_items = NULL, frac = 0.5, grid = NULL,
+                                  n_grid = NULL, tie = NULL,
+                                  call = rlang::caller_env()) {
   resolver <- .cier_cutoff_resolvers[[method]]
   # NULL covers both an unknown method and a registered one with no value-only resolver
   # (mc_null is null-referenced). Neither can be resolved here, and resolve_cutoff() is
@@ -222,8 +324,16 @@ resolve_cutoff <- function(values = NULL, direction = "upper",
       data = list(arg = "method", observed = method), call = call
     )
   }
-  resolver(list(values = values, direction = direction, share = share, alpha = alpha,
-                value = value, n_items = n_items, df = df, frac = frac, call = call))
+  as_cutoff_record(
+    resolver(list(values = values, direction = direction, share = share, alpha = alpha,
+                  value = value, n_items = n_items, df = df, frac = frac, grid = grid,
+                  n_grid = n_grid, tie = tie, call = call))
+  )
+}
+
+# The cutoff alone, for the callers that cut with a selector declaring no grid.
+resolve_cutoff <- function(...) {
+  resolve_cutoff_record(...)$cutoff
 }
 
 # ---- cutoff specs on an index ------------------------------------------------
@@ -299,17 +409,21 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
       call = call
     )
   }
-  cutoff_value <- if (is.function(bridge)) {
-    bridge(cutoff$rate)
+  resolved <- if (is.function(bridge)) {
+    # A bridged selector reads its own index's reference distribution, never a curve.
+    as_cutoff_record(bridge(cutoff$rate))
   } else {
     # One rate under whichever name this selector's resolver reads it by; the registry
     # already guaranteed only one of them is meaningful.
-    resolve_cutoff(values = value, direction = row$flag_direction,
-                   method = cutoff$method, share = cutoff$rate,
-                   alpha = cutoff$rate, frac = cutoff$rate, call = call)
+    resolve_cutoff_record(values = value, direction = row$flag_direction,
+                          method = cutoff$method, share = cutoff$rate,
+                          alpha = cutoff$rate, frac = cutoff$rate,
+                          grid = cutoff$grid, n_grid = cutoff$n_grid,
+                          tie = cutoff$tie, call = call)
   }
-  list(cutoff = cutoff_value,
-       provenance = list(method = spec_row$provenance, rate = cutoff$rate),
+  list(cutoff = resolved$cutoff,
+       provenance = cutoff_provenance(spec_row$provenance, cutoff$rate,
+                                      resolved$grid, resolved$n_grid),
        tie = if (is.na(cutoff$tie)) NULL else cutoff$tie)
 }
 
@@ -374,13 +488,22 @@ score_only_index <- function(value, row) {
                  row$flag_direction)
 }
 
-# The cutoff-provenance pair (method label + rate): a literal `cutoff` override is
-# "literal" (no rate), otherwise the index's default strategy + rate.
+# The cutoff provenance record every cier_index carries: how the cutoff was cut, at what
+# rate, and off which sorted curve. The grid pair defaults to NA because only a selector
+# that walks a curve has one to declare -- built here rather than inline so a wrapper
+# cannot hand new_cier_index() a record missing half of it.
+cutoff_provenance <- function(method, rate, grid = no_grid()$grid,
+                              n_grid = no_grid()$n_grid) {
+  list(method = method, rate = rate, grid = grid, n_grid = n_grid)
+}
+
+# The provenance of a wrapper's own cutoff: a literal `cutoff` override is "literal" (no
+# rate), otherwise the index's default strategy + rate. Neither walks a curve.
 index_provenance <- function(cutoff, default_method, default_rate) {
   if (!is.null(cutoff)) {
-    list(method = "literal", rate = NA_real_)
+    cutoff_provenance("literal", NA_real_)
   } else {
-    list(method = default_method, rate = default_rate)
+    cutoff_provenance(default_method, default_rate)
   }
 }
 
@@ -394,7 +517,8 @@ new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
                                       provenance = NULL) {
   prov <- provenance %||% index_provenance(cutoff, default_method, default_rate)
   new_cier_index(value, flagged, method, cutoff_value, direction,
-                 cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie)
+                 cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie,
+                 grid = prov$grid, n_grid = prov$n_grid)
 }
 
 # Flag via apply_flag() then assemble with provenance: the shared flag -> assemble tail
@@ -449,5 +573,5 @@ resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   new_cier_index(value, flagged, row$method, cutoff_value, row$flag_direction,
                  cutoff_method = provenance$method, cutoff_rate = provenance$rate,
-                 tie = tie)
+                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid)
 }

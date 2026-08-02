@@ -1,22 +1,28 @@
 # The shared `cier_index` S3 record (value/flagged vectors + cutoff metadata) and its
 # print / as.data.frame methods. Flag count and rate are derived on print, never stored.
 
-# Assemble a cier_index. The three provenance fields describe how the cutoff was cut:
+# Assemble a cier_index. The five provenance fields describe how the cutoff was cut:
 # `cutoff_method` is the resolution strategy (a cier_index_cutoff_provenance() label),
 # `cutoff_rate` its rate (share / alpha / nominal / fraction, NA for rate-free
-# strategies), and `tie` the comparator the flags were produced with (a
-# cier_flag_ties() label). All three are NA only in score-only mode, where no cutoff was
-# asked for; an abstaining resolver still records the strategy it tried.
+# strategies), `tie` the comparator the flags were produced with (a cier_flag_ties()
+# label), and `grid` / `n_grid` the sorted curve a curve selector realised -- the grid
+# method and the number of points it actually walked, which is what makes a chord knee
+# reproducible. `cutoff_method` / `cutoff_rate` / `tie` are NA only in score-only mode,
+# where no cutoff was asked for; an abstaining resolver still records the strategy it
+# tried. The grid pair is additionally NA for every selector that walks no curve, and for
+# one that abstained before walking.
 new_cier_index <- function(value, flagged, method, cutoff, direction,
                            cutoff_method = NA_character_,
-                           cutoff_rate = NA_real_, tie = NA_character_) {
+                           cutoff_rate = NA_real_, tie = NA_character_,
+                           grid = NA_character_, n_grid = NA_integer_) {
   validate_new_cier_index(value, flagged, method, cutoff, direction,
-                          cutoff_method, cutoff_rate, tie)
+                          cutoff_method, cutoff_rate, tie, grid, n_grid)
   flagged[is.na(value)] <- NA               # abstention: NA value => NA flag
   structure(
     list(value = value, flagged = flagged, method = method,
          cutoff = cutoff, direction = direction,
-         cutoff_method = cutoff_method, cutoff_rate = cutoff_rate, tie = tie),
+         cutoff_method = cutoff_method, cutoff_rate = cutoff_rate, tie = tie,
+         grid = grid, n_grid = as.integer(n_grid)),
     class = "cier_index"
   )
 }
@@ -26,7 +32,9 @@ new_cier_index <- function(value, flagged, method, cutoff, direction,
 validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
                                     cutoff_method = NA_character_,
                                     cutoff_rate = NA_real_,
-                                    tie = NA_character_) {
+                                    tie = NA_character_,
+                                    grid = NA_character_,
+                                    n_grid = NA_integer_) {
   ok <- all(c(
     is.numeric(value),
     is.logical(flagged),
@@ -34,10 +42,15 @@ validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
     rlang::is_string(method),
     is.numeric(cutoff) && length(cutoff) == 1L,
     identical(direction, "upper") || identical(direction, "lower"),
-    # cutoff_method / tie: NA or a vocabulary label; cutoff_rate: length-1 numeric.
+    # cutoff_method / tie / grid: NA or a vocabulary label; cutoff_rate: length-1 numeric.
     is_na_or_label(cutoff_method, cier_index_cutoff_provenance()),
     is.numeric(cutoff_rate) && length(cutoff_rate) == 1L,
-    is_na_or_label(tie, cier_flag_ties())
+    is_na_or_label(tie, cier_flag_ties()),
+    is_na_or_label(grid, cier_cutoff_grids()),
+    is.numeric(n_grid) && length(n_grid) == 1L,
+    # Both or neither: a point count with no grid method names no curve, and a method
+    # with no count says a curve was walked without saying how much of it.
+    is.na(grid) == is.na(n_grid)
   ))
   if (!ok) {
     cier_abort(
@@ -48,9 +61,12 @@ validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
                and {.field direction} in {.val {c(\"upper\", \"lower\")}}.",
         "i" = "The {.field cutoff_method} must be NA or one of \\
                {.val {cier_index_cutoff_provenance()}}, {.field tie} NA or one of \\
-               {.val {cier_flag_ties()}}, and {.field cutoff_rate} a scalar numeric."),
+               {.val {cier_flag_ties()}}, and {.field cutoff_rate} a scalar numeric.",
+        "i" = "The realised grid is {.field grid} (NA or one of \\
+               {.val {cier_cutoff_grids()}}) plus a scalar numeric {.field n_grid}; \\
+               a selector that walked no curve leaves both NA."),
       data = list(cutoff_method = cutoff_method, cutoff_rate = cutoff_rate,
-                  tie = tie)
+                  tie = tie, grid = grid, n_grid = n_grid)
     )
   }
   invisible(NULL)
@@ -62,14 +78,30 @@ is_na_or_label <- function(x, vocabulary) {
     (rlang::is_string(x) && x %in% vocabulary)
 }
 
+# Respondents sitting exactly ON the cutoff -- the tie mass the comparator decides, and
+# the whole of the difference between `tie = "inclusive"` and `"strict"`. `==` against an
+# NA cutoff or an NA score is NA, which is the answer wanted in both cases: nobody was
+# compared to anything, and a FALSE there would read as "checked, not on the cut".
+index_boundary <- function(x) {
+  x$value == x$cutoff
+}
+
 #' Coerce a cier index to a data frame
+#'
+#' @details
+#' `boundary` marks the respondents sitting exactly *on* the cutoff -- the tie mass the
+#' `tie` comparator decides. `sum(boundary, na.rm = TRUE)` is how many flags would move if
+#' it were set the other way; where it is zero, `tie` changes nothing. It is `NA` wherever
+#' `flagged` is: an unscored respondent, and an index that resolved no cutoff, were
+#' compared against nothing.
 #'
 #' @param x A `cier_index` object.
 #' @param ... Ignored.
-#' @return A data frame with one `value` and one `flagged` column per respondent.
+#' @return A data frame with one `value`, `flagged` and `boundary` column per respondent.
 #' @export
 as.data.frame.cier_index <- function(x, ...) {
-  out <- data.frame(value = x$value, flagged = x$flagged)
+  out <- data.frame(value = x$value, flagged = x$flagged,
+                    boundary = index_boundary(x))
   # A named value vector would become row labels; force the plain row index.
   rownames(out) <- NULL
   out
@@ -166,6 +198,39 @@ cutoff_descriptor <- function(method, rate, direction) {
   )
 }
 
+# The sorted curve a curve selector actually walked, as one clause -- NULL when the
+# selector walks none, or abstained before walking one. Reports the REALISED point count,
+# not the request: `grid = "thin"` at n_grid = 2000 on 800 scores walks 800.
+#
+# Both halves go through is_unset(), which tolerates an ABSENT field as well as an NA one:
+# print() is a public method and must survive a cier_index that this version's constructor
+# did not build (one saved before the grid pair existed, or rebuilt downstream). Testing
+# only one half leaves `is.na(NULL)` -> logical(0) to turn the `if` into an NA and abort.
+cutoff_grid_phrase <- function(x) {
+  if (is_unset(x$grid) || is_unset(x$n_grid)) {
+    return(NULL)
+  }
+  switch(
+    x$grid,
+    all    = sprintf("grid: all %d scores", x$n_grid),
+    unique = sprintf("grid: %d unique scores", x$n_grid),
+    thin   = sprintf("grid: %d thinned points", x$n_grid),
+    # switch must stay exhaustive over cier_cutoff_grids(); fail loudly. Falling through
+    # drops the clause, losing exactly the provenance the grid is recorded for.
+    cier_abort(
+      "cier_error_state",
+      "No display phrase for evaluation grid {.val {x$grid}}.",
+      data = list(arg = "grid", observed = x$grid)
+    )
+  )
+}
+
+# The provenance clauses that qualify the cutoff -- its rate, the curve it was read off --
+# in the order print and summary both render them.
+cutoff_qualifiers <- function(x, d) {
+  c(if (nzchar(d$rate_phrase)) d$rate_phrase, cutoff_grid_phrase(x))
+}
+
 # Provenance as one plain phrase for print's "Cutoff method:" line; NULL when no
 # provenance (cutoff_method = NA).
 cutoff_method_phrase <- function(x) {
@@ -173,7 +238,11 @@ cutoff_method_phrase <- function(x) {
     return(NULL)
   }
   d <- cutoff_descriptor(x$cutoff_method, x$cutoff_rate, x$direction)
-  if (nzchar(d$rate_phrase)) paste0(d$position, " (", d$rate_phrase, ")") else d$position
+  qualifiers <- cutoff_qualifiers(x, d)
+  if (length(qualifiers) == 0L) {
+    return(d$position)
+  }
+  paste0(d$position, " (", paste(qualifiers, collapse = "; "), ")")
 }
 
 # Cutoff rendered with provenance inline in parentheses, for summary's single Cutoff
@@ -184,12 +253,46 @@ cutoff_inline_phrase <- function(x, disp) {
     return(base)
   }
   d <- cutoff_descriptor(x$cutoff_method, x$cutoff_rate, x$direction)
-  inner <- if (nzchar(d$rate_phrase)) {
-    paste0(d$position, "; ", d$rate_phrase)
-  } else {
-    d$position
-  }
+  inner <- paste(c(d$position, cutoff_qualifiers(x, d)), collapse = "; ")
   paste0(base, " (", inner, ")")
+}
+
+# The tie mass at the cutoff and what the comparator does with it. A tie mass IS the
+# difference between `tie = "inclusive"` and `"strict"`, so reporting the realised cutoff
+# without it leaves the flag count unreproducible wherever scores pile up on the cut --
+# a bounded index cutting at its own extreme can move a large group either way.
+#
+# NULL when nobody was evaluated (no cutoff resolved, or no respondent scored) -- a "none"
+# there would read as a measured finding about a sample nothing was measured on, the same
+# failure no_cutoff_cause() exists to prevent. Also NULL, unless `report_zero`, when the
+# mass is genuinely zero: print stays quiet (that line on every index is noise), summary --
+# the fuller view -- says so, because "the comparator is irrelevant here" is the answer.
+tie_mass_phrase <- function(x, report_zero = FALSE) {
+  n_scored <- sum(!is.na(x$value))
+  if (is.na(x$cutoff) || n_scored == 0L) {
+    return(NULL)
+  }
+  n_tied <- sum(index_boundary(x), na.rm = TRUE)
+  if (n_tied == 0L) {
+    return(if (report_zero) {
+      "Tie mass at the cutoff: none -- the tie rule does not move any flag."
+    })
+  }
+  # The comparator in force and the one the reader would get by switching, as the pair
+  # flag_comparator() already keys on -- so the count and the sentence cannot disagree.
+  strict <- identical(x$tie, "strict")
+  sprintf(
+    "Tie mass at the cutoff: %d of %d scored, %s; tie = \"%s\" would flag %d %s.",
+    n_tied, n_scored, tie_side_word(x$tie),
+    if (strict) "inclusive" else "strict", n_tied, if (strict) "more" else "fewer"
+  )
+}
+
+# Whether a respondent sitting exactly on the cutoff is flagged, in words. One definition
+# for both renderings of a tie mass (an index's own print / summary, and cier_screen()'s
+# per-index lines), so the two cannot describe one fact two ways.
+tie_side_word <- function(tie) {
+  if (identical(tie, "strict")) "not flagged" else "flagged"
 }
 
 #' Print a cier index
@@ -241,6 +344,10 @@ print.cier_index <- function(x, ...) {
       cli::cli_text("Flagged: -- of {n_scored} scored respondent{?s} ({cause}).")
     } else {
       cli::cli_text("Flagged: {n_flagged} of {n_scored} scored respondent{?s} ({pct}%).")
+    }
+    tie_mass <- tie_mass_phrase(x)
+    if (!is.null(tie_mass)) {
+      cli::cli_text("{tie_mass}")
     }
     if (n_abstain > 0L) {
       cli::cli_text("Abstained: {n_abstain} (no score).")
@@ -314,6 +421,10 @@ summary.cier_index <- function(object, ...) {
       } else {
         cli::cli_text("Flagged: -- of {n_scored} scored ({cause}).")
       }
+    }
+    tie_mass <- tie_mass_phrase(x, report_zero = TRUE)
+    if (!is.null(tie_mass)) {
+      cli::cli_text("{tie_mass}")
     }
     cli::cli_alert_info("Per-respondent scores in {.code $value}, flags in {.code $flagged}.")
   })
