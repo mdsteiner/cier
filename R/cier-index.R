@@ -188,6 +188,12 @@ cutoff_descriptor <- function(method, rate, direction) {
     median_relative = none(paste0(format(rate), " x the sample median")),
     fixed_count = none("fixed count"),
     chord = none("maximum-distance-to-chord knee"),
+    kneedle = none("Kneedle knee"),
+    # The fence's `z` is a hyperparameter rather than a rate, so it is not on the
+    # provenance record to render; the side it cuts is.
+    mad = none(paste0("z scaled MADs ",
+                      if (identical(direction, "upper")) "above" else "below",
+                      " the median")),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(

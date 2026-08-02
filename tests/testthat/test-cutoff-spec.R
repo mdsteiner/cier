@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 7L)
+  expect_identical(nrow(specs), 9L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -89,6 +89,21 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                    "too_few_grid_points")
   expect_setequal(declared("chord"),
                   c("too_few_scores", "constant_scores", "too_few_grid_points"))
+  expect_identical(status_of(resolve_kneedle_cutoff(c(0.4, 0.9, 1.2))),
+                   "too_few_scores")
+  expect_identical(status_of(resolve_kneedle_cutoff(rep(0.42, 50L))),
+                   "constant_scores")
+  expect_identical(status_of(resolve_kneedle_cutoff(rep(c(1, 2, 3), each = 20L),
+                                                    grid = "unique")),
+                   "too_few_grid_points")
+  expect_identical(status_of(resolve_kneedle_cutoff(as.numeric(1:50))), "no_knee")
+  expect_setequal(declared("kneedle"),
+                  c("too_few_scores", "constant_scores", "too_few_grid_points",
+                    "no_knee"))
+  expect_identical(status_of(resolve_mad_cutoff(c(4))), "too_few_scores")
+  expect_identical(status_of(resolve_mad_cutoff(c(rep(3, 30L), 1, 2, 9, 10))),
+                   "zero_scale")
+  expect_setequal(declared("mad"), c("too_few_scores", "zero_scale"))
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
@@ -215,6 +230,27 @@ test_that("print names the method, what the level means, and the tie rule", {
   expect_match(r, "upper-tail indices only", fixed = TRUE)
 })
 
+test_that("print reports the hyperparameters the caller set, and only those", {
+  # A spec carrying a knob that moves the cutoff must not print as if it were on the
+  # selector's default -- and it does not carry the defaults, so it must not invent them.
+  withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
+    set <- paste(capture.output(print(cier_cutoff("kneedle", S = 2,
+                                                  curve = "concave"))),
+                 collapse = " ")
+    unset <- paste(capture.output(print(cier_cutoff("kneedle"))), collapse = " ")
+    fence <- paste(capture.output(print(cier_cutoff("mad", z = 3))), collapse = " ")
+  })
+  expect_match(set, "Set: S = 2, curve = concave.", fixed = TRUE)
+  expect_false(grepl("Set:", unset, fixed = TRUE))
+  expect_match(fence, "Set: z = 3.", fixed = TRUE)
+  # An explicit NULL asks for the selector's own default, so it is not a setting to
+  # report -- it is dropped rather than printed as `spar = NULL`.
+  expect_identical(cier_cutoff("kneedle", spar = NULL)$params, list())
+  # Neither takes a level, so neither may print one.
+  expect_match(unset, "Level: none", fixed = TRUE)
+  expect_match(fence, "Level: none", fixed = TRUE)
+})
+
 test_that("print says which curve a grid-supporting rule will walk", {
   withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
     a <- paste(capture.output(print(cier_cutoff("chord"))), collapse = " ")
@@ -332,7 +368,8 @@ test_that("every grid-supporting selector records grid x tie in its provenance",
   resp <- spec_matrix(200L)
   specs <- cier_cutoff_specs()
   curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
-  expect_identical(curve_methods, "chord")           # extend the fixture, not the loop
+  # Extend the fixture, not the loop: a curve selector added without provenance fails.
+  expect_identical(curve_methods, c("chord", "kneedle"))
   # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
   # enough for the three grids to differ and repeat enough to put a mass on the cut.
   grids <- list(list(grid = "all"), list(grid = "unique"),

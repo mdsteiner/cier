@@ -183,11 +183,100 @@ chord_knee <- function(values) {
   sorted[[which.min(y_norm - x_norm)]]
 }
 
-# Integer flag-rate percent for the chord saturation message; reaches 100 only when
-# EVERY scored respondent is flagged (plain round() would show 100% for 999/1000).
+# Integer flag-rate percent for the saturation message; reaches 100 only when EVERY
+# scored respondent is flagged (plain round() would show 100% for 999/1000).
 saturation_pct <- function(n_flagged, n_scored) {
   pct <- round(100 * n_flagged / n_scored)
   if (pct >= 100 && n_flagged < n_scored) 99 else pct
+}
+
+# Warn -- but do NOT abstain -- when a knee flags more than half the scored respondents.
+# A true-majority low-quality panel should still be flagged; what the diagnostic catches
+# is the strongly bimodal sample whose knee sits at or below the careful bulk. Shared by
+# every curve selector, since every one of them can land there.
+#
+# The rate is counted through the SAME comparator apply_flag() will use -- a tie mass on
+# the knee is exactly what saturates it, so assuming `>=` would report a majority the
+# strict comparator never flags. Direction is "upper": the registry declares the curve
+# selectors upper-tail rules. Strict `> 0.5` leaves the exact-half boundary unwarned.
+#
+# `finite` is the already-filtered score vector, which every caller has in hand by the
+# time it has a knee -- re-filtering here would be a second pass over a vector that can
+# run to hundreds of thousands of scores.
+warn_saturated_knee <- function(cutoff, finite, what, tie, call) {
+  n_scored <- length(finite)
+  n_flagged <- sum(flag_comparator("upper", tie)$fn(finite, cutoff))
+  rate <- n_flagged / n_scored
+  if (rate <= 0.5) {
+    return(invisible(NULL))
+  }
+  pct <- saturation_pct(n_flagged, n_scored)
+  cier_warn(
+    "cier_warning_saturated_cutoff",
+    c("The {what} ({.val {cutoff}}) flags {n_flagged} of {n_scored} scored \\
+       respondents ({pct}%) -- more than half.",
+      "i" = "A majority flag rate can reflect a genuinely low-quality sample, but \\
+             also arises when the knee sits at or below the careful bulk of a \\
+             strongly bimodal distribution. Inspect the realised rate, or set a \\
+             fixed top-tail share with {.arg share}."),
+    data = list(cutoff = cutoff, n_flagged = n_flagged, n_scored = n_scored,
+                rate = rate),
+    call = call
+  )
+}
+
+# ---- the pure-kernel selector contract ---------------------------------------
+#
+# A selector kernel (R/cutoff-<selector>.R) is PURE: it validates nothing -- the spec
+# constructor did -- raises nothing, and returns list(cutoff, status, diagnostics) with
+# the same diagnostic keys on every return path. It never returns `flagged`: only
+# apply_flag() produces flags, so the abstention doctrine lives in one place. These two
+# turn a kernel result into the record the resolution layer reads.
+
+# The record an abstaining selector returns. `cutoff = NA` forces every flag to NA, and
+# the grid pair is empty because a selector that resolved nothing walked no curve it can
+# stand behind -- what it *did* walk before giving up is in the kernel's diagnostics.
+abstain_record <- function() {
+  c(list(cutoff = NA_real_), no_grid())
+}
+
+# The record a resolved selector returns, taking the realised grid from the kernel's own
+# diagnostics so the cutoff and the curve it was read off travel together.
+kernel_record <- function(result) {
+  list(cutoff = result$cutoff, grid = result$diagnostics$grid,
+       n_grid = result$diagnostics$n_grid)
+}
+
+# The one warning an abstaining selector owes the user. Each selector supplies only its
+# own `cause` -- `reason`, the short phrase cier_screen() prints in $unresolved; `hint`,
+# the sentence explaining it; and `count`, the pair of counts to render beside it when
+# the cause IS a count (see the payload contract at the top of this file) -- so the
+# message shape, the `status` the registry validates, and the payload keys are written
+# once rather than once per selector.
+#
+# `reason` and `hint` are interpolated as VALUES, so cli markup inside them is not
+# re-parsed: a cause phrase spells an argument with backticks, not {.arg}.
+warn_selector_abstention <- function(what, cause, status, call) {
+  cier_warn(
+    "cier_warning_insufficient_items",
+    c("Cannot resolve a {what} cutoff: {cause$reason}.",
+      "i" = "{cause$hint}",
+      "i" = "Returning {.val NA} as the cutoff; no respondent is evaluated against \\
+             it, so every flag is {.val NA}."),
+    data = c(list(reason = cause$reason, status = status), cause$count),
+    call = call
+  )
+}
+
+# The knobs every curve selector shares, defaulted only where genuinely unset. Anything
+# malformed travels on to curve_grid()'s typed state error instead of being quietly
+# replaced by the default -- `is_unset()` is deliberately not a catch-all.
+curve_selector_knobs <- function(grid, n_grid, tie) {
+  list(
+    grid = if (is_unset(grid)) cier_cutoff_grids()[[1L]] else grid,
+    n_grid = if (is_unset(n_grid)) cier_cutoff_grid_points() else n_grid,
+    tie = if (is_unset(tie)) cier_flag_ties()[[1L]] else tie
+  )
 }
 
 # Chord-knee cutoff for an upper-tail index (cutoff_method = "chord"). Drops non-finite
@@ -203,14 +292,9 @@ saturation_pct <- function(n_flagged, n_scored) {
 # diagnostic only; it does not move the knee.
 resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
                                  call = rlang::caller_env()) {
-  # Default only what was genuinely left unset; anything malformed travels on to
-  # curve_grid()'s typed state error instead of being quietly replaced by the default.
-  if (is_unset(grid)) grid <- cier_cutoff_grids()[[1L]]
-  if (is_unset(n_grid)) n_grid <- cier_cutoff_grid_points()
-  if (is_unset(tie)) tie <- cier_flag_ties()[[1L]]
-  abstain <- function() {
-    c(list(cutoff = NA_real_), no_grid())
-  }
+  knobs <- curve_selector_knobs(grid, n_grid, tie)
+  grid <- knobs$grid
+  n_grid <- knobs$n_grid
   finite <- value[is.finite(value)]
   # `||` short-circuits, so min/max are never taken on a < 3-length vector; for
   # length >= 3, `min == max` is the all-equal test.
@@ -231,7 +315,7 @@ resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
                   },
                   n_used = length(finite)), call = call
     )
-    return(abstain())
+    return(abstain_record())
   }
   points <- curve_grid(sort(finite), grid, n_grid)
   # Reachable from `grid = "unique"` alone: "thin" keeps at least three ranks (n_grid is
@@ -249,32 +333,10 @@ resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
                   status = "too_few_grid_points", n_used = length(points),
                   n_required = 3L, grid = grid), call = call
     )
-    return(abstain())
+    return(abstain_record())
   }
   knee <- chord_knee(points)
-  # Realised flag rate through the SAME comparator apply_flag() will use -- a tie mass on
-  # the knee is exactly what saturates it, so assuming `>=` would report a majority the
-  # strict comparator never flags. Direction is "upper": the registry declares chord an
-  # upper-tail rule. Strict `> 0.5` leaves the exact-half boundary unwarned; a bimodal
-  # sample lands the knee on the lower cluster, flagging a majority, which warns.
-  n_scored <- length(finite)
-  n_flagged <- sum(flag_comparator("upper", tie)$fn(finite, knee))
-  rate <- n_flagged / n_scored
-  if (rate > 0.5) {
-    pct <- saturation_pct(n_flagged, n_scored)
-    cier_warn(
-      "cier_warning_saturated_cutoff",
-      c("The chord knee ({.val {knee}}) flags {n_flagged} of {n_scored} \\
-         scored respondents ({pct}%) -- more than half.",
-        "i" = "A majority flag rate can reflect a genuinely low-quality sample, \\
-               but also arises when the knee sits at or below the careful bulk \\
-               of a strongly bimodal distribution. Inspect the realised rate, or \\
-               set a fixed top-tail share with {.arg share}."),
-      data = list(cutoff = knee, n_flagged = n_flagged, n_scored = n_scored,
-                  rate = rate),
-      call = call
-    )
-  }
+  warn_saturated_knee(knee, finite, "chord knee", knobs$tie, call)
   list(cutoff = knee, grid = grid, n_grid = length(points))
 }
 
@@ -309,7 +371,7 @@ resolve_cutoff_record <- function(values = NULL, direction = "upper",
                                   method = "percentile", share = 0.05,
                                   df = NULL, alpha = 0.001, value = NULL,
                                   n_items = NULL, frac = 0.5, grid = NULL,
-                                  n_grid = NULL, tie = NULL,
+                                  n_grid = NULL, tie = NULL, params = list(),
                                   call = rlang::caller_env()) {
   resolver <- .cier_cutoff_resolvers[[method]]
   # NULL covers both an unknown method and a registered one with no value-only resolver
@@ -327,7 +389,7 @@ resolve_cutoff_record <- function(values = NULL, direction = "upper",
   as_cutoff_record(
     resolver(list(values = values, direction = direction, share = share, alpha = alpha,
                   value = value, n_items = n_items, df = df, frac = frac, grid = grid,
-                  n_grid = n_grid, tie = tie, call = call))
+                  n_grid = n_grid, tie = tie, params = params, call = call))
   )
 }
 
@@ -419,7 +481,7 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
                           method = cutoff$method, share = cutoff$rate,
                           alpha = cutoff$rate, frac = cutoff$rate,
                           grid = cutoff$grid, n_grid = cutoff$n_grid,
-                          tie = cutoff$tie, call = call)
+                          tie = cutoff$tie, params = cutoff$params, call = call)
   }
   list(cutoff = resolved$cutoff,
        provenance = cutoff_provenance(spec_row$provenance, cutoff$rate,

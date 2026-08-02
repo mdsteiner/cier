@@ -26,6 +26,8 @@
     "chisq",
     "mc_null",
     "chord",
+    "kneedle",
+    "mad",
     "median_relative",
     "literal"
   ),
@@ -34,6 +36,8 @@
     NA_real_,
     0.001,
     0.05,
+    NA_real_,
+    NA_real_,
     NA_real_,
     0.5,
     NA_real_
@@ -44,18 +48,33 @@
     "alpha",
     "alpha",
     NA_character_,
+    NA_character_,
+    NA_character_,
     "frac",
     NA_character_
   ),
-  # Extra hyperparameters beyond the level, semicolon-joined. None of the seven has one;
-  # rep() rather than a length-1 recycle so an eighth selector errors here rather than
-  # silently inheriting an empty set.
-  params = rep("", 7L),
+  # Extra hyperparameters beyond the level, semicolon-joined -- the names cier_cutoff()
+  # accepts through `...` and check_cutoff_params() then validates. `mad`'s `z` is here
+  # rather than in `rate_arg` because a distance in robust SDs is neither a review budget
+  # nor a calibrated level.
+  params = c(
+    "",
+    "",
+    "",
+    "",
+    "",
+    "S;spar;curve",
+    "z",
+    "",
+    ""
+  ),
   input = c(
     "values",
     "index",
     "index",
     "calibration",
+    "values",
+    "values",
     "values",
     "values",
     "none"
@@ -68,20 +87,40 @@
     "upper",
     NA_character_,
     "upper",
+    "upper",
+    NA_character_,
     "lower",
     NA_character_
   ),
   # Whether the selector walks a sorted score curve, and so must declare the grid it
-  # walks it on. `chord` is the only one today; a selector with this FALSE refuses
-  # `grid` / `n_grid` outright rather than accepting a knob it would ignore.
+  # walks it on. A selector with this FALSE refuses `grid` / `n_grid` outright rather
+  # than accepting a knob it would ignore.
   supports_grid = c(
     FALSE,
     FALSE,
     FALSE,
     FALSE,
     TRUE,
+    TRUE,
+    FALSE,
     FALSE,
     FALSE
+  ),
+  # Fewest grid points the selector can read a curve off, and so the floor `n_grid` is
+  # validated against. Three for chord -- with two the chord IS the curve; four for
+  # kneedle, whose smoothing spline needs four distinct x. Without it per selector, a
+  # spec could ask for a grid smaller than its own selector can use, which is a knob
+  # that can only ever abstain. NA where no curve is walked.
+  min_grid = c(
+    NA_integer_,
+    NA_integer_,
+    NA_integer_,
+    NA_integer_,
+    3L,
+    4L,
+    NA_integer_,
+    NA_integer_,
+    NA_integer_
   ),
   seeded = c(
     FALSE,
@@ -90,19 +129,23 @@
     TRUE,
     FALSE,
     FALSE,
+    FALSE,
+    FALSE,
     FALSE
   ),
   # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
-  gateable = rep(FALSE, 7L),
-  # Suggests package the selector needs; all seven are pure base, so a missing engine
+  gateable = rep(FALSE, 9L),
+  # Suggests package the selector needs; all nine are pure base, so a missing engine
   # cannot yet be a reason to abstain.
-  engine = rep(NA_character_, 7L),
+  engine = rep(NA_character_, 9L),
   eligibility = c(
     "R-SUPPORT",
     "",
     "",
     "R-SUPPORT",
     "R-SUPPORT;R-SCALE",
+    "R-SUPPORT;R-SCALE",
+    "R-SCALE",
     "",
     ""
   ),
@@ -112,6 +155,8 @@
     "",
     "too_few_items;too_few_complete;too_few_varying;degenerate_null",
     "too_few_scores;constant_scores;too_few_grid_points",
+    "too_few_scores;constant_scores;too_few_grid_points;no_knee",
+    "too_few_scores;zero_scale",
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -121,6 +166,8 @@
     "chisq",
     "mc_null",
     "chord",
+    "kneedle",
+    "mad",
     "median_relative",
     "literal"
   ),
@@ -131,6 +178,8 @@
   user_selectable = c(
     TRUE,
     FALSE,
+    TRUE,
+    TRUE,
     TRUE,
     TRUE,
     TRUE,
@@ -157,6 +206,14 @@
   chord           = function(a) {
     resolve_chord_cutoff(a$values, a$grid, a$n_grid, a$tie, call = a$call)
   },
+  kneedle         = function(a) {
+    resolve_kneedle_cutoff(a$values, S = a$params$S, spar = a$params$spar,
+                           curve = a$params$curve, grid = a$grid, n_grid = a$n_grid,
+                           tie = a$tie, call = a$call)
+  },
+  mad             = function(a) {
+    resolve_mad_cutoff(a$values, a$direction, z = a$params$z, call = a$call)
+  },
   median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)
 )
@@ -174,8 +231,8 @@ validate_cier_cutoff_specs <- function(x) {
 
 validate_cier_cutoff_spec_schema <- function(x) {
   required <- c("method", "default_rate", "rate_arg", "params", "input", "direction",
-                "supports_grid", "seeded", "gateable", "engine", "eligibility",
-                "abstains", "provenance", "user_selectable")
+                "supports_grid", "min_grid", "seeded", "gateable", "engine",
+                "eligibility", "abstains", "provenance", "user_selectable")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -212,6 +269,14 @@ validate_cier_cutoff_spec_values <- function(x) {
   if (!all(rate_ok)) {
     cier_abort("cier_error_state", "Unknown selector rate argument.")
   }
+  # A hyperparameter named after a level would be dropped on the way to the resolver:
+  # cutoff_spec_params() strips the rate arguments, so the selector would silently run
+  # on its default.
+  if (length(intersect(split_registry_field(x$params),
+                       cier_cutoff_rate_args())) > 0L) {
+    cier_abort("cier_error_state",
+               "A selector hyperparameter must not be named after a level.")
+  }
   # A default level needs an argument name to be set through. The converse does not
   # hold: `fixed` carries a level whose default is the index's, not the selector's.
   if (any(!is.na(x$default_rate) & is.na(x$rate_arg))) {
@@ -230,11 +295,25 @@ validate_cier_cutoff_spec_values <- function(x) {
                      cier_cutoff_statuses())) > 0L) {
     cier_abort("cier_error_state", "Unknown selector abstention status.")
   }
+  validate_cier_cutoff_spec_flags(x)
+  invisible(x)
+}
+
+# The boolean columns and the grid-point floor that hangs off one of them.
+validate_cier_cutoff_spec_flags <- function(x) {
   flags <- c("supports_grid", "seeded", "gateable", "user_selectable")
   for (f in flags) {
     if (anyNA(x[[f]]) || !is.logical(x[[f]])) {
       cier_abort("cier_error_state", "Selector flags must be non-missing logicals.")
     }
+  }
+  # Exactly the curve selectors declare a point floor: one without it would validate
+  # `n_grid` against nothing, one with it but no curve would advertise a floor it never
+  # applies. Three is the hard minimum -- fewer cannot bend at all.
+  if (!identical(!is.na(x$min_grid), x$supports_grid) ||
+        any(x$min_grid[x$supports_grid] < 3L)) {
+    cier_abort("cier_error_state",
+               "Only a curve selector carries a grid-point floor, and it is >= 3.")
   }
   invisible(x)
 }

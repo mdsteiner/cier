@@ -17,7 +17,8 @@ cier_cutoff(
 }
 \arguments{
 \item{method}{Cutoff method: one of \code{"percentile"}, \code{"chisq"}, \code{"mc_null"},
-\code{"chord"}, \code{"median_relative"} (see the table under \emph{Details}).}
+\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"median_relative"} (see the table under
+\emph{Details}).}
 
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
 Accepted by \code{"percentile"} only; \code{NULL} (default) uses \code{0.05}.}
@@ -27,8 +28,8 @@ Accepted by \code{"chisq"} (\code{0.001} by default) and \code{"mc_null"} (\code
 
 \item{grid}{Which sorted score curve a curve rule walks: \code{"all"} every finite score
 (default), \code{"unique"} the distinct scores, \code{"thin"} \code{n_grid} evenly spaced ranks.
-Accepted by \code{"chord"} only; on any other method it is a typed error, since there is
-no curve to grid.}
+Accepted by \code{"chord"} and \code{"kneedle"}; on any other method it is a typed error,
+since there is no curve to grid.}
 
 \item{n_grid}{Points to thin to, a whole number of at least 3. Meaningful only with
 \code{grid = "thin"} (\code{2000} by default); supplying it alongside another grid is a typed
@@ -50,9 +51,26 @@ is never silent.}
 before letting it cut. No gate is implemented yet, so \code{TRUE} is a typed error;
 \code{NULL} (default) and \code{FALSE} are the current behaviour.}
 
-\item{...}{Further hyperparameters for \code{method}. \code{"median_relative"} takes \code{frac},
-the multiplier on the sample median (a number in \verb{(0, 1]}, \code{0.5} by default). An
-argument the chosen method does not accept is a typed error, never ignored.}
+\item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
+not accept is a typed error, never ignored.
+\itemize{
+\item \code{"median_relative"} takes \code{frac}, the multiplier on the sample median (a number in
+\verb{(0, 1]}, \code{0.5} by default).
+\item \code{"kneedle"} takes \code{S}, the sensitivity (a non-negative number, \code{1} by default --
+the drop a candidate knee must take, in grid steps, before it counts, so a larger
+\code{S} skips candidates a smaller one accepts); \code{spar}, the smoothing bandwidth
+passed to \code{\link[stats:smooth.spline]{stats::smooth.spline()}} (\code{NULL} by default, its GCV search; typically
+in \verb{(0, 1]}, and a large value flattens the curve to the point where the rule
+reports no knee); and \code{curve}, \code{"convex"} (default) or \code{"concave"} -- the shape
+the sorted curve is read as. The convex reading is the right-skewed C/IER shape
+and places the knee near the top of the curve; the concave reading is the paper's
+own orientation and places it near the bottom (measured across 400 samples: the
+93rd against the 33rd percentile of the sorted scores on average), so on an
+upper-tail index it cuts a much wider tail.
+\item \code{"mad"} takes \code{z}, the distance from the median in scaled MADs (a non-negative
+number, \code{3.5} by default; a negative one would put an upper fence \emph{below} the
+median, and \code{0} puts it exactly on the median, which flags half the sample).
+}}
 }
 \value{
 A \code{cier_cutoff_spec}. Pass it as \verb{cutoff =} to any index function or to
@@ -74,7 +92,9 @@ scores bend.\tabular{lll}{
    \code{"percentile"} \tab the \code{share} quantile of the observed scores \tab ranking convention \cr
    \code{"chisq"} \tab the chi-square tail at \code{alpha}, \code{df} = items \tab Tabachnick & Fidell (2014) \cr
    \code{"mc_null"} \tab the \code{alpha} tail of a null simulated from your data \tab Niessen et al. (2016) \cr
-   \code{"chord"} \tab the knee of the sorted score curve \tab Biemann et al. (2025) \cr
+   \code{"chord"} \tab the knee furthest below the chord of the score curve \tab Biemann et al. (2025) \cr
+   \code{"kneedle"} \tab the first knee of that curve clearing a margin \tab Satopaa et al. (2011) \cr
+   \code{"mad"} \tab \code{z} robust standard deviations from the median \tab Iglewicz & Hoaglin (1993) \cr
    \code{"median_relative"} \tab \code{frac} x the sample median \tab Leiner (2019) \cr
 }
 
@@ -91,6 +111,22 @@ a simulation; pass the index's \code{seed} to make it reproducible.
 \item \code{"chord"} -- an upper-tail index whose sorted scores show a visible break between a
 careful bulk and a careless tail, and you would rather the data placed the cut. On
 a strongly bimodal sample the knee can flag a majority; cier warns when it does.
+\item \code{"kneedle"} -- the same question as \code{"chord"}, asked by a rule that is allowed to
+answer "there is no break". It smooths the sorted curve, walks the local maxima of
+the difference curve in order, and takes the first one the curve then drops
+\code{S / (n - 1)} below -- so it can stop well before the largest bend, and when nothing
+clears that margin it resolves no cutoff at all. On a straight-line score curve
+\code{"chord"} still returns its argmin (which flags everybody) and \code{"kneedle"} declines,
+which is the difference worth having. The smoothing bandwidth is load-bearing:
+\code{spar} moves the knee a long way, and the default (\code{NULL}, smooth.spline's GCV
+search) picks it from the data, so pass an explicit \code{spar} for an analysis that has
+to reproduce bit-for-bit on another machine. Upper-tail indices only.
+\item \code{"mad"} -- a robust fence: \verb{median + z x MAD} on an upper-tail index, \verb{median - z x MAD} on a lower-tail one, with the MAD scaled by 1.4826 so \code{z} reads as a standard
+deviation under normality (\code{z = 3.5} is Iglewicz & Hoaglin's default). Unlike a
+percentile it is not a budget -- it flags whatever the tail holds, which on a clean
+sample is often nobody -- and unlike \code{alpha} it is not a calibrated level either: a
+robust-z fence controls no error rate. It abstains when more than half the scores
+share one value, which a bounded index with a point mass at its extreme can do.
 \item \code{"median_relative"} -- a lower-tail index, above all completion time: "faster than
 half the typical respondent". Robust to up to half the sample responding
 carelessly. A fraction of the median only orders scores on a positive scale, so it
@@ -98,10 +134,10 @@ abstains on a signed score whose sample median is zero or below -- use a \code{s
 tail there.
 }
 
-\strong{A curve rule is under-specified without a grid.} \code{"chord"} reads the shape of the
-sorted score curve, and \emph{which} curve it reads is a choice: every finite score
-(\code{grid = "all"}, the default), the distinct scores (\code{"unique"}), or \code{n_grid} evenly
-spaced ranks (\code{"thin"} -- roughly what you would get by reading the knee off a plot).
+\strong{A curve rule is under-specified without a grid.} \code{"chord"} and \code{"kneedle"} read the
+shape of the sorted score curve, and \emph{which} curve they read is a choice: every finite
+score (\code{grid = "all"}, the default), the distinct scores (\code{"unique"}), or \code{n_grid}
+evenly spaced ranks (\code{"thin"} -- roughly what you would get by reading a knee off a plot).
 These are three different curves, and the same rule lands in a different place on each.
 On one public 874,434-respondent Big Five sample the chord knee cuts between 5.9\% and
 13.5\% of respondents, and the Kneedle rule between 0.2\% and 6.5\%, by grid choice alone
@@ -118,12 +154,12 @@ your sample flagged is free to differ from it. Each method takes one or the othe
 never both, and supplying the wrong one is an error rather than a silent rename.
 
 \strong{Which methods an index accepts.} A method that reads only the score vector
-(\code{"percentile"}, \code{"chord"}, \code{"median_relative"}) works on any index whose flag
-direction it is defined for -- \code{"chord"} cuts an upper tail, \code{"median_relative"} a
-lower one, \code{"percentile"} either. \code{"chisq"} and \code{"mc_null"} need data only their own
-index has (the degrees of freedom, the scored response block), so they are accepted
-only by the indices that own them. Anything else is a typed error naming what the
-index can cut with.
+(\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"median_relative"}) works on any
+index whose flag direction it is defined for -- \code{"chord"} and \code{"kneedle"} cut an upper
+tail, \code{"median_relative"} a lower one, \code{"percentile"} and \code{"mad"} either. \code{"chisq"}
+and \code{"mc_null"} need data only their own index has (the degrees of freedom, the scored
+response block), so they are accepted only by the indices that own them. Anything else
+is a typed error naming what the index can cut with.
 
 \strong{A literal threshold needs no spec.} Pass the number itself
 (\code{cutoff = 3}), and \code{cutoff = "none"} for scores with no cutoff at all.
@@ -138,6 +174,16 @@ cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord"))
 # The same knee read off the distinct scores instead of all of them. The grid
 # is part of the rule, and the printed cutoff records which one was walked.
 cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord", grid = "unique"))
+
+# Satopaa's Kneedle asks the same question but may answer "no knee". The
+# smoothing bandwidth is load-bearing: on these scores the GCV default cuts
+# 15.5\% of respondents and spar = 0.05 cuts 4.6\%, so pin it to reproduce.
+cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("kneedle", spar = 0.05))
+
+# A robust fence is not a review budget. 3.5 scaled MADs below the median IRV
+# score sits below every observed score, so this flags nobody -- where a 5\%
+# share would have flagged 20 respondents.
+cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("mad"))
 
 # Ties at the cutoff: a 2.5\% budget puts the longest-string cut on the scale
 # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -169,6 +215,9 @@ Greszki, R., Meyer, M., & Schoen, H. (2015). Exploring the effects of removing
 "too fast" responses and respondents from web surveys. \emph{Public Opinion
 Quarterly}, 79(2), 471-503.
 
+Iglewicz, B., & Hoaglin, D. C. (1993). \emph{How to Detect and Handle Outliers}.
+ASQC Quality Press.
+
 Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 indicators for meaningless data in internet surveys. \emph{Survey Research Methods},
 13(3), 229-248.
@@ -176,6 +225,11 @@ indicators for meaningless data in internet surveys. \emph{Survey Research Metho
 Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 respondents in web-based questionnaires: Which method to use? \emph{Journal of
 Research in Personality}, 63, 1-11. \doi{10.1016/j.jrp.2016.04.010}
+
+Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a "kneedle"
+in a haystack: Detecting knee points in system behavior. \emph{2011 31st International
+Conference on Distributed Computing Systems Workshops}, 166-171.
+\doi{10.1109/ICDCSW.2011.20}
 
 Tabachnick, B. G., & Fidell, L. S. (2014). \emph{Using Multivariate Statistics}
 (6th ed.). Pearson New International Edition.

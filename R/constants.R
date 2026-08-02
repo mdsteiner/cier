@@ -4,7 +4,8 @@
 # Cutoff resolution strategies -- the selector ids of cier_cutoff_specs(), in registry
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
-  c("percentile", "fixed", "chisq", "mc_null", "chord", "median_relative", "literal")
+  c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad",
+    "median_relative", "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
@@ -26,9 +27,19 @@ cier_cutoff_rate_args <- function() {
 # Why a selector returned no cutoff. Every one of these forces `flagged = NA` -- nobody
 # was evaluated -- and is recorded in cier_screen()'s $unresolved.
 cier_cutoff_statuses <- function() {
-  c("too_few_scores", "constant_scores", "too_few_grid_points", "no_finite_values",
-    "nonpositive_median", "too_few_items", "too_few_complete", "too_few_varying",
-    "degenerate_null")
+  c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
+    "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
+    "too_few_complete", "too_few_varying", "degenerate_null")
+}
+
+# The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
+# vector the two are which END the knee is sought at: the convex reading reflects the
+# curve through the centre of the unit square and lands the knee near the top (measured
+# across 400 samples: the 93rd percentile of the sorted scores on average), the concave
+# reading is the paper's own orientation and lands it near the bottom (the 33rd).
+# Element [1] is the default -- the right-skewed C/IER shape, careless tail on top.
+cier_cutoff_curves <- function() {
+  c("convex", "concave")
 }
 
 # The evaluation grid a selector that walks a sorted score curve walks it on: "all" every
@@ -64,7 +75,7 @@ cier_flag_ties <- function() {
 # the item count or a literal count. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "chord", "literal")
+    "median_relative", "chord", "kneedle", "mad", "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

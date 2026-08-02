@@ -68,7 +68,51 @@ cutoff_spec_params <- function(row, dots, call) {
   allowed <- c(cier_cutoff_params(row),
                if (!is.na(row$rate_arg)) row$rate_arg else character(0L))
   reject_unknown_keys(names(dots), allowed, "...", "hyperparameter", call = call)
-  dots[setdiff(names(dots), cier_cutoff_rate_args())]
+  # A NULL value IS the unset value (`spar = NULL` asks for the GCV default), so it is
+  # dropped rather than stored -- the spec records what the caller chose, and print()
+  # would otherwise report `spar = NULL` as a setting that changes nothing.
+  kept <- setdiff(names(dots), cier_cutoff_rate_args())
+  kept <- kept[!vapply(dots[kept], is.null, logical(1L))]
+  if (length(kept) == 0L) {
+    # `dots[character(0)]` keeps an empty names attribute, so two specs with no
+    # hyperparameters would not be identical(). Normalise on the one empty list.
+    return(list())
+  }
+  check_cutoff_params(row, dots[kept], call)
+}
+
+# The registry says WHICH hyperparameter names a selector accepts; this says what each
+# one may BE. Selector kernels are pure and validate nothing, so a value that would break
+# one -- a negative sensitivity, an inverting `z` -- has to be caught here.
+check_cutoff_params <- function(row, params, call) {
+  if (length(params) == 0L) {
+    return(params)
+  }
+  switch(
+    row$method,
+    kneedle = {
+      # S = 0 accepts any local maximum (the margin floor still bars a straight line);
+      # a negative S would invert the sensitivity, demanding a RISE before a knee counts.
+      if (!is.null(params$S)) check_number(params$S, "S", lower = 0, call = call)
+      # smooth.spline() takes any finite bandwidth -- 5 flattens the curve to a constant,
+      # which the kernel reports as no knee -- so only finiteness is enforced.
+      if (!is.null(params$spar)) check_number(params$spar, "spar", call = call)
+      if (!is.null(params$curve)) {
+        check_choice(params$curve, "curve", cier_cutoff_curves(), call = call)
+      }
+    },
+    # A negative `z` puts the upper fence BELOW the median, inverting the rule silently.
+    mad = if (!is.null(params$z)) check_number(params$z, "z", lower = 0, call = call),
+    # switch must stay exhaustive over the selectors declaring `params`; falling through
+    # would leave a hyperparameter nothing validates on its way to a kernel that
+    # validates nothing either.
+    cier_abort(
+      "cier_error_state",
+      "No hyperparameter validation for cutoff method {.val {row$method}}.",
+      data = list(arg = "method", observed = row$method)
+    )
+  )
+  params
 }
 
 # Validate the grid knobs. A selector that walks no sorted curve refuses both outright
@@ -105,9 +149,10 @@ cutoff_spec_grid <- function(row, grid, n_grid, call) {
     return(list(grid = grid, n_grid = no_grid()$n_grid))
   }
   n_grid <- n_grid %||% cier_cutoff_grid_points()
-  # Three points is the floor for a curve that can bend at all: with two the chord IS
-  # the curve.
-  check_number(n_grid, "n_grid", lower = 3, whole = TRUE, call = call)
+  # The floor is the SELECTOR's, not a shared three: chord needs three points to bend at
+  # all, kneedle four for its smoothing spline. A grid below the selector's own floor
+  # would build a spec that can only ever abstain.
+  check_number(n_grid, "n_grid", lower = row$min_grid, whole = TRUE, call = call)
   list(grid = grid, n_grid = as.integer(n_grid))
 }
 
@@ -151,7 +196,9 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' | `"percentile"` | the `share` quantile of the observed scores | ranking convention |
 #' | `"chisq"` | the chi-square tail at `alpha`, `df` = items | Tabachnick & Fidell (2014) |
 #' | `"mc_null"` | the `alpha` tail of a null simulated from your data | Niessen et al. (2016) |
-#' | `"chord"` | the knee of the sorted score curve | Biemann et al. (2025) |
+#' | `"chord"` | the knee furthest below the chord of the score curve | Biemann et al. (2025) |
+#' | `"kneedle"` | the first knee of that curve clearing a margin | Satopaa et al. (2011) |
+#' | `"mad"` | `z` robust standard deviations from the median | Iglewicz & Hoaglin (1993) |
 #' | `"median_relative"` | `frac` x the sample median | Leiner (2019) |
 #'
 #' When to use which:
@@ -166,16 +213,33 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' - `"chord"` -- an upper-tail index whose sorted scores show a visible break between a
 #'   careful bulk and a careless tail, and you would rather the data placed the cut. On
 #'   a strongly bimodal sample the knee can flag a majority; cier warns when it does.
+#' - `"kneedle"` -- the same question as `"chord"`, asked by a rule that is allowed to
+#'   answer "there is no break". It smooths the sorted curve, walks the local maxima of
+#'   the difference curve in order, and takes the first one the curve then drops
+#'   `S / (n - 1)` below -- so it can stop well before the largest bend, and when nothing
+#'   clears that margin it resolves no cutoff at all. On a straight-line score curve
+#'   `"chord"` still returns its argmin (which flags everybody) and `"kneedle"` declines,
+#'   which is the difference worth having. The smoothing bandwidth is load-bearing:
+#'   `spar` moves the knee a long way, and the default (`NULL`, smooth.spline's GCV
+#'   search) picks it from the data, so pass an explicit `spar` for an analysis that has
+#'   to reproduce bit-for-bit on another machine. Upper-tail indices only.
+#' - `"mad"` -- a robust fence: `median + z x MAD` on an upper-tail index, `median - z x
+#'   MAD` on a lower-tail one, with the MAD scaled by 1.4826 so `z` reads as a standard
+#'   deviation under normality (`z = 3.5` is Iglewicz & Hoaglin's default). Unlike a
+#'   percentile it is not a budget -- it flags whatever the tail holds, which on a clean
+#'   sample is often nobody -- and unlike `alpha` it is not a calibrated level either: a
+#'   robust-z fence controls no error rate. It abstains when more than half the scores
+#'   share one value, which a bounded index with a point mass at its extreme can do.
 #' - `"median_relative"` -- a lower-tail index, above all completion time: "faster than
 #'   half the typical respondent". Robust to up to half the sample responding
 #'   carelessly. A fraction of the median only orders scores on a positive scale, so it
 #'   abstains on a signed score whose sample median is zero or below -- use a `share`
 #'   tail there.
 #'
-#' **A curve rule is under-specified without a grid.** `"chord"` reads the shape of the
-#' sorted score curve, and *which* curve it reads is a choice: every finite score
-#' (`grid = "all"`, the default), the distinct scores (`"unique"`), or `n_grid` evenly
-#' spaced ranks (`"thin"` -- roughly what you would get by reading the knee off a plot).
+#' **A curve rule is under-specified without a grid.** `"chord"` and `"kneedle"` read the
+#' shape of the sorted score curve, and *which* curve they read is a choice: every finite
+#' score (`grid = "all"`, the default), the distinct scores (`"unique"`), or `n_grid`
+#' evenly spaced ranks (`"thin"` -- roughly what you would get by reading a knee off a plot).
 #' These are three different curves, and the same rule lands in a different place on each.
 #' On one public 874,434-respondent Big Five sample the chord knee cuts between 5.9% and
 #' 13.5% of respondents, and the Kneedle rule between 0.2% and 6.5%, by grid choice alone
@@ -192,26 +256,27 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' never both, and supplying the wrong one is an error rather than a silent rename.
 #'
 #' **Which methods an index accepts.** A method that reads only the score vector
-#' (`"percentile"`, `"chord"`, `"median_relative"`) works on any index whose flag
-#' direction it is defined for -- `"chord"` cuts an upper tail, `"median_relative"` a
-#' lower one, `"percentile"` either. `"chisq"` and `"mc_null"` need data only their own
-#' index has (the degrees of freedom, the scored response block), so they are accepted
-#' only by the indices that own them. Anything else is a typed error naming what the
-#' index can cut with.
+#' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"median_relative"`) works on any
+#' index whose flag direction it is defined for -- `"chord"` and `"kneedle"` cut an upper
+#' tail, `"median_relative"` a lower one, `"percentile"` and `"mad"` either. `"chisq"`
+#' and `"mc_null"` need data only their own index has (the degrees of freedom, the scored
+#' response block), so they are accepted only by the indices that own them. Anything else
+#' is a typed error naming what the index can cut with.
 #'
 #' **A literal threshold needs no spec.** Pass the number itself
 #' (`cutoff = 3`), and `cutoff = "none"` for scores with no cutoff at all.
 #'
 #' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
-#'   `"chord"`, `"median_relative"` (see the table under *Details*).
+#'   `"chord"`, `"kneedle"`, `"mad"`, `"median_relative"` (see the table under
+#'   *Details*).
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
 #'   Accepted by `"chisq"` (`0.001` by default) and `"mc_null"` (`0.05`).
 #' @param grid Which sorted score curve a curve rule walks: `"all"` every finite score
 #'   (default), `"unique"` the distinct scores, `"thin"` `n_grid` evenly spaced ranks.
-#'   Accepted by `"chord"` only; on any other method it is a typed error, since there is
-#'   no curve to grid.
+#'   Accepted by `"chord"` and `"kneedle"`; on any other method it is a typed error,
+#'   since there is no curve to grid.
 #' @param n_grid Points to thin to, a whole number of at least 3. Meaningful only with
 #'   `grid = "thin"` (`2000` by default); supplying it alongside another grid is a typed
 #'   error rather than a knob that does nothing. Thinning a curve with fewer than `n_grid`
@@ -229,9 +294,25 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' @param gate Whether to check the score distribution has the shape the method assumes
 #'   before letting it cut. No gate is implemented yet, so `TRUE` is a typed error;
 #'   `NULL` (default) and `FALSE` are the current behaviour.
-#' @param ... Further hyperparameters for `method`. `"median_relative"` takes `frac`,
-#'   the multiplier on the sample median (a number in `(0, 1]`, `0.5` by default). An
-#'   argument the chosen method does not accept is a typed error, never ignored.
+#' @param ... Further hyperparameters for `method`. An argument the chosen method does
+#'   not accept is a typed error, never ignored.
+#'
+#'   - `"median_relative"` takes `frac`, the multiplier on the sample median (a number in
+#'     `(0, 1]`, `0.5` by default).
+#'   - `"kneedle"` takes `S`, the sensitivity (a non-negative number, `1` by default --
+#'     the drop a candidate knee must take, in grid steps, before it counts, so a larger
+#'     `S` skips candidates a smaller one accepts); `spar`, the smoothing bandwidth
+#'     passed to [stats::smooth.spline()] (`NULL` by default, its GCV search; typically
+#'     in `(0, 1]`, and a large value flattens the curve to the point where the rule
+#'     reports no knee); and `curve`, `"convex"` (default) or `"concave"` -- the shape
+#'     the sorted curve is read as. The convex reading is the right-skewed C/IER shape
+#'     and places the knee near the top of the curve; the concave reading is the paper's
+#'     own orientation and places it near the bottom (measured across 400 samples: the
+#'     93rd against the 33rd percentile of the sorted scores on average), so on an
+#'     upper-tail index it cuts a much wider tail.
+#'   - `"mad"` takes `z`, the distance from the median in scaled MADs (a non-negative
+#'     number, `3.5` by default; a negative one would put an upper fence *below* the
+#'     median, and `0` puts it exactly on the median, which flags half the sample).
 #'
 #' @return A `cier_cutoff_spec`. Pass it as `cutoff =` to any index function or to
 #'   [cier_screen()]; `print()` describes it.
@@ -246,6 +327,9 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' "too fast" responses and respondents from web surveys. *Public Opinion
 #' Quarterly*, 79(2), 471-503.
 #'
+#' Iglewicz, B., & Hoaglin, D. C. (1993). *How to Detect and Handle Outliers*.
+#' ASQC Quality Press.
+#'
 #' Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 #' indicators for meaningless data in internet surveys. *Survey Research Methods*,
 #' 13(3), 229-248.
@@ -253,6 +337,11 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 #' respondents in web-based questionnaires: Which method to use? *Journal of
 #' Research in Personality*, 63, 1-11. \doi{10.1016/j.jrp.2016.04.010}
+#'
+#' Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a "kneedle"
+#' in a haystack: Detecting knee points in system behavior. *2011 31st International
+#' Conference on Distributed Computing Systems Workshops*, 166-171.
+#' \doi{10.1109/ICDCSW.2011.20}
 #'
 #' Tabachnick, B. G., & Fidell, L. S. (2014). *Using Multivariate Statistics*
 #' (6th ed.). Pearson New International Edition.
@@ -269,6 +358,16 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' # The same knee read off the distinct scores instead of all of them. The grid
 #' # is part of the rule, and the printed cutoff records which one was walked.
 #' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord", grid = "unique"))
+#'
+#' # Satopaa's Kneedle asks the same question but may answer "no knee". The
+#' # smoothing bandwidth is load-bearing: on these scores the GCV default cuts
+#' # 15.5% of respondents and spar = 0.05 cuts 4.6%, so pin it to reproduce.
+#' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("kneedle", spar = 0.05))
+#'
+#' # A robust fence is not a review budget. 3.5 scaled MADs below the median IRV
+#' # score sits below every observed score, so this flags nobody -- where a 5%
+#' # share would have flagged 20 respondents.
+#' cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("mad"))
 #'
 #' # Ties at the cutoff: a 2.5% budget puts the longest-string cut on the scale
 #' # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -316,6 +415,8 @@ cutoff_spec_headline <- function(method) {
     chisq           = "the chi-square tail at the requested level",
     mc_null         = "the tail of a null simulated from your data",
     chord           = "the sorted-score knee: furthest below the chord joining the ends",
+    kneedle         = "the first sorted-score knee that clears its sensitivity margin",
+    mad             = "a distance from the median, in MADs scaled to robust SDs",
     median_relative = "a multiple of the sample median",
     literal         = "the threshold you supplied",
     # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.
@@ -330,7 +431,9 @@ cutoff_spec_headline <- function(method) {
 # What the spec's level means, spelt out so `share` is never read as an error rate.
 cutoff_spec_rate_line <- function(x) {
   if (is.na(x$rate_arg) || is.na(x$rate)) {
-    return("Level: none -- the rule reads the shape of the scores.")
+    # What such a rule DOES read is already on the headline line above -- a curve's
+    # shape, a robust scale -- so this only has to say there is no level to set.
+    return("Level: none -- the cutoff comes from the scores, not from a level you set.")
   }
   meaning <- switch(
     x$rate_arg,
@@ -363,6 +466,19 @@ cutoff_spec_grid_line <- function(x) {
   sprintf("Grid: %s -- walks %s.", x$grid, what)
 }
 
+# The hyperparameters the caller actually set, for print(); NULL when none. Only what was
+# supplied: the spec does not carry a selector's own defaults, so printing them would be
+# reporting a choice nobody made.
+cutoff_spec_params_line <- function(x) {
+  if (length(x$params) == 0L) {
+    return(NULL)
+  }
+  shown <- vapply(names(x$params), function(nm) {
+    paste0(nm, " = ", format(x$params[[nm]]))
+  }, character(1L))
+  sprintf("Set: %s.", paste(shown, collapse = ", "))
+}
+
 #' Print a cier cutoff spec
 #'
 #' @param x A `cier_cutoff_spec`, as returned by [cier_cutoff()].
@@ -375,11 +491,13 @@ print.cier_cutoff_spec <- function(x, ...) {
   headline <- cutoff_spec_headline(x$method)
   rate_line <- cutoff_spec_rate_line(x)
   grid_line <- cutoff_spec_grid_line(x)
+  params_line <- cutoff_spec_params_line(x)
   side <- if (is.na(row$direction)) NULL else row$direction
   lines <- cli::cli_format_method({
     cli::cli_rule(left = "cier_cutoff_spec")
     cli::cli_text("Method: {x$method} -- cuts at {headline}.")
     cli::cli_text("{rate_line}")
+    if (!is.null(params_line)) cli::cli_text("{params_line}")
     if (!is.null(grid_line)) cli::cli_text("{grid_line}")
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")

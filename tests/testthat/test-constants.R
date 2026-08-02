@@ -4,8 +4,8 @@ test_that("cutoff-method vocabulary is the selector registry, in its order", {
   # Extended from the v0 four (percentile / fixed / chisq / mc_null) to every selector
   # the registry describes, so cier_cutoff() and resolve_cutoff() dispatch off one list.
   expect_identical(cier_cutoff_methods(),
-                   c("percentile", "fixed", "chisq", "mc_null", "chord",
-                     "median_relative", "literal"))
+                   c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle",
+                     "mad", "median_relative", "literal"))
   expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
 })
 
@@ -17,8 +17,15 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
   expect_identical(cier_cutoff_statuses(),
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
-                     "no_finite_values", "nonpositive_median", "too_few_items",
-                     "too_few_complete", "too_few_varying", "degenerate_null"))
+                     "no_knee", "zero_scale", "no_finite_values",
+                     "nonpositive_median", "too_few_items", "too_few_complete",
+                     "too_few_varying", "degenerate_null"))
+})
+
+test_that("the curve-shape vocabulary defaults to the right-skewed C/IER shape", {
+  # Element [1] is the default: the convex reading places a knee near the top of the
+  # sorted curve, which is where a careless tail sits.
+  expect_identical(cier_cutoff_curves(), c("convex", "concave"))
 })
 
 test_that("flag-direction vocabulary is upper/lower", {
