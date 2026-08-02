@@ -103,6 +103,25 @@ check_cutoff_params <- function(row, params, call) {
     },
     # A negative `z` puts the upper fence BELOW the median, inverting the rule silently.
     mad = if (!is.null(params$z)) check_number(params$z, "z", lower = 0, call = call),
+    # Same for `k`: a negative whisker multiplier folds the fence inside the box.
+    adjbox = if (!is.null(params$k)) check_number(params$k, "k", lower = 0, call = call),
+    mixture = {
+      # An initial mixing weight is a probability, and both ends are degenerate: at 0 or 1
+      # one component starts with no weight at all and the EM never gives it any.
+      if (!is.null(params$pi_low)) check_open_unit(params$pi_low, "pi_low", call = call)
+      if (!is.null(params$max_iter)) check_count(params$max_iter, "max_iter", call = call)
+      # A RELATIVE tolerance: at 1 or above the first increment always clears it and the
+      # fit stops after two sweeps, which is not convergence.
+      if (!is.null(params$rel_tol)) check_open_unit(params$rel_tol, "rel_tol", call = call)
+      if (!is.null(params$seed)) check_int(params$seed, "seed", call = call)
+      # The cap must leave a fittable sample; below the kernel's own floor of ten it could
+      # only ever abstain. `NULL` is the absent cap and the default; `Inf` spells the same
+      # thing explicitly and is accepted, since `check_int()` would otherwise refuse the
+      # very value the kernel itself defaults to.
+      if (!is.null(params$max_n) && !identical(params$max_n, Inf)) {
+        check_number(params$max_n, "max_n", lower = 10, whole = TRUE, call = call)
+      }
+    },
     # switch must stay exhaustive over the selectors declaring `params`; falling through
     # would leave a hyperparameter nothing validates on its way to a kernel that
     # validates nothing either.
@@ -199,6 +218,8 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' | `"chord"` | the knee furthest below the chord of the score curve | Biemann et al. (2025) |
 #' | `"kneedle"` | the first knee of that curve clearing a margin | Satopaa et al. (2011) |
 #' | `"mad"` | `z` robust standard deviations from the median | Iglewicz & Hoaglin (1993) |
+#' | `"adjbox"` | a boxplot whisker lengthened by the sample's skew | Hubert & Vandervieren (2008) |
+#' | `"mixture"` | where two fitted normal components cross | McLachlan & Peel (2000) |
 #' | `"median_relative"` | `frac` x the sample median | Leiner (2019) |
 #'
 #' When to use which:
@@ -230,6 +251,23 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   sample is often nobody -- and unlike `alpha` it is not a calibrated level either: a
 #'   robust-z fence controls no error rate. It abstains when more than half the scores
 #'   share one value, which a bounded index with a point mass at its extreme can do.
+#' - `"adjbox"` -- the same robust-fence idea, with the whiskers stretched or shortened by
+#'   the *medcouple*, a robust measure of skew. A long right tail widens the fence it is
+#'   measured against instead of being flagged wholesale, which is what a plain boxplot
+#'   fence gets wrong on a right-skewed C/IER index. Needs the **robustbase** package for
+#'   the medcouple; without it installed the rule abstains rather than failing. Expect a
+#'   narrow cut, or none: a fence that widens with the tail fires rarely on an index that
+#'   has one, and at `k = 1.5` on the bundled `bfi_careless` battery it flags nobody at
+#'   all on six of the eight indices that resolve (8.4% on longstring, 0.3% on
+#'   Mahalanobis distance).
+#' - `"mixture"` -- when the question is whether the scores hold a separable careless
+#'   subpopulation at all. It fits two normals by EM and cuts where their posteriors
+#'   cross; when the two do not separate -- one fitted component swallowing the other, or
+#'   the fit not settling within `max_iter` -- there is no crossover and no cutoff, which
+#'   is the informative answer on a clean sample. When it does resolve, expect a wide cut:
+#'   the crossover sits inside the bulk rather than out in the tail, and on the bundled
+#'   `bfi_careless` battery it flags between 12% and 78% of respondents depending on the
+#'   index. cier warns when a cutoff flags a majority.
 #' - `"median_relative"` -- a lower-tail index, above all completion time: "faster than
 #'   half the typical respondent". Robust to up to half the sample responding
 #'   carelessly. A fraction of the median only orders scores on a positive scale, so it
@@ -248,6 +286,15 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' therefore records the grid it actually walked on every index it cuts this way; you can
 #' read it back with `print()` or `summary()`.
 #'
+#' **`"mad"` and `"adjbox"` are not one rule with a knob moved.** Each ships at its own
+#' paper's default (`z = 3.5`, `k = 1.5`); the two were never calibrated against each
+#' other, and on a *clean* sample the share they flag differs by an order of magnitude --
+#' in whichever direction the scores happen to be skewed. Measured over 2,000 samples of
+#' n = 1000: on a normal bulk `"mad"` flags 0.03% of respondents and `"adjbox"` 0.47%; on
+#' a lognormal bulk `"mad"` flags 7.9% and `"adjbox"` 1.4%. So swapping one for the other
+#' changes the rule and its calibration at the same time; it is a different analysis, not
+#' a sensitivity check on the same one.
+#'
 #' **`share` and `alpha` are different quantities.** `share` is a review budget: the
 #' cutoff is a quantile of *these* scores, so it cuts that share of this sample whatever
 #' the sample's quality, and it controls no false-positive rate. `alpha` is a level read
@@ -256,9 +303,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' never both, and supplying the wrong one is an error rather than a silent rename.
 #'
 #' **Which methods an index accepts.** A method that reads only the score vector
-#' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"median_relative"`) works on any
-#' index whose flag direction it is defined for -- `"chord"` and `"kneedle"` cut an upper
-#' tail, `"median_relative"` a lower one, `"percentile"` and `"mad"` either. `"chisq"`
+#' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`,
+#' `"median_relative"`) works on any index whose flag direction it is defined for --
+#' `"chord"` and `"kneedle"` cut an upper tail, `"median_relative"` a lower one, and
+#' `"percentile"`, `"mad"`, `"adjbox"` and `"mixture"` either. `"chisq"`
 #' and `"mc_null"` need data only their own index has (the degrees of freedom, the scored
 #' response block), so they are accepted only by the indices that own them. Anything else
 #' is a typed error naming what the index can cut with.
@@ -267,8 +315,8 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' (`cutoff = 3`), and `cutoff = "none"` for scores with no cutoff at all.
 #'
 #' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
-#'   `"chord"`, `"kneedle"`, `"mad"`, `"median_relative"` (see the table under
-#'   *Details*).
+#'   `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`, `"median_relative"`
+#'   (see the table under *Details*).
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
@@ -313,6 +361,22 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   - `"mad"` takes `z`, the distance from the median in scaled MADs (a non-negative
 #'     number, `3.5` by default; a negative one would put an upper fence *below* the
 #'     median, and `0` puts it exactly on the median, which flags half the sample).
+#'   - `"adjbox"` takes `k`, the whisker multiplier (a non-negative number, `1.5` by
+#'     default -- the standard whisker; `3` is the conventional "extreme" fence).
+#'   - `"mixture"` takes `pi_low`, the weight the EM *starts* the low (careful) component
+#'     at (a number in `(0, 1)`, `0.8` by default). It is a starting point rather than a
+#'     contamination prior the cutoff inherits, and where the scores hold two separable
+#'     components it moves the crossover not at all -- but on a bulk with nothing to
+#'     separate it moves how often the rule declines (measured over 200 clean normal
+#'     samples of n = 1000: no crossover found in 73% of them at `pi_low = 0.5` and 62% at
+#'     `0.99`), which is why it is an argument and not a constant. It also takes
+#'     `max_iter`, the sweeps allowed before the fit counts as not having converged
+#'     (`1000`), and `rel_tol`, the relative log-likelihood change it converges at
+#'     (`1e-10`). `max_n` and `seed` fit a random subsample of at most `max_n` scores and
+#'     apply the resulting cutoff to all of them; there is no cap by default, and setting
+#'     one is a declared sensitivity variant rather than a speed-up -- the crossover sits
+#'     in the dense middle of the scores, so refitting it on a subsample moves it across
+#'     many respondents.
 #'
 #' @return A `cier_cutoff_spec`. Pass it as `cutoff =` to any index function or to
 #'   [cier_screen()]; `print()` describes it.
@@ -327,12 +391,19 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' "too fast" responses and respondents from web surveys. *Public Opinion
 #' Quarterly*, 79(2), 471-503.
 #'
+#' Hubert, M., & Vandervieren, E. (2008). An adjusted boxplot for skewed
+#' distributions. *Computational Statistics & Data Analysis*, 52(12), 5186-5201.
+#' \doi{10.1016/j.csda.2007.11.008}
+#'
 #' Iglewicz, B., & Hoaglin, D. C. (1993). *How to Detect and Handle Outliers*.
 #' ASQC Quality Press.
 #'
 #' Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 #' indicators for meaningless data in internet surveys. *Survey Research Methods*,
 #' 13(3), 229-248.
+#'
+#' McLachlan, G. J., & Peel, D. (2000). *Finite Mixture Models*. Wiley.
+#' \doi{10.1002/0471721182}
 #'
 #' Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 #' respondents in web-based questionnaires: Which method to use? *Journal of
@@ -368,6 +439,20 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' # score sits below every observed score, so this flags nobody -- where a 5%
 #' # share would have flagged 20 respondents.
 #' cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("mad"))
+#'
+#' # Skew-adjusting the same fence is a different rule, not the same rule tuned.
+#' # On the right-skewed Laz.R scores the MAD fence flags 30 respondents; scaling
+#' # the whiskers by the sample's skew puts the fence at 1.15, above the score
+#' # maximum of 1, so it flags none. The medcouple comes from robustbase, and the
+#' # rule abstains rather than failing when that is not installed.
+#' if (requireNamespace("robustbase", quietly = TRUE)) {
+#'   cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("adjbox"))
+#' }
+#'
+#' # Two components, or none: the mixture rule cuts where a fitted careful and a
+#' # fitted careless component cross, and resolves no cutoff at all when the two
+#' # do not separate.
+#' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("mixture"))
 #'
 #' # Ties at the cutoff: a 2.5% budget puts the longest-string cut on the scale
 #' # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -417,6 +502,8 @@ cutoff_spec_headline <- function(method) {
     chord           = "the sorted-score knee: furthest below the chord joining the ends",
     kneedle         = "the first sorted-score knee that clears its sensitivity margin",
     mad             = "a distance from the median, in MADs scaled to robust SDs",
+    adjbox          = "a boxplot whisker whose length is scaled by the sample's skew",
+    mixture         = "the crossover between two normal components fitted to the scores",
     median_relative = "a multiple of the sample median",
     literal         = "the threshold you supplied",
     # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.
@@ -466,6 +553,31 @@ cutoff_spec_grid_line <- function(x) {
   sprintf("Grid: %s -- walks %s.", x$grid, what)
 }
 
+# How a seeded selector's draw is fixed, for print(); NULL when this spec will draw
+# nothing. The two seeded selectors take their seed from different places -- mc_null draws
+# from the owning index's stream, mixture draws its capped fit sample under the spec's own
+# -- and mixture only draws when a cap was asked for, so an uncapped spec must not be
+# announced as random.
+cutoff_spec_seed_line <- function(x) {
+  switch(
+    x$method,
+    mc_null = "Draws random numbers: pass the index's `seed` to fix it.",
+    # A FINITE cap, not merely a present one: `max_n = Inf` is the explicit spelling of
+    # "no cap", and it draws exactly as little as leaving it unset does.
+    mixture = if (is.null(x$params$max_n) || !is.finite(x$params$max_n)) {
+      NULL
+    } else {
+      "Draws random numbers: the capped fit sample is drawn under this spec's `seed`."
+    },
+    # switch must stay exhaustive over the selectors the registry marks seeded.
+    cier_abort(
+      "cier_error_state",
+      "No seed description for cutoff method {.val {x$method}}.",
+      data = list(arg = "method", observed = x$method)
+    )
+  )
+}
+
 # The hyperparameters the caller actually set, for print(); NULL when none. Only what was
 # supplied: the spec does not carry a selector's own defaults, so printing them would be
 # reporting a choice nobody made.
@@ -492,6 +604,7 @@ print.cier_cutoff_spec <- function(x, ...) {
   rate_line <- cutoff_spec_rate_line(x)
   grid_line <- cutoff_spec_grid_line(x)
   params_line <- cutoff_spec_params_line(x)
+  seed_line <- if (row$seeded) cutoff_spec_seed_line(x) else NULL
   side <- if (is.na(row$direction)) NULL else row$direction
   lines <- cli::cli_format_method({
     cli::cli_rule(left = "cier_cutoff_spec")
@@ -501,9 +614,7 @@ print.cier_cutoff_spec <- function(x, ...) {
     if (!is.null(grid_line)) cli::cli_text("{grid_line}")
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
-    if (row$seeded) {
-      cli::cli_text("Draws random numbers: pass the index's {.arg seed} to fix it.")
-    }
+    if (!is.null(seed_line)) cli::cli_text("{seed_line}")
     cli::cli_alert_info("Pass as {.code cutoff =} to an index or {.fn cier_screen}.")
   })
   cat(lines, sep = "\n")

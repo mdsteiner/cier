@@ -39,6 +39,7 @@ Suggests:
     psych,
     responsePatterns,
     rmarkdown,
+    robustbase,
     testthat (>= 3.0.0),
     withr
 VignetteBuilder: knitr

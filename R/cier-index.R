@@ -194,6 +194,10 @@ cutoff_descriptor <- function(method, rate, direction) {
     mad = none(paste0("z scaled MADs ",
                       if (identical(direction, "upper")) "above" else "below",
                       " the median")),
+    adjbox = none(paste0("skew-adjusted ",
+                         if (identical(direction, "upper")) "upper" else "lower",
+                         " boxplot whisker")),
+    mixture = none("two-component mixture crossover"),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(

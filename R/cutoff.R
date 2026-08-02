@@ -190,22 +190,23 @@ saturation_pct <- function(n_flagged, n_scored) {
   if (pct >= 100 && n_flagged < n_scored) 99 else pct
 }
 
-# Warn -- but do NOT abstain -- when a knee flags more than half the scored respondents.
-# A true-majority low-quality panel should still be flagged; what the diagnostic catches
-# is the strongly bimodal sample whose knee sits at or below the careful bulk. Shared by
-# every curve selector, since every one of them can land there.
+# Warn -- but do NOT abstain -- when a resolved cutoff flags more than half the scored
+# respondents. A true-majority low-quality panel should still be flagged; what the
+# diagnostic catches is the strongly bimodal sample where the cut lands at or below the
+# careful bulk. Shared by the selectors that place their own cut from the shape of the
+# scores -- the two knees and the mixture crossover -- since every one of them can land
+# there.
 #
 # The rate is counted through the SAME comparator apply_flag() will use -- a tie mass on
-# the knee is exactly what saturates it, so assuming `>=` would report a majority the
-# strict comparator never flags. Direction is "upper": the registry declares the curve
-# selectors upper-tail rules. Strict `> 0.5` leaves the exact-half boundary unwarned.
+# the cutoff is exactly what saturates it, so assuming `>=` would report a majority the
+# strict comparator never flags. Strict `> 0.5` leaves the exact-half boundary unwarned.
 #
 # `finite` is the already-filtered score vector, which every caller has in hand by the
-# time it has a knee -- re-filtering here would be a second pass over a vector that can
+# time it has a cutoff -- re-filtering here would be a second pass over a vector that can
 # run to hundreds of thousands of scores.
-warn_saturated_knee <- function(cutoff, finite, what, tie, call) {
+warn_saturated_cutoff <- function(cutoff, finite, direction, what, tie, call) {
   n_scored <- length(finite)
-  n_flagged <- sum(flag_comparator("upper", tie)$fn(finite, cutoff))
+  n_flagged <- sum(flag_comparator(direction, tie)$fn(finite, cutoff))
   rate <- n_flagged / n_scored
   if (rate <= 0.5) {
     return(invisible(NULL))
@@ -216,7 +217,7 @@ warn_saturated_knee <- function(cutoff, finite, what, tie, call) {
     c("The {what} ({.val {cutoff}}) flags {n_flagged} of {n_scored} scored \\
        respondents ({pct}%) -- more than half.",
       "i" = "A majority flag rate can reflect a genuinely low-quality sample, but \\
-             also arises when the knee sits at or below the careful bulk of a \\
+             also arises when the cut lands at or below the careful bulk of a \\
              strongly bimodal distribution. Inspect the realised rate, or set a \\
              fixed top-tail share with {.arg share}."),
     data = list(cutoff = cutoff, n_flagged = n_flagged, n_scored = n_scored,
@@ -230,8 +231,9 @@ warn_saturated_knee <- function(cutoff, finite, what, tie, call) {
 # A selector kernel (R/cutoff-<selector>.R) is PURE: it validates nothing -- the spec
 # constructor did -- raises nothing, and returns list(cutoff, status, diagnostics) with
 # the same diagnostic keys on every return path. It never returns `flagged`: only
-# apply_flag() produces flags, so the abstention doctrine lives in one place. These two
-# turn a kernel result into the record the resolution layer reads.
+# apply_flag() produces flags, so the abstention doctrine lives in one place. The two
+# record helpers below turn a kernel result into the record the resolution layer reads;
+# has_engine() is the seam an engine-backed kernel asks before reaching for its engine.
 
 # The record an abstaining selector returns. `cutoff = NA` forces every flag to NA, and
 # the grid pair is empty because a selector that resolved nothing walked no curve it can
@@ -245,6 +247,15 @@ abstain_record <- function() {
 kernel_record <- function(result) {
   list(cutoff = result$cutoff, grid = result$diagnostics$grid,
        n_grid = result$diagnostics$n_grid)
+}
+
+# Whether a selector's Suggests engine is installed. One named seam rather than a bare
+# requireNamespace() per selector: every engine-backed selector has to answer this the same
+# way -- absent engine, `engine_unavailable` abstention, never an error -- and the seam is
+# also what a test can replace to exercise the absent-engine path on a machine that has the
+# package.
+has_engine <- function(pkg) {
+  requireNamespace(pkg, quietly = TRUE)
 }
 
 # The one warning an abstaining selector owes the user. Each selector supplies only its
@@ -336,7 +347,7 @@ resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
     return(abstain_record())
   }
   knee <- chord_knee(points)
-  warn_saturated_knee(knee, finite, "chord knee", knobs$tie, call)
+  warn_saturated_cutoff(knee, finite, "upper", "chord knee", knobs$tie, call)
   list(cutoff = knee, grid = grid, n_grid = length(points))
 }
 

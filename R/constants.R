@@ -4,8 +4,8 @@
 # Cutoff resolution strategies -- the selector ids of cier_cutoff_specs(), in registry
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
-  c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad",
-    "median_relative", "literal")
+  c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad", "adjbox",
+    "mixture", "median_relative", "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
@@ -25,11 +25,15 @@ cier_cutoff_rate_args <- function() {
 }
 
 # Why a selector returned no cutoff. Every one of these forces `flagged = NA` -- nobody
-# was evaluated -- and is recorded in cier_screen()'s $unresolved.
+# was evaluated -- and is recorded in cier_screen()'s $unresolved. Most are properties of
+# the scores; `engine_unavailable` is the one property of the installation, raised when a
+# selector's Suggests engine is absent (never an error -- an uninstalled package is a
+# reason not to evaluate anyone, not a reason to stop).
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
-    "too_few_complete", "too_few_varying", "degenerate_null")
+    "too_few_complete", "too_few_varying", "degenerate_null", "engine_unavailable",
+    "constant_subsample", "not_converged", "no_crossover")
 }
 
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
@@ -75,7 +79,7 @@ cier_flag_ties <- function() {
 # the item count or a literal count. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "chord", "kneedle", "mad", "literal")
+    "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

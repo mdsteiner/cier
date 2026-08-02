@@ -17,8 +17,8 @@ cier_cutoff(
 }
 \arguments{
 \item{method}{Cutoff method: one of \code{"percentile"}, \code{"chisq"}, \code{"mc_null"},
-\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"median_relative"} (see the table under
-\emph{Details}).}
+\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"}, \code{"median_relative"}
+(see the table under \emph{Details}).}
 
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
 Accepted by \code{"percentile"} only; \code{NULL} (default) uses \code{0.05}.}
@@ -70,6 +70,22 @@ upper-tail index it cuts a much wider tail.
 \item \code{"mad"} takes \code{z}, the distance from the median in scaled MADs (a non-negative
 number, \code{3.5} by default; a negative one would put an upper fence \emph{below} the
 median, and \code{0} puts it exactly on the median, which flags half the sample).
+\item \code{"adjbox"} takes \code{k}, the whisker multiplier (a non-negative number, \code{1.5} by
+default -- the standard whisker; \code{3} is the conventional "extreme" fence).
+\item \code{"mixture"} takes \code{pi_low}, the weight the EM \emph{starts} the low (careful) component
+at (a number in \verb{(0, 1)}, \code{0.8} by default). It is a starting point rather than a
+contamination prior the cutoff inherits, and where the scores hold two separable
+components it moves the crossover not at all -- but on a bulk with nothing to
+separate it moves how often the rule declines (measured over 200 clean normal
+samples of n = 1000: no crossover found in 73\% of them at \code{pi_low = 0.5} and 62\% at
+\code{0.99}), which is why it is an argument and not a constant. It also takes
+\code{max_iter}, the sweeps allowed before the fit counts as not having converged
+(\code{1000}), and \code{rel_tol}, the relative log-likelihood change it converges at
+(\code{1e-10}). \code{max_n} and \code{seed} fit a random subsample of at most \code{max_n} scores and
+apply the resulting cutoff to all of them; there is no cap by default, and setting
+one is a declared sensitivity variant rather than a speed-up -- the crossover sits
+in the dense middle of the scores, so refitting it on a subsample moves it across
+many respondents.
 }}
 }
 \value{
@@ -95,6 +111,8 @@ scores bend.\tabular{lll}{
    \code{"chord"} \tab the knee furthest below the chord of the score curve \tab Biemann et al. (2025) \cr
    \code{"kneedle"} \tab the first knee of that curve clearing a margin \tab Satopaa et al. (2011) \cr
    \code{"mad"} \tab \code{z} robust standard deviations from the median \tab Iglewicz & Hoaglin (1993) \cr
+   \code{"adjbox"} \tab a boxplot whisker lengthened by the sample's skew \tab Hubert & Vandervieren (2008) \cr
+   \code{"mixture"} \tab where two fitted normal components cross \tab McLachlan & Peel (2000) \cr
    \code{"median_relative"} \tab \code{frac} x the sample median \tab Leiner (2019) \cr
 }
 
@@ -127,6 +145,23 @@ percentile it is not a budget -- it flags whatever the tail holds, which on a cl
 sample is often nobody -- and unlike \code{alpha} it is not a calibrated level either: a
 robust-z fence controls no error rate. It abstains when more than half the scores
 share one value, which a bounded index with a point mass at its extreme can do.
+\item \code{"adjbox"} -- the same robust-fence idea, with the whiskers stretched or shortened by
+the \emph{medcouple}, a robust measure of skew. A long right tail widens the fence it is
+measured against instead of being flagged wholesale, which is what a plain boxplot
+fence gets wrong on a right-skewed C/IER index. Needs the \strong{robustbase} package for
+the medcouple; without it installed the rule abstains rather than failing. Expect a
+narrow cut, or none: a fence that widens with the tail fires rarely on an index that
+has one, and at \code{k = 1.5} on the bundled \code{bfi_careless} battery it flags nobody at
+all on six of the eight indices that resolve (8.4\% on longstring, 0.3\% on
+Mahalanobis distance).
+\item \code{"mixture"} -- when the question is whether the scores hold a separable careless
+subpopulation at all. It fits two normals by EM and cuts where their posteriors
+cross; when the two do not separate -- one fitted component swallowing the other, or
+the fit not settling within \code{max_iter} -- there is no crossover and no cutoff, which
+is the informative answer on a clean sample. When it does resolve, expect a wide cut:
+the crossover sits inside the bulk rather than out in the tail, and on the bundled
+\code{bfi_careless} battery it flags between 12\% and 78\% of respondents depending on the
+index. cier warns when a cutoff flags a majority.
 \item \code{"median_relative"} -- a lower-tail index, above all completion time: "faster than
 half the typical respondent". Robust to up to half the sample responding
 carelessly. A fraction of the median only orders scores on a positive scale, so it
@@ -146,6 +181,15 @@ scores and one passing a plotting grid, can differ by an order of magnitude. cie
 therefore records the grid it actually walked on every index it cuts this way; you can
 read it back with \code{print()} or \code{summary()}.
 
+\strong{\code{"mad"} and \code{"adjbox"} are not one rule with a knob moved.} Each ships at its own
+paper's default (\code{z = 3.5}, \code{k = 1.5}); the two were never calibrated against each
+other, and on a \emph{clean} sample the share they flag differs by an order of magnitude --
+in whichever direction the scores happen to be skewed. Measured over 2,000 samples of
+n = 1000: on a normal bulk \code{"mad"} flags 0.03\% of respondents and \code{"adjbox"} 0.47\%; on
+a lognormal bulk \code{"mad"} flags 7.9\% and \code{"adjbox"} 1.4\%. So swapping one for the other
+changes the rule and its calibration at the same time; it is a different analysis, not
+a sensitivity check on the same one.
+
 \strong{\code{share} and \code{alpha} are different quantities.} \code{share} is a review budget: the
 cutoff is a quantile of \emph{these} scores, so it cuts that share of this sample whatever
 the sample's quality, and it controls no false-positive rate. \code{alpha} is a level read
@@ -154,9 +198,10 @@ your sample flagged is free to differ from it. Each method takes one or the othe
 never both, and supplying the wrong one is an error rather than a silent rename.
 
 \strong{Which methods an index accepts.} A method that reads only the score vector
-(\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"median_relative"}) works on any
-index whose flag direction it is defined for -- \code{"chord"} and \code{"kneedle"} cut an upper
-tail, \code{"median_relative"} a lower one, \code{"percentile"} and \code{"mad"} either. \code{"chisq"}
+(\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"},
+\code{"median_relative"}) works on any index whose flag direction it is defined for --
+\code{"chord"} and \code{"kneedle"} cut an upper tail, \code{"median_relative"} a lower one, and
+\code{"percentile"}, \code{"mad"}, \code{"adjbox"} and \code{"mixture"} either. \code{"chisq"}
 and \code{"mc_null"} need data only their own index has (the degrees of freedom, the scored
 response block), so they are accepted only by the indices that own them. Anything else
 is a typed error naming what the index can cut with.
@@ -184,6 +229,20 @@ cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("kneedle", spar = 0.05))
 # score sits below every observed score, so this flags nobody -- where a 5\%
 # share would have flagged 20 respondents.
 cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("mad"))
+
+# Skew-adjusting the same fence is a different rule, not the same rule tuned.
+# On the right-skewed Laz.R scores the MAD fence flags 30 respondents; scaling
+# the whiskers by the sample's skew puts the fence at 1.15, above the score
+# maximum of 1, so it flags none. The medcouple comes from robustbase, and the
+# rule abstains rather than failing when that is not installed.
+if (requireNamespace("robustbase", quietly = TRUE)) {
+  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("adjbox"))
+}
+
+# Two components, or none: the mixture rule cuts where a fitted careful and a
+# fitted careless component cross, and resolves no cutoff at all when the two
+# do not separate.
+cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("mixture"))
 
 # Ties at the cutoff: a 2.5\% budget puts the longest-string cut on the scale
 # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -215,12 +274,19 @@ Greszki, R., Meyer, M., & Schoen, H. (2015). Exploring the effects of removing
 "too fast" responses and respondents from web surveys. \emph{Public Opinion
 Quarterly}, 79(2), 471-503.
 
+Hubert, M., & Vandervieren, E. (2008). An adjusted boxplot for skewed
+distributions. \emph{Computational Statistics & Data Analysis}, 52(12), 5186-5201.
+\doi{10.1016/j.csda.2007.11.008}
+
 Iglewicz, B., & Hoaglin, D. C. (1993). \emph{How to Detect and Handle Outliers}.
 ASQC Quality Press.
 
 Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 indicators for meaningless data in internet surveys. \emph{Survey Research Methods},
 13(3), 229-248.
+
+McLachlan, G. J., & Peel, D. (2000). \emph{Finite Mixture Models}. Wiley.
+\doi{10.1002/0471721182}
 
 Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 respondents in web-based questionnaires: Which method to use? \emph{Journal of

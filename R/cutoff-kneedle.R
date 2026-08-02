@@ -189,7 +189,7 @@ resolve_kneedle_cutoff <- function(value, S = NULL, spar = NULL, curve = NULL,
     )
     return(abstain_record())
   }
-  warn_saturated_knee(result$cutoff, value[is.finite(value)], "Kneedle knee",
-                      knobs$tie, call)
+  warn_saturated_cutoff(result$cutoff, value[is.finite(value)], "upper",
+                        "Kneedle knee", knobs$tie, call)
   kernel_record(result)
 }

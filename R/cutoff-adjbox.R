@@ -1,0 +1,122 @@
+# The skew-adjusted boxplot fence of Hubert & Vandervieren (2008) -- selector id "adjbox".
+# Same shape as R/cutoff-mad.R: the pure kernel, then the resolver that turns its status
+# into the package's abstention warning.
+#
+# `k` is a whisker multiplier, not a review budget and not a calibrated level: like mad's
+# `z` it flags whatever the tail holds. What it adds over a symmetric robust fence is that
+# the two whisker LENGTHS scale with the medcouple -- a robust skewness in [-1, 1] -- so
+# the fence tracks the skew of the bulk instead of assuming there is none.
+#
+# THE FIRST SELECTOR BACKED BY A Suggests ENGINE, and the pattern for the ones that follow.
+# robustbase supplies the medcouple; the naive definition is O(n^2), which is 1.6e9 pairs at
+# n = 40,000, so it is not reimplemented here (tests/reference/ has the naive form as an
+# oracle, on samples small enough to afford it). Two rules follow from that:
+#   * the degenerate-data abstentions run BEFORE the engine guard, so a too-short, constant
+#     or tied score vector resolves without robustbase and only a genuinely fitted fence
+#     needs the engine at all;
+#   * a missing engine is an abstention (`engine_unavailable`), never an error -- the same
+#     NA cutoff and NA flags as any other cause a selector cannot cut through.
+
+# Skew-adjusted fence, or a status saying why there is none. Pure -- it validates nothing
+# (cier_cutoff() did) and raises no condition -- and returns list(cutoff, status,
+# diagnostics) with the same diagnostic keys on every path.
+adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1.5) {
+  finite <- values[is.finite(values)]
+  n_used <- length(finite)
+  result <- function(status, cutoff = NA_real_, mc = NA_real_, q1 = NA_real_,
+                     q3 = NA_real_, iqr = NA_real_) {
+    list(cutoff = cutoff, status = status,
+         diagnostics = list(n_used = n_used, k = k, mc = mc, q1 = q1, q3 = q3,
+                            iqr = iqr))
+  }
+  # A populated five-number summary and a defined medcouple both need five points; below
+  # that the fence has no content to adjust.
+  if (n_used < 5L) {
+    return(result("too_few_scores"))
+  }
+  if (min(finite) == max(finite)) {
+    constant <- as.numeric(finite[[1L]])
+    return(result("constant_scores", q1 = constant, q3 = constant, iqr = 0))
+  }
+  # Tukey hinges, NOT quantile(type = 7): the hinge is the quartile convention the fence is
+  # defined on, and the two disagree at most n.
+  hinges <- stats::fivenum(finite)
+  q1 <- hinges[[2L]]
+  q3 <- hinges[[4L]]
+  iqr <- q3 - q1
+  # A tied mass spanning both middle hinges collapses the box, so each whisker ends where
+  # it starts whatever the medcouple says -- the same collapse mad_fence() abstains on when
+  # the MAD is zero, and a bounded index with a point mass really does produce it.
+  if (iqr == 0) {
+    return(result("zero_scale", q1 = q1, q3 = q3, iqr = 0))
+  }
+  if (!has_engine("robustbase")) {
+    return(result("engine_unavailable", q1 = q1, q3 = q3, iqr = iqr))
+  }
+  # doScale = FALSE is robustbase's own current default, so it changes no number; passing it
+  # explicitly silences mc()'s one-time start-up message, which a pure kernel must not emit.
+  # doReflect stays at its native length-based default.
+  mc <- suppressWarnings(robustbase::mc(finite, doScale = FALSE))
+  # The exponents are asymmetric in the paper and are not interchangeable: on a
+  # right-skewed sample (mc > 0) the upper whisker lengthens by exp(3 mc) while the lower
+  # shortens by exp(-4 mc), and the pairing swaps below zero.
+  cutoff <- if (identical(direction, "upper")) {
+    q3 + k * exp(if (mc >= 0) 3 * mc else 4 * mc) * iqr
+  } else {
+    q1 - k * exp(if (mc >= 0) -4 * mc else -3 * mc) * iqr
+  }
+  result("ok", cutoff = cutoff, mc = mc, q1 = q1, q3 = q3, iqr = iqr)
+}
+
+# Why an abstaining fence gave up; warn_selector_abstention() turns it into the warning.
+adjbox_abstention_cause <- function(status, diagnostics) {
+  switch(
+    status,
+    too_few_scores = list(
+      reason = "fewer than five finite scores",
+      hint = "A five-number summary and a medcouple both need five scores.",
+      count = list(n_used = diagnostics$n_used, n_required = 5L)
+    ),
+    constant_scores = list(
+      reason = "the scores are all equal",
+      hint = "A box with no width has no whisker to adjust.",
+      count = list(n_used = diagnostics$n_used)
+    ),
+    zero_scale = list(
+      reason = "the interquartile range is zero",
+      hint = "A tied mass spans both middle hinges, so the box collapses and each \\
+              whisker ends where it starts.",
+      count = list(n_used = diagnostics$n_used)
+    ),
+    # Not a property of the data, so no count belongs beside it.
+    engine_unavailable = list(
+      reason = "the robustbase package is not installed",
+      hint = "The adjusted fence scales its whiskers by the medcouple, which cier reads \\
+              from robustbase: install it, or cut with `mad`, whose fence needs no \\
+              engine."
+    ),
+    # switch must stay exhaustive over the statuses the kernel can return.
+    cier_abort(
+      "cier_error_state",
+      "No abstention message for adjusted-boxplot status {.val {status}}.",
+      data = list(arg = "status", observed = status)
+    )
+  )
+}
+
+# Skew-adjusted fence for either tail (cutoff_method = "adjbox"). Walks no curve, so it
+# returns the cutoff alone.
+resolve_adjbox_cutoff <- function(value, direction = cier_flag_directions()[[1L]],
+                                  k = NULL, call = rlang::caller_env()) {
+  if (is_unset(k)) k <- 1.5
+  result <- adjbox_fence(value, direction, k)
+  if (!identical(result$status, "ok")) {
+    warn_selector_abstention(
+      "skew-adjusted boxplot",
+      adjbox_abstention_cause(result$status, result$diagnostics),
+      result$status, call
+    )
+    return(NA_real_)
+  }
+  result$cutoff
+}

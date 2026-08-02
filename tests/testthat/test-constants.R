@@ -5,7 +5,7 @@ test_that("cutoff-method vocabulary is the selector registry, in its order", {
   # the registry describes, so cier_cutoff() and resolve_cutoff() dispatch off one list.
   expect_identical(cier_cutoff_methods(),
                    c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle",
-                     "mad", "median_relative", "literal"))
+                     "mad", "adjbox", "mixture", "median_relative", "literal"))
   expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
 })
 
@@ -15,11 +15,15 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   # `share`, `alpha` and `frac` name three different quantities and are never
   # interchangeable; the vocabulary is what keeps them apart.
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
+  # `engine_unavailable` is the one status that is a property of the installation rather
+  # than of the scores: a selector whose Suggests engine is missing declines like any
+  # other cause, and never errors.
   expect_identical(cier_cutoff_statuses(),
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
                      "no_knee", "zero_scale", "no_finite_values",
                      "nonpositive_median", "too_few_items", "too_few_complete",
-                     "too_few_varying", "degenerate_null"))
+                     "too_few_varying", "degenerate_null", "engine_unavailable",
+                     "constant_subsample", "not_converged", "no_crossover"))
 })
 
 test_that("the curve-shape vocabulary defaults to the right-skewed C/IER shape", {

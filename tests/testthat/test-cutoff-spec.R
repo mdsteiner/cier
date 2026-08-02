@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 9L)
+  expect_identical(nrow(specs), 11L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -104,6 +104,37 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_mad_cutoff(c(rep(3, 30L), 1, 2, 9, 10))),
                    "zero_scale")
   expect_setequal(declared("mad"), c("too_few_scores", "zero_scale"))
+  # mixture is pure base R, so it is checked BEFORE the engine skip below -- a skip placed
+  # above it would silently drop five statuses on a machine without robustbase.
+  set.seed(23L)
+  expect_identical(status_of(resolve_mixture_cutoff(as.numeric(1:9))),
+                   "too_few_scores")
+  expect_identical(status_of(resolve_mixture_cutoff(rep(3, 40L))), "constant_scores")
+  expect_identical(
+    status_of(resolve_mixture_cutoff(c(rep(2, 900L), 1, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+                                     max_n = 50L, seed = 1L)),
+    "constant_subsample"
+  )
+  expect_identical(
+    status_of(resolve_mixture_cutoff(c(stats::rnorm(200L), stats::rnorm(60L, 5)),
+                                     max_iter = 2L)),
+    "not_converged"
+  )
+  # Bounded: an unbounded search would hang the suite rather than fail it if the RNG
+  # stream ever shifted so that no draw reaches the state.
+  bulk <- NULL
+  for (i in seq_len(50L)) {
+    candidate <- stats::rnorm(600L)
+    if (identical(mixture_crossover(candidate)$status, "no_crossover")) {
+      bulk <- candidate
+      break
+    }
+  }
+  expect_false(is.null(bulk))
+  expect_identical(status_of(resolve_mixture_cutoff(bulk)), "no_crossover")
+  expect_setequal(declared("mixture"),
+                  c("too_few_scores", "constant_scores", "constant_subsample",
+                    "not_converged", "no_crossover"))
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
@@ -123,6 +154,24 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                       items[1, , drop = FALSE], method = "mc_null", seed = 1))
   ))
   expect_true(all(mc %in% declared("mc_null")), info = paste(mc, collapse = ", "))
+  # adjbox is the one selector needing an engine, so its skip goes LAST -- placed earlier
+  # it would take every selector below it down with it on a machine without robustbase.
+  skip_if_not_installed("robustbase")
+  expect_identical(status_of(resolve_adjbox_cutoff(as.numeric(1:4))),
+                   "too_few_scores")
+  expect_identical(status_of(resolve_adjbox_cutoff(rep(3, 20L))), "constant_scores")
+  expect_identical(status_of(resolve_adjbox_cutoff(c(1, 2, rep(5, 30L), 8, 9))),
+                   "zero_scale")
+  expect_identical(
+    local({
+      local_mocked_bindings(has_engine = function(pkg) FALSE)
+      status_of(resolve_adjbox_cutoff(as.numeric(1:20)))
+    }),
+    "engine_unavailable"
+  )
+  expect_setequal(declared("adjbox"),
+                  c("too_few_scores", "constant_scores", "zero_scale",
+                    "engine_unavailable"))
 })
 
 # ---- cier_cutoff(): construction and validation -----------------------------

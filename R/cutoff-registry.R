@@ -28,6 +28,8 @@
     "chord",
     "kneedle",
     "mad",
+    "adjbox",
+    "mixture",
     "median_relative",
     "literal"
   ),
@@ -36,6 +38,8 @@
     NA_real_,
     0.001,
     0.05,
+    NA_real_,
+    NA_real_,
     NA_real_,
     NA_real_,
     NA_real_,
@@ -50,13 +54,15 @@
     NA_character_,
     NA_character_,
     NA_character_,
+    NA_character_,
+    NA_character_,
     "frac",
     NA_character_
   ),
   # Extra hyperparameters beyond the level, semicolon-joined -- the names cier_cutoff()
-  # accepts through `...` and check_cutoff_params() then validates. `mad`'s `z` is here
-  # rather than in `rate_arg` because a distance in robust SDs is neither a review budget
-  # nor a calibrated level.
+  # accepts through `...` and check_cutoff_params() then validates. `mad`'s `z` and
+  # `adjbox`'s `k` are here rather than in `rate_arg` because a robust fence's width is
+  # neither a review budget nor a calibrated level.
   params = c(
     "",
     "",
@@ -65,6 +71,8 @@
     "",
     "S;spar;curve",
     "z",
+    "k",
+    "pi_low;max_iter;rel_tol;seed;max_n",
     "",
     ""
   ),
@@ -73,6 +81,8 @@
     "index",
     "index",
     "calibration",
+    "values",
+    "values",
     "values",
     "values",
     "values",
@@ -89,6 +99,8 @@
     "upper",
     "upper",
     NA_character_,
+    NA_character_,
+    NA_character_,
     "lower",
     NA_character_
   ),
@@ -102,6 +114,8 @@
     FALSE,
     TRUE,
     TRUE,
+    FALSE,
+    FALSE,
     FALSE,
     FALSE,
     FALSE
@@ -120,8 +134,13 @@
     4L,
     NA_integer_,
     NA_integer_,
+    NA_integer_,
+    NA_integer_,
     NA_integer_
   ),
+  # Whether the selector can draw random numbers. `mixture` draws only when `max_n` caps
+  # the fit sample, which it does not by default; the column says what the selector CAN
+  # do, and print() reports the draw only for a spec that asks for one.
   seeded = c(
     FALSE,
     FALSE,
@@ -131,13 +150,29 @@
     FALSE,
     FALSE,
     FALSE,
+    TRUE,
+    FALSE,
     FALSE
   ),
   # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
-  gateable = rep(FALSE, 9L),
-  # Suggests package the selector needs; all nine are pure base, so a missing engine
-  # cannot yet be a reason to abstain.
-  engine = rep(NA_character_, 9L),
+  gateable = rep(FALSE, 11L),
+  # Suggests package the selector needs, or NA when it is pure base R. A selector with an
+  # engine abstains `engine_unavailable` when it is missing rather than erroring, and its
+  # degenerate-data abstentions run first -- so an installation without the engine still
+  # resolves everything that never needed it.
+  engine = c(
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    "robustbase",
+    NA_character_,
+    NA_character_,
+    NA_character_
+  ),
   eligibility = c(
     "R-SUPPORT",
     "",
@@ -146,6 +181,8 @@
     "R-SUPPORT;R-SCALE",
     "R-SUPPORT;R-SCALE",
     "R-SCALE",
+    "R-SCALE",
+    "R-SUPPORT",
     "",
     ""
   ),
@@ -157,6 +194,8 @@
     "too_few_scores;constant_scores;too_few_grid_points",
     "too_few_scores;constant_scores;too_few_grid_points;no_knee",
     "too_few_scores;zero_scale",
+    "too_few_scores;constant_scores;zero_scale;engine_unavailable",
+    "too_few_scores;constant_scores;constant_subsample;not_converged;no_crossover",
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -168,6 +207,8 @@
     "chord",
     "kneedle",
     "mad",
+    "adjbox",
+    "mixture",
     "median_relative",
     "literal"
   ),
@@ -178,6 +219,8 @@
   user_selectable = c(
     TRUE,
     FALSE,
+    TRUE,
+    TRUE,
     TRUE,
     TRUE,
     TRUE,
@@ -213,6 +256,15 @@
   },
   mad             = function(a) {
     resolve_mad_cutoff(a$values, a$direction, z = a$params$z, call = a$call)
+  },
+  adjbox          = function(a) {
+    resolve_adjbox_cutoff(a$values, a$direction, k = a$params$k, call = a$call)
+  },
+  mixture         = function(a) {
+    resolve_mixture_cutoff(a$values, a$direction, pi_low = a$params$pi_low,
+                           max_iter = a$params$max_iter, rel_tol = a$params$rel_tol,
+                           seed = a$params$seed, max_n = a$params$max_n,
+                           tie = a$tie, call = a$call)
   },
   median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)
@@ -294,6 +346,17 @@ validate_cier_cutoff_spec_values <- function(x) {
   if (length(setdiff(split_registry_field(x$abstains),
                      cier_cutoff_statuses())) > 0L) {
     cier_abort("cier_error_state", "Unknown selector abstention status.")
+  }
+  # A selector's engine and its `engine_unavailable` abstention are one fact stated twice:
+  # an engine without the abstention would error where it should decline, the abstention
+  # without an engine could never fire.
+  wants_engine <- vapply(strsplit(x$abstains, ";", fixed = TRUE),
+                         function(s) "engine_unavailable" %in% s, logical(1L))
+  if (!identical(!is.na(x$engine), wants_engine)) {
+    cier_abort(
+      "cier_error_state",
+      "A selector declares an engine exactly when it can abstain for want of one."
+    )
   }
   validate_cier_cutoff_spec_flags(x)
   invisible(x)
