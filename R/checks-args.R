@@ -133,6 +133,24 @@ check_count_nonneg <- function(x, arg, call = rlang::caller_env()) {
   invisible(x)
 }
 
+# A vector of index scores (`calib`, the conformal calibration sample): numeric, non-empty,
+# NAs allowed. NAs pass because a calibration sample can hold respondents an index abstained
+# on, and the kernel drops them -- but a character or factor vector must not, since every
+# is.finite() on one is FALSE and the kernel would read it as an empty calibration set
+# rather than as the typing mistake it is.
+check_score_vector <- function(x, arg, call = rlang::caller_env()) {
+  # `dim()` rather than `is.matrix()`: checkmate::check_numeric() accepts any numeric
+  # array, and a 3-d one is no more a score vector than a matrix is.
+  if (!isTRUE(checkmate::check_numeric(x, min.len = 1L)) || !is.null(dim(x))) {
+    cier_abort(
+      "cier_error_input",
+      "{.arg {arg}} must be a non-empty numeric vector of index scores.",
+      data = list(arg = arg, observed = x), call = call
+    )
+  }
+  invisible(x)
+}
+
 # A single integer (integerish, finite, any sign, no NA), for an RNG `seed`: set.seed()
 # would silently truncate a fractional value.
 check_int <- function(x, arg, call = rlang::caller_env()) {

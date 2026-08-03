@@ -17,14 +17,15 @@ cier_cutoff(
 }
 \arguments{
 \item{method}{Cutoff method: one of \code{"percentile"}, \code{"chisq"}, \code{"mc_null"},
-\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"}, \code{"median_relative"}
-(see the table under \emph{Details}).}
+\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"}, \code{"conformal"},
+\code{"median_relative"} (see the table under \emph{Details}).}
 
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
 Accepted by \code{"percentile"} only; \code{NULL} (default) uses \code{0.05}.}
 
 \item{alpha}{Calibrated level for a reference distribution, a number in \verb{(0, 1)}.
-Accepted by \code{"chisq"} (\code{0.001} by default) and \code{"mc_null"} (\code{0.05}).}
+Accepted by \code{"chisq"} (\code{0.001} by default), \code{"mc_null"} (\code{0.05}) and \code{"conformal"}
+(\code{0.05}).}
 
 \item{grid}{Which sorted score curve a curve rule walks: \code{"all"} every finite score
 (default), \code{"unique"} the distinct scores, \code{"thin"} \code{n_grid} evenly spaced ranks.
@@ -39,7 +40,10 @@ the index records.}
 
 \item{tie}{How a respondent sitting exactly \emph{on} the cutoff is treated:
 \code{"inclusive"} flags them (\code{>=} / \code{<=}), \code{"strict"} does not (\code{>} / \code{<}). \code{NULL}
-(default) leaves the index's own default, \code{"inclusive"}. It matters whenever scores
+(default) leaves the index's own default, \code{"inclusive"} -- except on \code{"conformal"},
+which is always \code{"strict"} and refuses to be set otherwise, because a score sitting on
+its cutoff has a conformal p-value above \code{alpha} and flagging it would break the
+guarantee. It matters whenever scores
 pile up on the cut -- a bounded index with a point mass at its extreme can put a
 large tie group on one side or the other. On the bundled \code{bfi_careless} data a 2.5\%
 budget puts the longest-string cut on the scale maximum (44), where 18 perfect
@@ -49,7 +53,8 @@ is never silent.}
 
 \item{gate}{Whether to check the score distribution has the shape the method assumes
 before letting it cut. No gate is implemented yet, so \code{TRUE} is a typed error;
-\code{NULL} (default) and \code{FALSE} are the current behaviour.}
+\code{NULL} (default) and \code{FALSE} are the current behaviour. On \code{"conformal"} it is an
+error permanently -- see \emph{What conformal guarantees} above.}
 
 \item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
 not accept is a typed error, never ignored.
@@ -86,6 +91,15 @@ apply the resulting cutoff to all of them; there is no cap by default, and setti
 one is a declared sensitivity variant rather than a speed-up -- the crossover sits
 in the dense middle of the scores, so refitting it on a subsample moves it across
 many respondents.
+\item \code{"conformal"} takes \code{calib}, and cannot be built without it: the same index's
+scores on a \strong{separate}, presumed-clean sample (a numeric vector; \code{NA}s are
+dropped). Score that sample with \code{cutoff = "none"} and pass its \verb{$value}. It must be
+disjoint from the data being cut -- calibrating on the scores under review is the
+leakage the guarantee is defined against -- and its scale must be the index's, which
+is why one spec cuts one index. With fewer than \code{1 / alpha - 1} finite calibration
+scores no order statistic carries a tail as small as \code{alpha}; the cutoff is then
+\code{Inf} (or \code{-Inf} on a lower-tail index) and flags nobody, which is the honest answer
+rather than an abstention, and cier warns and says how many scores the level needs.
 }}
 }
 \value{
@@ -113,6 +127,7 @@ scores bend.\tabular{lll}{
    \code{"mad"} \tab \code{z} robust standard deviations from the median \tab Iglewicz & Hoaglin (1993) \cr
    \code{"adjbox"} \tab a boxplot whisker lengthened by the sample's skew \tab Hubert & Vandervieren (2008) \cr
    \code{"mixture"} \tab where two fitted normal components cross \tab McLachlan & Peel (2000) \cr
+   \code{"conformal"} \tab an \code{alpha} order statistic of a clean reference sample \tab Vovk et al. (2005) \cr
    \code{"median_relative"} \tab \code{frac} x the sample median \tab Leiner (2019) \cr
 }
 
@@ -162,6 +177,13 @@ is the informative answer on a clean sample. When it does resolve, expect a wide
 the crossover sits inside the bulk rather than out in the tail, and on the bundled
 \code{bfi_careless} battery it flags between 12\% and 78\% of respondents depending on the
 index. cier warns when a cutoff flags a majority.
+\item \code{"conformal"} -- when you have a second, presumed-clean sample and want the flag rule
+to carry a stated error rate rather than a review budget. You pass that sample's
+scores as \code{calib}; the cutoff is one of their order statistics, chosen with a
+finite-sample rank correction so that a respondent exchangeable with the clean sample
+is flagged with probability at most \code{alpha}. It never inspects the scores it cuts, so
+it is the one rule here whose flag rate is not a property of the sample under review.
+Needs no engine. See \emph{What conformal guarantees} below before relying on the number.
 \item \code{"median_relative"} -- a lower-tail index, above all completion time: "faster than
 half the typical respondent". Robust to up to half the sample responding
 carelessly. A fraction of the median only orders scores on a positive scale, so it
@@ -190,6 +212,28 @@ a lognormal bulk \code{"mad"} flags 7.9\% and \code{"adjbox"} 1.4\%. So swapping
 changes the rule and its calibration at the same time; it is a different analysis, not
 a sensitivity check on the same one.
 
+\strong{What conformal guarantees, and what it does not.} The guarantee is
+\code{P(flag) <= alpha} for a respondent \emph{exchangeable with the calibration sample}. Read
+literally, that means \code{alpha} bounds how often conformal flags someone drawn from
+whatever \code{calib} actually is. If the calibration sample itself contains careless
+respondents, \code{alpha} bounds exceedance of that \strong{contaminated mixture}, and the
+false-positive rate among genuinely careful respondents drops \emph{below} \code{alpha} -- to
+about .023 at 5\% contamination and .003 at 20\%, measured. Conservative, but no longer
+the number you set: the guarantee is exact only on a calibration sample that is
+actually clean, and how clean yours is is not something the method can check.
+
+Two further things a careful reader should know. First, \code{"conformal"} at \code{alpha} and
+\code{"percentile"} at \code{share = alpha} are near-identical estimators on a continuous score:
+the two flag sets agree at Jaccard .75 at n = 200 and .90 at n = 1000, and converge on
+identity from there. What conformal buys is not a different cut but a \emph{defensible} one
+-- the rank correction and the strict comparator -- which is why it is the rule that
+still behaves on an \strong{integer-valued} index (longest string, a run count, whole
+seconds), where every other rule here either fits the quantisation lattice or lands its
+cut inside a tie block. Second, conformal never takes a shape gate, now or later:
+inspecting the scores being cut in order to license the cut conditions the decision on
+the very data whose coverage is guaranteed, and there is no exchangeability left after
+that. \code{gate = TRUE} on a conformal spec is a permanent error, not a missing feature.
+
 \strong{\code{share} and \code{alpha} are different quantities.} \code{share} is a review budget: the
 cutoff is a quantile of \emph{these} scores, so it cuts that share of this sample whatever
 the sample's quality, and it controls no false-positive rate. \code{alpha} is a level read
@@ -201,7 +245,10 @@ never both, and supplying the wrong one is an error rather than a silent rename.
 (\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"},
 \code{"median_relative"}) works on any index whose flag direction it is defined for --
 \code{"chord"} and \code{"kneedle"} cut an upper tail, \code{"median_relative"} a lower one, and
-\code{"percentile"}, \code{"mad"}, \code{"adjbox"} and \code{"mixture"} either. \code{"chisq"}
+\code{"percentile"}, \code{"mad"}, \code{"adjbox"} and \code{"mixture"} either. \code{"conformal"} also cuts
+either tail of any index, but \strong{one index per spec}: its \code{calib} scores are on that
+index's scale, so a conformal spec is a typed error as \code{\link[=cier_screen]{cier_screen()}}'s battery-wide
+\code{cutoff} and belongs on a single index (directly, or through \code{control}). \code{"chisq"}
 and \code{"mc_null"} need data only their own index has (the degrees of freedom, the scored
 response block), so they are accepted only by the indices that own them. Anything else
 is a typed error naming what the index can cut with.
@@ -249,6 +296,23 @@ cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("mixture"))
 cier_longstring(bfi_careless[, 1:44],
                 cutoff = cier_cutoff("percentile", share = 0.025))
 
+# Split-conformal: calibrate on a clean reference sample, then cut a second
+# sample at a stated error rate. Here the two halves stand in for a clean
+# pilot and the data under review -- in practice `calib` should be a sample
+# you have reason to believe is attentive.
+resp <- as.matrix(bfi_careless[, 1:44])
+storage.mode(resp) <- "double"
+clean <- cier_longstring(resp[1:200, ], cutoff = "none")$value
+cier_longstring(resp[201:394, ],
+                cutoff = cier_cutoff("conformal", alpha = 0.05, calib = clean))
+
+# alpha = 0.01 needs 99 calibration scores. With 40 there is no order
+# statistic small enough, so the cutoff is Inf and flags nobody -- reported,
+# not silently rounded to something attainable.
+cier_longstring(resp[201:394, ],
+                cutoff = cier_cutoff("conformal", alpha = 0.01,
+                                     calib = clean[1:40]))
+
 # The same rule across the whole battery, including the indices whose own
 # default is not a percentile.
 nm <- names(bfi_careless)[1:44]
@@ -281,6 +345,10 @@ distributions. \emph{Computational Statistics & Data Analysis}, 52(12), 5186-520
 Iglewicz, B., & Hoaglin, D. C. (1993). \emph{How to Detect and Handle Outliers}.
 ASQC Quality Press.
 
+Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
+Distribution-free predictive inference for regression. \emph{Journal of the American
+Statistical Association}, 113(523), 1094-1111. \doi{10.1080/01621459.2017.1307116}
+
 Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 indicators for meaningless data in internet surveys. \emph{Survey Research Methods},
 13(3), 229-248.
@@ -299,6 +367,9 @@ Conference on Distributed Computing Systems Workshops}, 166-171.
 
 Tabachnick, B. G., & Fidell, L. S. (2014). \emph{Using Multivariate Statistics}
 (6th ed.). Pearson New International Edition.
+
+Vovk, V., Gammerman, A., & Shafer, G. (2005). \emph{Algorithmic Learning in a Random
+World}. Springer. \doi{10.1007/b106715}
 }
 \seealso{
 Other orchestration:

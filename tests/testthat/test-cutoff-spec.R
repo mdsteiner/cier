@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 11L)
+  expect_identical(nrow(specs), 12L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -135,6 +135,10 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_setequal(declared("mixture"),
                   c("too_few_scores", "constant_scores", "constant_subsample",
                     "not_converged", "no_crossover"))
+  expect_identical(status_of(resolve_conformal_cutoff(as.numeric(1:20), "upper",
+                                                      0.05, numeric(0))),
+                   "no_calibration")
+  expect_setequal(declared("conformal"), "no_calibration")
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),

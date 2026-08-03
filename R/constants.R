@@ -5,15 +5,18 @@
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
   c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad", "adjbox",
-    "mixture", "median_relative", "literal")
+    "mixture", "conformal", "median_relative", "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
-# any index; "index" needs something only the owning index has (a df, an item count);
-# "calibration" needs a reference sample the index generates (the person-fit Monte-Carlo
-# null, resolved at its bridge rather than from a value alone); "none" needs no data.
+# any index; "values_calib" reads the score vector plus a reference sample the USER
+# supplies on the spec (conformal), so it too can cut any index but only one at a time --
+# calibration scores live on one index's scale; "index" needs something only the owning
+# index has (a df, an item count); "calibration" needs a reference sample the index
+# generates (the person-fit Monte-Carlo null, resolved at its bridge rather than from a
+# value alone); "none" needs no data.
 cier_cutoff_inputs <- function() {
-  c("values", "index", "calibration", "none")
+  c("values", "values_calib", "index", "calibration", "none")
 }
 
 # The argument names a selector's level can arrive under, and what each one means.
@@ -29,11 +32,15 @@ cier_cutoff_rate_args <- function() {
 # the scores; `engine_unavailable` is the one property of the installation, raised when a
 # selector's Suggests engine is absent (never an error -- an uninstalled package is a
 # reason not to evaluate anyone, not a reason to stop).
+#
+# Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
+# +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
+# non-abstaining "flags nobody" outcome indistinguishable from the abstentions.
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "engine_unavailable",
-    "constant_subsample", "not_converged", "no_crossover")
+    "constant_subsample", "not_converged", "no_crossover", "no_calibration")
 }
 
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
@@ -79,7 +86,8 @@ cier_flag_ties <- function() {
 # the item count or a literal count. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "literal")
+    "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "conformal",
+    "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

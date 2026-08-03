@@ -268,6 +268,25 @@ screen_apply_share <- function(control, selected, share, call) {
 # index runs -- a spec is checked per index at resolution, and dying on the tenth member
 # after nine have been scored is a worse answer than refusing the call.
 screen_check_cutoff_spec <- function(spec, selected, call) {
+  # A selector carrying calibration DATA on its spec cuts one index, not a battery: those
+  # scores are on one index's scale, exactly as a bare threshold is. Same refusal, same
+  # remedy -- through `control`.
+  spec_row <- cier_cutoff_spec_row(spec$method, call = call)
+  if (identical(spec_row$input, "values_calib")) {
+    cier_abort(
+      "cier_error_input",
+      c("{.val {spec$method}} calibrates against scores on one index's scale, so it \\
+         cannot cut the whole battery.",
+        "i" = "The indices are on unrelated scales (a run length, a correlation, a \\
+               squared distance, seconds), so one calibration sample across them is not \\
+               a quantity that exists.",
+        "i" = "Put it on individual indices through {.arg control}, each with that \\
+               index's own {.arg calib}."),
+      # No `method` key: it names the INDEX everywhere else in this payload, and this
+      # refusal binds the whole battery rather than one member.
+      data = list(arg = "cutoff", observed = spec$method), call = call
+    )
+  }
   usable <- vapply(selected, function(m) {
     spec$method %in% index_cutoff_methods(cier_method_spec(m))
   }, logical(1L))

@@ -198,6 +198,8 @@ cutoff_descriptor <- function(method, rate, direction) {
                          if (identical(direction, "upper")) "upper" else "lower",
                          " boxplot whisker")),
     mixture = none("two-component mixture crossover"),
+    conformal = list(position = "split-conformal calibration",
+                     rate_phrase = paste0("alpha = ", format(rate))),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(
@@ -341,6 +343,13 @@ print.cier_index <- function(x, ...) {
       cli::cli_text("Cutoff: not requested ({.code cutoff = \"none\"}).")
     } else if (is.na(cutoff)) {
       cli::cli_text("Cutoff: none (unresolved).")
+    } else if (is.infinite(cutoff)) {
+      # A cutoff at infinity is a decision, not an abstention: every respondent was
+      # evaluated against it. Only conformal produces one, when `alpha` is unattainable at
+      # the calibration size. Spelling out the comparator here would read as "value > Inf
+      # are flagged", which is arithmetic rather than an answer -- and the realised count
+      # is on the Flagged line below, so this says only what it can check.
+      cli::cli_text("Cutoff: {cutoff} -- no finite score reaches it.")
     } else {
       cli::cli_text(
         "Cutoff: {mark}{cutoff} -- respondents with value {comparator} {mark}{cutoff} are flagged."

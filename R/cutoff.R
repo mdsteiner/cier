@@ -418,9 +418,16 @@ index_cutoff_methods <- function(row) {
   specs <- cier_cutoff_specs()
   usable <- specs$user_selectable &
     (is.na(specs$direction) | specs$direction == row$flag_direction) &
-    (specs$input == "values" |
+    (resolvable_from_values(specs$input) |
        specs$method %in% cier_method_cutoff_methods(row$method))
   specs$method[usable]
+}
+
+# Whether a selector cuts from the score vector alone, needing nothing only the owning
+# index carries. `values_calib` counts: its calibration scores ride on the spec, so
+# resolve_cutoff() has everything it needs and the selector cuts any index.
+resolvable_from_values <- function(input) {
+  input %in% c("values", "values_calib")
 }
 
 # Reject a cier_cutoff_spec this index cannot honour, for the two reasons a selector can
@@ -471,7 +478,7 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
   # index must hand over the bridge -- resolve_cutoff() would otherwise run the selector
   # without the df / block only the wrapper has, and fail untyped inside the resolver
   # rather than saying what is wrong.
-  if (!identical(spec_row$input, "values") && !is.function(bridge)) {
+  if (!resolvable_from_values(spec_row$input) && !is.function(bridge)) {
     cier_abort(
       "cier_error_state",
       c("{.fn {row$method}} accepts {.val {cutoff$method}} but supplied no resolver \\

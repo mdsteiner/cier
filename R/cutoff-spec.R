@@ -81,6 +81,35 @@ cutoff_spec_params <- function(row, dots, call) {
   check_cutoff_params(row, dots[kept], call)
 }
 
+# Refuse a spec missing a hyperparameter the selector has no default for. Only conformal
+# has one -- `calib` is the clean reference sample its cutoff is an order statistic of, and
+# there is no sensible default for data. Caught here rather than abstained at resolution
+# for the same reason a grid below a selector's own floor is: a spec that could only ever
+# abstain describes no rule at all.
+check_required_params <- function(row, params, call) {
+  missing <- setdiff(cier_cutoff_required_params(row), names(params))
+  if (length(missing) == 0L) {
+    return(invisible(params))
+  }
+  calib <- "calib" %in% missing
+  cier_abort(
+    "cier_error_input",
+    c("{.val {row$method}} needs {.arg {missing}}, and no default can stand in for \\
+       {cli::qty(missing)}{?it/them}.",
+      "i" = if (calib) {
+        "{.arg calib} is this index's scores on a SEPARATE presumed-clean sample -- the \\
+         conformal cutoff is an order statistic of those scores, and calibrating on the \\
+         scores being cut is the leakage the guarantee is defined against."
+      },
+      "i" = if (calib) {
+        "Score the clean sample with the same index and pass its {.field $value}: \\
+         {.code cier_cutoff(\"conformal\", calib = cier_irv(clean, cutoff = \\
+         \"none\")$value)}."
+      }),
+    data = list(arg = missing, method = row$method), call = call
+  )
+}
+
 # The registry says WHICH hyperparameter names a selector accepts; this says what each
 # one may BE. Selector kernels are pure and validate nothing, so a value that would break
 # one -- a negative sensitivity, an inverting `z` -- has to be caught here.
@@ -121,6 +150,13 @@ check_cutoff_params <- function(row, params, call) {
       if (!is.null(params$max_n) && !identical(params$max_n, Inf)) {
         check_number(params$max_n, "max_n", lower = 10, whole = TRUE, call = call)
       }
+    },
+    # `calib` is data, not a knob. A character or factor vector would make every
+    # is.finite() FALSE and reach the kernel as a silent "no calibration" abstention, so
+    # the type is checked loudly here; how many of its entries are finite is a property of
+    # the sample, and the kernel abstains on it.
+    conformal = if (!is.null(params$calib)) {
+      check_score_vector(params$calib, "calib", call = call)
     },
     # switch must stay exhaustive over the selectors declaring `params`; falling through
     # would leave a hyperparameter nothing validates on its way to a kernel that
@@ -175,15 +211,56 @@ cutoff_spec_grid <- function(row, grid, n_grid, call) {
   list(grid = grid, n_grid = as.integer(n_grid))
 }
 
+# Validate the comparator. A selector whose validity DEPENDS on one (conformal: strict, or
+# the tie mass at the cut breaks its finite-sample guarantee) declares it in the registry
+# and takes it whether or not the caller named it; asking for the other one is an error
+# rather than a silent override. Everything else leaves NA, meaning "the index's default".
+cutoff_spec_tie <- function(row, tie, call) {
+  if (is.na(row$forced_tie)) {
+    if (is.null(tie)) {
+      return(NA_character_)
+    }
+    check_choice(tie, "tie", cier_flag_ties(), call = call)
+    return(tie)
+  }
+  if (is.null(tie) || identical(tie, row$forced_tie)) {
+    return(row$forced_tie)
+  }
+  cier_abort(
+    "cier_error_input",
+    c("{.val {row$method}} always cuts with {.code tie = \"{row$forced_tie}\"}, so it \\
+       cannot be set the other way.",
+      "i" = "The conformal p-value of a score sitting exactly ON the cutoff exceeds \\
+             {.arg alpha}, so flagging it would break the finite-sample guarantee the \\
+             method exists for -- and on a discrete index the tie mass at the cut is \\
+             routinely large.",
+      "i" = "Cut with {.val percentile} instead if the tie mass belongs inside the \\
+             budget."),
+    data = list(arg = "tie", method = row$method, observed = tie), call = call
+  )
+}
+
 # Validate the shape gate. Gating is a spec field rather than something baked into a
 # selector, so "does gating help?" stays a question you can answer by changing one
 # argument -- but no gate is implemented yet, so asking for one is an error, not a
-# switch that silently does nothing.
+# switch that silently does nothing. One selector is barred from gating outright rather
+# than merely waiting for one, and says so.
 cutoff_spec_gate <- function(row, gate, call) {
   if (is.null(gate)) {
     return(FALSE)
   }
   check_flag(gate, "gate", call = call)
+  if (gate && row$gate_forbidden) {
+    cier_abort(
+      "cier_error_input",
+      c("{.val {row$method}} must never be gated.",
+        "i" = "A shape gate reads the scores being cut to license the cut. That \\
+               conditions the decision on the very data whose coverage is being \\
+               guaranteed and destroys the exchangeability the guarantee rests on, so \\
+               this is permanent rather than not-yet-implemented."),
+      data = list(arg = "gate", method = row$method), call = call
+    )
+  }
   if (gate && !row$gateable) {
     cier_abort(
       "cier_error_input",
@@ -220,6 +297,7 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' | `"mad"` | `z` robust standard deviations from the median | Iglewicz & Hoaglin (1993) |
 #' | `"adjbox"` | a boxplot whisker lengthened by the sample's skew | Hubert & Vandervieren (2008) |
 #' | `"mixture"` | where two fitted normal components cross | McLachlan & Peel (2000) |
+#' | `"conformal"` | an `alpha` order statistic of a clean reference sample | Vovk et al. (2005) |
 #' | `"median_relative"` | `frac` x the sample median | Leiner (2019) |
 #'
 #' When to use which:
@@ -268,6 +346,13 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   the crossover sits inside the bulk rather than out in the tail, and on the bundled
 #'   `bfi_careless` battery it flags between 12% and 78% of respondents depending on the
 #'   index. cier warns when a cutoff flags a majority.
+#' - `"conformal"` -- when you have a second, presumed-clean sample and want the flag rule
+#'   to carry a stated error rate rather than a review budget. You pass that sample's
+#'   scores as `calib`; the cutoff is one of their order statistics, chosen with a
+#'   finite-sample rank correction so that a respondent exchangeable with the clean sample
+#'   is flagged with probability at most `alpha`. It never inspects the scores it cuts, so
+#'   it is the one rule here whose flag rate is not a property of the sample under review.
+#'   Needs no engine. See *What conformal guarantees* below before relying on the number.
 #' - `"median_relative"` -- a lower-tail index, above all completion time: "faster than
 #'   half the typical respondent". Robust to up to half the sample responding
 #'   carelessly. A fraction of the median only orders scores on a positive scale, so it
@@ -295,6 +380,28 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' changes the rule and its calibration at the same time; it is a different analysis, not
 #' a sensitivity check on the same one.
 #'
+#' **What conformal guarantees, and what it does not.** The guarantee is
+#' `P(flag) <= alpha` for a respondent *exchangeable with the calibration sample*. Read
+#' literally, that means `alpha` bounds how often conformal flags someone drawn from
+#' whatever `calib` actually is. If the calibration sample itself contains careless
+#' respondents, `alpha` bounds exceedance of that **contaminated mixture**, and the
+#' false-positive rate among genuinely careful respondents drops *below* `alpha` -- to
+#' about .023 at 5% contamination and .003 at 20%, measured. Conservative, but no longer
+#' the number you set: the guarantee is exact only on a calibration sample that is
+#' actually clean, and how clean yours is is not something the method can check.
+#'
+#' Two further things a careful reader should know. First, `"conformal"` at `alpha` and
+#' `"percentile"` at `share = alpha` are near-identical estimators on a continuous score:
+#' the two flag sets agree at Jaccard .75 at n = 200 and .90 at n = 1000, and converge on
+#' identity from there. What conformal buys is not a different cut but a *defensible* one
+#' -- the rank correction and the strict comparator -- which is why it is the rule that
+#' still behaves on an **integer-valued** index (longest string, a run count, whole
+#' seconds), where every other rule here either fits the quantisation lattice or lands its
+#' cut inside a tie block. Second, conformal never takes a shape gate, now or later:
+#' inspecting the scores being cut in order to license the cut conditions the decision on
+#' the very data whose coverage is guaranteed, and there is no exchangeability left after
+#' that. `gate = TRUE` on a conformal spec is a permanent error, not a missing feature.
+#'
 #' **`share` and `alpha` are different quantities.** `share` is a review budget: the
 #' cutoff is a quantile of *these* scores, so it cuts that share of this sample whatever
 #' the sample's quality, and it controls no false-positive rate. `alpha` is a level read
@@ -306,7 +413,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`,
 #' `"median_relative"`) works on any index whose flag direction it is defined for --
 #' `"chord"` and `"kneedle"` cut an upper tail, `"median_relative"` a lower one, and
-#' `"percentile"`, `"mad"`, `"adjbox"` and `"mixture"` either. `"chisq"`
+#' `"percentile"`, `"mad"`, `"adjbox"` and `"mixture"` either. `"conformal"` also cuts
+#' either tail of any index, but **one index per spec**: its `calib` scores are on that
+#' index's scale, so a conformal spec is a typed error as [cier_screen()]'s battery-wide
+#' `cutoff` and belongs on a single index (directly, or through `control`). `"chisq"`
 #' and `"mc_null"` need data only their own index has (the degrees of freedom, the scored
 #' response block), so they are accepted only by the indices that own them. Anything else
 #' is a typed error naming what the index can cut with.
@@ -315,12 +425,13 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' (`cutoff = 3`), and `cutoff = "none"` for scores with no cutoff at all.
 #'
 #' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
-#'   `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`, `"median_relative"`
-#'   (see the table under *Details*).
+#'   `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`, `"conformal"`,
+#'   `"median_relative"` (see the table under *Details*).
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
-#'   Accepted by `"chisq"` (`0.001` by default) and `"mc_null"` (`0.05`).
+#'   Accepted by `"chisq"` (`0.001` by default), `"mc_null"` (`0.05`) and `"conformal"`
+#'   (`0.05`).
 #' @param grid Which sorted score curve a curve rule walks: `"all"` every finite score
 #'   (default), `"unique"` the distinct scores, `"thin"` `n_grid` evenly spaced ranks.
 #'   Accepted by `"chord"` and `"kneedle"`; on any other method it is a typed error,
@@ -332,7 +443,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   the index records.
 #' @param tie How a respondent sitting exactly *on* the cutoff is treated:
 #'   `"inclusive"` flags them (`>=` / `<=`), `"strict"` does not (`>` / `<`). `NULL`
-#'   (default) leaves the index's own default, `"inclusive"`. It matters whenever scores
+#'   (default) leaves the index's own default, `"inclusive"` -- except on `"conformal"`,
+#'   which is always `"strict"` and refuses to be set otherwise, because a score sitting on
+#'   its cutoff has a conformal p-value above `alpha` and flagging it would break the
+#'   guarantee. It matters whenever scores
 #'   pile up on the cut -- a bounded index with a point mass at its extreme can put a
 #'   large tie group on one side or the other. On the bundled `bfi_careless` data a 2.5%
 #'   budget puts the longest-string cut on the scale maximum (44), where 18 perfect
@@ -341,7 +455,8 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   is never silent.
 #' @param gate Whether to check the score distribution has the shape the method assumes
 #'   before letting it cut. No gate is implemented yet, so `TRUE` is a typed error;
-#'   `NULL` (default) and `FALSE` are the current behaviour.
+#'   `NULL` (default) and `FALSE` are the current behaviour. On `"conformal"` it is an
+#'   error permanently -- see *What conformal guarantees* above.
 #' @param ... Further hyperparameters for `method`. An argument the chosen method does
 #'   not accept is a typed error, never ignored.
 #'
@@ -377,6 +492,15 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'     one is a declared sensitivity variant rather than a speed-up -- the crossover sits
 #'     in the dense middle of the scores, so refitting it on a subsample moves it across
 #'     many respondents.
+#'   - `"conformal"` takes `calib`, and cannot be built without it: the same index's
+#'     scores on a **separate**, presumed-clean sample (a numeric vector; `NA`s are
+#'     dropped). Score that sample with `cutoff = "none"` and pass its `$value`. It must be
+#'     disjoint from the data being cut -- calibrating on the scores under review is the
+#'     leakage the guarantee is defined against -- and its scale must be the index's, which
+#'     is why one spec cuts one index. With fewer than `1 / alpha - 1` finite calibration
+#'     scores no order statistic carries a tail as small as `alpha`; the cutoff is then
+#'     `Inf` (or `-Inf` on a lower-tail index) and flags nobody, which is the honest answer
+#'     rather than an abstention, and cier warns and says how many scores the level needs.
 #'
 #' @return A `cier_cutoff_spec`. Pass it as `cutoff =` to any index function or to
 #'   [cier_screen()]; `print()` describes it.
@@ -398,6 +522,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' Iglewicz, B., & Hoaglin, D. C. (1993). *How to Detect and Handle Outliers*.
 #' ASQC Quality Press.
 #'
+#' Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
+#' Distribution-free predictive inference for regression. *Journal of the American
+#' Statistical Association*, 113(523), 1094-1111. \doi{10.1080/01621459.2017.1307116}
+#'
 #' Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
 #' indicators for meaningless data in internet surveys. *Survey Research Methods*,
 #' 13(3), 229-248.
@@ -416,6 +544,9 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'
 #' Tabachnick, B. G., & Fidell, L. S. (2014). *Using Multivariate Statistics*
 #' (6th ed.). Pearson New International Edition.
+#'
+#' Vovk, V., Gammerman, A., & Shafer, G. (2005). *Algorithmic Learning in a Random
+#' World*. Springer. \doi{10.1007/b106715}
 #'
 #' @family orchestration
 #' @export
@@ -459,6 +590,23 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' cier_longstring(bfi_careless[, 1:44],
 #'                 cutoff = cier_cutoff("percentile", share = 0.025))
 #'
+#' # Split-conformal: calibrate on a clean reference sample, then cut a second
+#' # sample at a stated error rate. Here the two halves stand in for a clean
+#' # pilot and the data under review -- in practice `calib` should be a sample
+#' # you have reason to believe is attentive.
+#' resp <- as.matrix(bfi_careless[, 1:44])
+#' storage.mode(resp) <- "double"
+#' clean <- cier_longstring(resp[1:200, ], cutoff = "none")$value
+#' cier_longstring(resp[201:394, ],
+#'                 cutoff = cier_cutoff("conformal", alpha = 0.05, calib = clean))
+#'
+#' # alpha = 0.01 needs 99 calibration scores. With 40 there is no order
+#' # statistic small enough, so the cutoff is Inf and flags nobody -- reported,
+#' # not silently rounded to something attainable.
+#' cier_longstring(resp[201:394, ],
+#'                 cutoff = cier_cutoff("conformal", alpha = 0.01,
+#'                                      calib = clean[1:40]))
+#'
 #' # The same rule across the whole battery, including the indices whose own
 #' # default is not a percentile.
 #' nm <- names(bfi_careless)[1:44]
@@ -480,11 +628,11 @@ cier_cutoff <- function(method, share = NULL, alpha = NULL, grid = NULL,
   dots <- list(...)
   rate <- cutoff_spec_rate(row, share, alpha, dots, call)
   params <- cutoff_spec_params(row, dots, call)
+  check_required_params(row, params, call)
   grids <- cutoff_spec_grid(row, grid, n_grid, call)
-  if (!is.null(tie)) check_choice(tie, "tie", cier_flag_ties(), call = call)
   new_cier_cutoff_spec(
     method = row$method, rate = rate, rate_arg = row$rate_arg,
-    tie = tie %||% NA_character_, grid = grids$grid, n_grid = grids$n_grid,
+    tie = cutoff_spec_tie(row, tie, call), grid = grids$grid, n_grid = grids$n_grid,
     gate = cutoff_spec_gate(row, gate, call), params = params
   )
 }
@@ -504,6 +652,7 @@ cutoff_spec_headline <- function(method) {
     mad             = "a distance from the median, in MADs scaled to robust SDs",
     adjbox          = "a boxplot whisker whose length is scaled by the sample's skew",
     mixture         = "the crossover between two normal components fitted to the scores",
+    conformal       = "an order statistic of a clean reference sample, rank-corrected",
     median_relative = "a multiple of the sample median",
     literal         = "the threshold you supplied",
     # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.
@@ -586,7 +735,14 @@ cutoff_spec_params_line <- function(x) {
     return(NULL)
   }
   shown <- vapply(names(x$params), function(nm) {
-    paste0(nm, " = ", format(x$params[[nm]]))
+    value <- x$params[[nm]]
+    # A hyperparameter that is DATA (conformal's `calib`) is reported by size: printing a
+    # thousand calibration scores would bury every other line of the spec.
+    if (length(value) > 1L) {
+      sprintf("%s = <%d scores>", nm, length(value))
+    } else {
+      paste0(nm, " = ", format(value))
+    }
   }, character(1L))
   sprintf("Set: %s.", paste(shown, collapse = ", "))
 }
@@ -599,7 +755,13 @@ cutoff_spec_params_line <- function(x) {
 #' @export
 print.cier_cutoff_spec <- function(x, ...) {
   row <- cier_cutoff_spec_row(x$method)
-  tie <- if (is.na(x$tie)) "inclusive (the index default)" else x$tie
+  tie <- if (is.na(x$tie)) {
+    "inclusive (the index default)"
+  } else if (!is.na(row$forced_tie)) {
+    paste0(x$tie, " (fixed -- the rule is only valid with it)")
+  } else {
+    x$tie
+  }
   headline <- cutoff_spec_headline(x$method)
   rate_line <- cutoff_spec_rate_line(x)
   grid_line <- cutoff_spec_grid_line(x)

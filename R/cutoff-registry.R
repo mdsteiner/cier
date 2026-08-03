@@ -9,10 +9,13 @@
 # statistic. A selector with no level at all (chord reads the curve's shape) carries NA.
 #
 # `input` is what the resolver needs:
-#   values       resolvable from the score vector alone -- usable on any index
-#   index        needs something only the owning index has (a df, an item count)
-#   calibration  needs a reference sample the index generates (the person-fit null)
-#   none         no data at all (a threshold the user supplied)
+#   values        resolvable from the score vector alone -- usable on any index
+#   values_calib  the score vector plus calibration scores the USER puts on the spec
+#                 (conformal). Usable on any index, but on ONE index per spec: the
+#                 calibration scores are on that index's scale.
+#   index         needs something only the owning index has (a df, an item count)
+#   calibration   needs a reference sample the index generates (the person-fit null)
+#   none          no data at all (a threshold the user supplied)
 #
 # `eligibility` forward-declares which of the four frozen data rules a selector is
 # subject to; the module that enforces them is not written yet, so today the column
@@ -30,6 +33,7 @@
     "mad",
     "adjbox",
     "mixture",
+    "conformal",
     "median_relative",
     "literal"
   ),
@@ -43,6 +47,7 @@
     NA_real_,
     NA_real_,
     NA_real_,
+    0.05,
     0.5,
     NA_real_
   ),
@@ -56,6 +61,7 @@
     NA_character_,
     NA_character_,
     NA_character_,
+    "alpha",
     "frac",
     NA_character_
   ),
@@ -73,6 +79,24 @@
     "z",
     "k",
     "pi_low;max_iter;rel_tol;seed;max_n",
+    "calib",
+    "",
+    ""
+  ),
+  # Hyperparameters with no default, so a spec cannot be built without them. Only
+  # conformal has one: `calib` is DATA, not a knob, and a conformal spec carrying none
+  # describes a rule no index could ever resolve. Must be a subset of `params`.
+  required = c(
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "calib",
     "",
     ""
   ),
@@ -86,6 +110,7 @@
     "values",
     "values",
     "values",
+    "values_calib",
     "values",
     "none"
   ),
@@ -101,7 +126,27 @@
     NA_character_,
     NA_character_,
     NA_character_,
+    NA_character_,
     "lower",
+    NA_character_
+  ),
+  # The comparator the selector's own validity DEPENDS on, and which a spec therefore
+  # cannot override; NA leaves the choice to the caller. Only conformal has one: the
+  # conformal p-value is p = (1 + #{calib >= s}) / (m + 1) and the flag rule p <= alpha is
+  # exactly the STRICT comparator, so an inclusive `>=` absorbs the whole tie mass sitting
+  # on the cutoff and voids the finite-sample guarantee on any discrete score.
+  forced_tie = c(
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
+    "strict",
+    NA_character_,
     NA_character_
   ),
   # Whether the selector walks a sorted score curve, and so must declare the grid it
@@ -114,6 +159,7 @@
     FALSE,
     TRUE,
     TRUE,
+    FALSE,
     FALSE,
     FALSE,
     FALSE,
@@ -136,6 +182,7 @@
     NA_integer_,
     NA_integer_,
     NA_integer_,
+    NA_integer_,
     NA_integer_
   ),
   # Whether the selector can draw random numbers. `mixture` draws only when `max_n` caps
@@ -152,10 +199,31 @@
     FALSE,
     TRUE,
     FALSE,
+    FALSE,
     FALSE
   ),
   # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
-  gateable = rep(FALSE, 11L),
+  gateable = rep(FALSE, 12L),
+  # Whether gating the selector is barred by the METHOD rather than merely unimplemented,
+  # so this one never flips when Phase 4's gates land. Conformal is the case: a shape gate
+  # reads the evaluation scores to license the cut, which conditions the decision on the
+  # very data whose coverage is guaranteed and destroys the exchangeability the guarantee
+  # rests on. Written here rather than only in the prose so a later gating session cannot
+  # switch it on without deleting the reason.
+  gate_forbidden = c(
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    TRUE,
+    FALSE,
+    FALSE
+  ),
   # Suggests package the selector needs, or NA when it is pure base R. A selector with an
   # engine abstains `engine_unavailable` when it is missing rather than erroring, and its
   # degenerate-data abstentions run first -- so an installation without the engine still
@@ -171,6 +239,7 @@
     "robustbase",
     NA_character_,
     NA_character_,
+    NA_character_,
     NA_character_
   ),
   eligibility = c(
@@ -183,6 +252,7 @@
     "R-SCALE",
     "R-SCALE",
     "R-SUPPORT",
+    "R-CALIB",
     "",
     ""
   ),
@@ -196,6 +266,7 @@
     "too_few_scores;zero_scale",
     "too_few_scores;constant_scores;zero_scale;engine_unavailable",
     "too_few_scores;constant_scores;constant_subsample;not_converged;no_crossover",
+    "no_calibration",
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -209,6 +280,7 @@
     "mad",
     "adjbox",
     "mixture",
+    "conformal",
     "median_relative",
     "literal"
   ),
@@ -219,6 +291,7 @@
   user_selectable = c(
     TRUE,
     FALSE,
+    TRUE,
     TRUE,
     TRUE,
     TRUE,
@@ -266,6 +339,10 @@
                            seed = a$params$seed, max_n = a$params$max_n,
                            tie = a$tie, call = a$call)
   },
+  conformal       = function(a) {
+    resolve_conformal_cutoff(a$values, a$direction, alpha = a$alpha,
+                             calib = a$params$calib, call = a$call)
+  },
   median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)
 )
@@ -282,9 +359,10 @@ validate_cier_cutoff_specs <- function(x) {
 }
 
 validate_cier_cutoff_spec_schema <- function(x) {
-  required <- c("method", "default_rate", "rate_arg", "params", "input", "direction",
-                "supports_grid", "min_grid", "seeded", "gateable", "engine",
-                "eligibility", "abstains", "provenance", "user_selectable")
+  required <- c("method", "default_rate", "rate_arg", "params", "required", "input",
+                "direction", "forced_tie", "supports_grid", "min_grid", "seeded",
+                "gateable", "gate_forbidden", "engine", "eligibility", "abstains",
+                "provenance", "user_selectable")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -329,6 +407,19 @@ validate_cier_cutoff_spec_values <- function(x) {
     cier_abort("cier_error_state",
                "A selector hyperparameter must not be named after a level.")
   }
+  # A required hyperparameter the selector does not accept could never be supplied, so
+  # the spec would be unbuildable rather than merely strict. Only the rows declaring one
+  # are walked -- the column is empty for every selector but conformal.
+  for (i in which(nzchar(x$required))) {
+    if (length(setdiff(split_registry_field(x$required[[i]]),
+                       split_registry_field(x$params[[i]]))) > 0L) {
+      cier_abort("cier_error_state",
+                 "A required selector hyperparameter must be one the selector accepts.")
+    }
+  }
+  if (any(!is.na(x$forced_tie) & !x$forced_tie %in% cier_flag_ties())) {
+    cier_abort("cier_error_state", "Unknown selector tie rule.")
+  }
   # A default level needs an argument name to be set through. The converse does not
   # hold: `fixed` carries a level whose default is the index's, not the selector's.
   if (any(!is.na(x$default_rate) & is.na(x$rate_arg))) {
@@ -364,11 +455,18 @@ validate_cier_cutoff_spec_values <- function(x) {
 
 # The boolean columns and the grid-point floor that hangs off one of them.
 validate_cier_cutoff_spec_flags <- function(x) {
-  flags <- c("supports_grid", "seeded", "gateable", "user_selectable")
+  flags <- c("supports_grid", "seeded", "gateable", "gate_forbidden",
+             "user_selectable")
   for (f in flags) {
     if (anyNA(x[[f]]) || !is.logical(x[[f]])) {
       cier_abort("cier_error_state", "Selector flags must be non-missing logicals.")
     }
+  }
+  # "A gate exists for this selector" and "gating it is barred by the method" cannot both
+  # be true: the pair is what keeps "not implemented yet" apart from "never".
+  if (any(x$gateable & x$gate_forbidden)) {
+    cier_abort("cier_error_state",
+               "A selector barred from gating cannot also declare a gate.")
   }
   # Exactly the curve selectors declare a point floor: one without it would validate
   # `n_grid` against nothing, one with it but no curve would advertise a floor it never
@@ -414,6 +512,11 @@ cier_cutoff_spec_row <- function(method, user_only = FALSE,
 # The extra hyperparameter names a selector accepts beyond its own rate argument.
 cier_cutoff_params <- function(row) {
   split_registry_field(row$params)
+}
+
+# The subset of those a spec cannot be built without.
+cier_cutoff_required_params <- function(row) {
+  split_registry_field(row$required)
 }
 
 # The index-bound selectors one index can resolve: its own default, plus any it exposes
