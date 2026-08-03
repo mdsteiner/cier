@@ -118,7 +118,8 @@ cell status, the named form of \code{flags}), \code{vote_group} (index-to-constr
 respondent), \code{agreement} (cross-index agreement diagnostic over the votes that
 resolved a cutoff, or \code{NULL} when none did), \code{skipped}
 (\code{data.frame(method, reason)}), \code{notes} (\code{data.frame(method, note)} carrying the
-reason behind a \code{0 / 0} line), \code{unresolved}
+reason behind a \code{0 / 0} line, and — under a gated \code{cutoff} — that a gate sent an
+index's cut to the percentile fallback), \code{unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}, one row per index that scored but
 resolved no cutoff), \code{rule} and \code{k} (the verdict rule and its resolved vote
 threshold, 1 under \code{"any"}), \code{methods} (the indices that ran), and \code{n_respondents}.
@@ -359,6 +360,7 @@ The index functions \code{\link[=cier_longstring]{cier_longstring()}}, \code{\li
 \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}}, \code{\link[=cier_ht]{cier_ht()}}
 
 Other orchestration:
-\code{\link[=cier_cutoff]{cier_cutoff()}}
+\code{\link[=cier_cutoff]{cier_cutoff()}},
+\code{\link[=cier_gate]{cier_gate()}}
 }
 \concept{orchestration}

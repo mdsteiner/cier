@@ -123,10 +123,14 @@ test_that("new_cier_index carries the provenance fields in the pinned schema", {
                        tie = "inclusive")
   expect_identical(names(ix),
                    c("value", "flagged", "method", "cutoff", "direction",
-                     "cutoff_method", "cutoff_rate", "tie", "grid", "n_grid"))
+                     "cutoff_method", "cutoff_rate", "tie", "grid", "n_grid",
+                     "gate"))
   expect_identical(ix$cutoff_method, "percentile")
   expect_identical(ix$cutoff_rate, 0.05)
   expect_identical(ix$tie, "inclusive")
+  # An ungated cut carries no gate record: NULL is "no gate was asked for", which is a
+  # different thing from a gate that ran and licensed the cut.
+  expect_null(ix$gate)
 })
 
 test_that("new_cier_index defaults the provenance fields to NA (back-compat)", {

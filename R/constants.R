@@ -37,6 +37,11 @@ cier_cutoff_rate_args <- function() {
 # Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
 # +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
 # non-abstaining "flags nobody" outcome indistinguishable from the abstentions.
+#
+# `gate_unavailable` is the gated path's own: a gate that could not be run leaves the
+# COMPOUND rule (cut, then licence the cut) unresolvable, so the cutoff is NA. It belongs
+# to no selector's `abstains` row -- every gateable selector can raise it, and the gate
+# that failed is named in the payload.
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
@@ -44,7 +49,46 @@ cier_cutoff_statuses <- function() {
     "engine_unavailable", "constant_subsample", "not_converged", "no_crossover",
     "no_calibration", "no_tail", "non_finite_variance", "no_gap", "tied_gap",
     "no_outlier", "too_few_exceedances", "share_above_threshold", "fit_failed",
-    "no_changepoint", "no_separation")
+    "no_changepoint", "no_separation", "gate_unavailable")
+}
+
+# The gates a cier_gate() spec can run, in the order the gated path applies them. The
+# first two are the SHAPE licence ("is a separable careless mode present at all?") and are
+# combined by cier_gate_rules(); "min_tail" vetoes a flag set too small or too close to
+# the bulk to act on; "stability" asks whether the cut reproduces under resampling. The
+# first three are the default -- "stability" refits the selector B times and is opt-in.
+cier_gate_stages <- function() {
+  c("dip", "bic", "min_tail", "stability")
+}
+
+# The shape stages, which are the only ones a cier_gate_rules() rule combines.
+cier_gate_shape_stages <- function() {
+  c("dip", "bic")
+}
+
+# How the shape stages combine into one licence. "any" licenses a cut when either gate
+# finds a separable mode, "all" only when both do. Element [1] is the default.
+cier_gate_rules <- function() {
+  c("any", "all")
+}
+
+# What a gate reports. "ok" is the only one carrying a verdict the gate computed from the
+# data; the rest say why it could not. The three that leave `proceed = NA` -- the gate did
+# not run -- are `engine_unavailable`, `skipped` and `not_requested`; every other status
+# is a real FALSE verdict on the data in hand.
+cier_gate_statuses <- function() {
+  c("ok", "too_few_scores", "constant_scores", "constant_subsample", "no_separation",
+    "no_two_component_fit", "no_candidate", "degenerate_scale", "no_cutoff",
+    "no_flags", "degenerate_subsample", "engine_unavailable", "skipped",
+    "not_requested")
+}
+
+# How the gated path ended: whether the selector's own cut stood, and if not, why the
+# percentile fallback was cut instead. Recorded on every gated cier_index, because a
+# fallback cut is otherwise indistinguishable from a plain percentile one.
+cier_gate_outcomes <- function() {
+  c("ok", "cut_flags_none", "no_separable_mode", "selector_abstained", "gate_veto",
+    "unstable", "fallback_unresolved", "gate_unavailable")
 }
 
 # The penalties the PELT segmentation may be run under -- the information criteria that

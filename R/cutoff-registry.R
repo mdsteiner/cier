@@ -19,8 +19,10 @@
 #
 # `eligibility` forward-declares which of the four frozen data rules a selector is
 # subject to; the module that enforces them is not written yet, so today the column
-# documents rather than gates. `abstains` is the selector's abstention vocabulary -- the
-# `status` its resolver reports when it returns no cutoff.
+# documents rather than gates. `abstains` is the selector's OWN abstention vocabulary --
+# the `status` its resolver reports when it returns no cutoff. It does not list
+# `gate_unavailable`, which belongs to the gated path rather than to any selector: every
+# `gateable` row can raise it, and the gate that could not run is named in the payload.
 
 .cier_cutoff_specs <- data.frame(
   method = c(
@@ -287,14 +289,39 @@
     FALSE,
     FALSE
   ),
-  # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
-  gateable = rep(FALSE, 19L),
-  # Whether gating the selector is barred by the METHOD rather than merely unimplemented,
-  # so this one never flips when Phase 4's gates land. Conformal is the case: a shape gate
-  # reads the evaluation scores to license the cut, which conditions the decision on the
-  # very data whose coverage is guaranteed and destroys the exchangeability the guarantee
-  # rests on. Written here rather than only in the prose so a later gating session cannot
-  # switch it on without deleting the reason.
+  # Whether a spec may carry a `gate`. TRUE for every selector a user can name that cuts
+  # from the score vector alone: the gates read those scores, and the stability gate
+  # re-cuts subsamples of them. FALSE for the index-bound pair -- a chi-square or
+  # Monte-Carlo cutoff comes from a reference distribution that never inspects the score
+  # shape, so a shape licence has nothing to license and the stability gate cannot re-cut
+  # it at all -- and for conformal, which is barred outright (see `gate_forbidden`).
+  gateable = c(
+    TRUE,      # percentile
+    FALSE,     # fixed: not user-selectable
+    FALSE,     # chisq: index-bound
+    FALSE,     # mc_null: index-bound
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    FALSE,     # conformal: gate_forbidden
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    TRUE,
+    FALSE      # literal: not user-selectable
+  ),
+  # Whether gating the selector is barred by the METHOD rather than by anything about how
+  # the gates are wired -- so this column never flips, where `gateable` above is derived.
+  # Conformal is the case: a shape gate reads the evaluation scores to license the cut,
+  # which conditions the decision on the very data whose coverage is guaranteed and
+  # destroys the exchangeability the guarantee rests on. Written here rather than only in
+  # the prose so a later session cannot switch it on without deleting the reason.
   gate_forbidden = c(
     FALSE,
     FALSE,
@@ -630,10 +657,21 @@ validate_cier_cutoff_spec_flags <- function(x) {
     }
   }
   # "A gate exists for this selector" and "gating it is barred by the method" cannot both
-  # be true: the pair is what keeps "not implemented yet" apart from "never".
+  # be true: the pair is what keeps "the gates do not apply here" apart from "never".
   if (any(x$gateable & x$gate_forbidden)) {
     cier_abort("cier_error_state",
                "A selector barred from gating cannot also declare a gate.")
+  }
+  # The gates read the score vector and re-cut subsamples of it, so a selector is gateable
+  # exactly when a user can name it and it resolves from that vector -- unless the method
+  # bars gating outright.
+  gateable <- x$user_selectable & resolvable_from_values(x$input) & !x$gate_forbidden
+  if (!identical(x$gateable, gateable)) {
+    cier_abort(
+      "cier_error_state",
+      "A selector is gateable exactly when a user can name it, it cuts from the score \\
+       vector alone, and its method does not bar gating."
+    )
   }
   # Exactly the curve selectors declare a point floor: one without it would validate
   # `n_grid` against nothing, one with it but no curve would advertise a floor it never

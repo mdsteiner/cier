@@ -249,6 +249,17 @@ kernel_record <- function(result) {
        n_grid = result$diagnostics$n_grid)
 }
 
+# The index positions a kernel that caps its fit sample fits on: a seeded simple random
+# subsample of `max_n` of the `n_used` finite scores, sorted. One definition for the two
+# kernels that cap (the mixture crossover, the BIC gate), because the part that must never
+# drift between them is the RNG discipline -- with_local_seed() leaves the caller's
+# `.Random.seed` byte-identical, and `seed = NULL` passes through to the ambient stream.
+# Each caller keeps its own guard for a slice that comes out constant: the abstentions
+# differ, the draw does not.
+capped_fit_draw <- function(n_used, max_n, seed) {
+  with_local_seed(seed, function() sort(sample.int(n_used, as.integer(max_n))))
+}
+
 # Whether a selector's Suggests engine is installed. One named seam rather than a bare
 # requireNamespace() per selector: every engine-backed selector has to answer this the same
 # way -- absent engine, `engine_unavailable` abstention, never an error -- and the seam is
@@ -514,22 +525,49 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
       call = call
     )
   }
-  resolved <- if (is.function(bridge)) {
-    # A bridged selector reads its own index's reference distribution, never a curve.
-    as_cutoff_record(bridge(cutoff$rate))
-  } else {
-    # One rate under whichever name this selector's resolver reads it by; the registry
-    # already guaranteed only one of them is meaningful.
-    resolve_cutoff_record(values = value, direction = row$flag_direction,
+  if (is.function(bridge)) {
+    # A bridged selector reads its own index's reference distribution, never a curve --
+    # and the registry bars it from gating, so this branch has no gated form.
+    resolved <- as_cutoff_record(bridge(cutoff$rate))
+    return(spec_cutoff_record(resolved, cutoff, spec_row))
+  }
+  # One rate under whichever name this selector's resolver reads it by; the registry
+  # already guaranteed only one of them is meaningful.
+  resolve <- function(values) {
+    resolve_cutoff_record(values = values, direction = row$flag_direction,
                           method = cutoff$method, share = cutoff$rate,
                           alpha = cutoff$rate, frac = cutoff$rate,
                           grid = cutoff$grid, n_grid = cutoff$n_grid,
                           tie = cutoff$tie, params = cutoff$params, call = call)
   }
-  list(cutoff = resolved$cutoff,
-       provenance = cutoff_provenance(spec_row$provenance, cutoff$rate,
-                                      resolved$grid, resolved$n_grid),
-       tie = if (is.na(cutoff$tie)) NULL else cutoff$tie)
+  if (!is_cier_gate_spec(cutoff$gate)) {
+    return(spec_cutoff_record(resolve(value), cutoff, spec_row))
+  }
+  share <- gate_fallback_share(cutoff)
+  resolved <- gated_cutoff(value, row$flag_direction, cutoff$gate,
+                           tie = if (is_unset(cutoff$tie)) {
+                             cier_flag_ties()[[1L]]
+                           } else {
+                             cutoff$tie
+                           },
+                           resolve = resolve, fallback_share = share, call = call)
+  spec_cutoff_record(resolved, cutoff, spec_row, fallback_share = share)
+}
+
+# Turn a resolver record into what every wrapper reads back from a spec: the cutoff, the
+# provenance to record beside it, and the comparator the spec asked for. A cut the gate
+# sent to the percentile fallback records `percentile` and the fallback's share, because
+# that IS what cut -- the gate record is what says the fallback is why.
+spec_cutoff_record <- function(resolved, spec, spec_row, fallback_share = NULL) {
+  fell_back <- isTRUE(resolved$fallback_used)
+  provenance <- if (fell_back) {
+    cutoff_provenance("percentile", fallback_share, gate = resolved$gate)
+  } else {
+    cutoff_provenance(spec_row$provenance, spec$rate, resolved$grid, resolved$n_grid,
+                      gate = resolved$gate)
+  }
+  list(cutoff = resolved$cutoff, provenance = provenance,
+       tie = if (is.na(spec$tie)) NULL else spec$tie)
 }
 
 # The comparator a resolved spec asks for, or the package default when it names none
@@ -594,12 +632,13 @@ score_only_index <- function(value, row) {
 }
 
 # The cutoff provenance record every cier_index carries: how the cutoff was cut, at what
-# rate, and off which sorted curve. The grid pair defaults to NA because only a selector
-# that walks a curve has one to declare -- built here rather than inline so a wrapper
-# cannot hand new_cier_index() a record missing half of it.
+# rate, off which sorted curve, and -- for a gated spec -- what the gates made of it. The
+# grid pair defaults to NA because only a selector that walks a curve has one to declare,
+# and `gate` to NULL because only a gated spec has one -- built here rather than inline so
+# a wrapper cannot hand new_cier_index() a record missing half of it.
 cutoff_provenance <- function(method, rate, grid = no_grid()$grid,
-                              n_grid = no_grid()$n_grid) {
-  list(method = method, rate = rate, grid = grid, n_grid = n_grid)
+                              n_grid = no_grid()$n_grid, gate = NULL) {
+  list(method = method, rate = rate, grid = grid, n_grid = n_grid, gate = gate)
 }
 
 # The provenance of a wrapper's own cutoff: a literal `cutoff` override is "literal" (no
@@ -623,7 +662,7 @@ new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
   prov <- provenance %||% index_provenance(cutoff, default_method, default_rate)
   new_cier_index(value, flagged, method, cutoff_value, direction,
                  cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie,
-                 grid = prov$grid, n_grid = prov$n_grid)
+                 grid = prov$grid, n_grid = prov$n_grid, gate = prov$gate)
 }
 
 # Flag via apply_flag() then assemble with provenance: the shared flag -> assemble tail
@@ -678,5 +717,6 @@ resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   new_cier_index(value, flagged, row$method, cutoff_value, row$flag_direction,
                  cutoff_method = provenance$method, cutoff_rate = provenance$rate,
-                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid)
+                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid,
+                 gate = provenance$gate)
 }

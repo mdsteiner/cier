@@ -58,10 +58,14 @@ straightliners sit exactly: \code{"inclusive"} flags all 18, \code{"strict"} fla
 all. \code{print()} and \code{summary()} report that tie mass beside the cutoff, so the choice
 is never silent.}
 
-\item{gate}{Whether to check the score distribution has the shape the method assumes
-before letting it cut. No gate is implemented yet, so \code{TRUE} is a typed error;
-\code{NULL} (default) and \code{FALSE} are the current behaviour. On \code{"conformal"} it is an
-error permanently -- see \emph{What conformal guarantees} above.}
+\item{gate}{Whether the cutoff has to be licensed before it stands: \code{FALSE} / \code{NULL}
+(default) cuts unconditionally, \code{TRUE} runs \code{\link[=cier_gate]{cier_gate()}}'s default gates, and a
+\code{\link[=cier_gate]{cier_gate()}} spec chooses which run and on what terms. A gate that withholds its
+licence sends the cut to a percentile fallback, which the index records -- see
+\code{?cier_gate}. The index-bound rules (\code{"chisq"}, \code{"mc_null"}) cannot be gated, because
+their cutoff never inspects the score shape there is a licence to give; on
+\code{"conformal"} gating is an error permanently -- see \emph{What conformal guarantees}
+above.}
 
 \item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
 not accept is a typed error, never ignored.
@@ -629,6 +633,7 @@ with applications to the analysis of comparative genomic hybridization data.
 }
 \seealso{
 Other orchestration:
+\code{\link[=cier_gate]{cier_gate()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }
 \concept{orchestration}

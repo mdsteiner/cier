@@ -316,11 +316,17 @@ test_that("an unsupported knob is a typed error rather than a silent no-op", {
   # says otherwise -- the failure mode the spec exists to prevent.
   expect_error(cier_cutoff("percentile", grid = "unique"), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", n_grid = 500L), class = "cier_error_input")
-  expect_error(cier_cutoff("percentile", gate = TRUE), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", S = 1), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", tie = "loose"), class = "cier_error_input")
-  # `gate = FALSE` IS the current behaviour, so it is accepted rather than refused.
+  # `gate` is not a knob a selector declares -- every value-resolvable one is gateable --
+  # so it is refused only where the METHOD bars it (conformal) or has no score shape for
+  # a gate to read (the index-bound pair). `FALSE` is ungated and is always accepted.
   expect_false(cier_cutoff("percentile", gate = FALSE)$gate)
+  expect_s3_class(cier_cutoff("percentile", gate = TRUE)$gate, "cier_gate_spec")
+  expect_error(cier_cutoff("percentile", gate = "yes"), class = "cier_error_input")
+  expect_error(cier_cutoff("chisq", gate = TRUE), class = "cier_error_input")
+  expect_error(cier_cutoff("conformal", calib = 1:50, gate = TRUE),
+               class = "cier_error_input")
 })
 
 test_that("a curve rule always carries a declared grid, defaulted when unset", {

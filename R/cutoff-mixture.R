@@ -150,13 +150,9 @@ mixture_crossover <- function(values, direction = cier_flag_directions()[[1L]],
   }
   fit_values <- finite
   if (is.finite(max_n) && n_used > max_n) {
-    # The kernel's only RNG use: with_local_seed() leaves the caller's `.Random.seed`
-    # byte-identical when a seed is given, and passes through to the ambient stream when
-    # none is. Nothing below the cap touches the RNG at all.
-    draw <- with_local_seed(seed, function() {
-      sort(sample.int(n_used, as.integer(max_n)))
-    })
-    fit_values <- finite[draw]
+    # The kernel's only RNG use, and it goes through the shared draw so its seed
+    # discipline cannot drift from the BIC gate's. Nothing below the cap touches the RNG.
+    fit_values <- finite[capped_fit_draw(n_used, max_n, seed)]
     # Only reachable when more than `max_n` scores tie at one value: the column has two
     # components, the capped slice of it does not.
     if (min(fit_values) == max(fit_values)) {

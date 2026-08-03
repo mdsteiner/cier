@@ -228,6 +228,15 @@ screen_no_pairs_note <- function(data) {
   )
 }
 
+# One-line note for an index whose gate sent its cut to the percentile fallback, from the
+# captured cier_warning_gate_fallback payload. Without it a gated fallback is invisible on
+# the screen: the flag rate reads as an ordinary percentile one, and the cutoff record
+# says `percentile` because a percentile is what cut.
+screen_gate_fallback_note <- function(data) {
+  sprintf("the gate did not license this cut (%s); the %s percentile was cut instead",
+          data$reason, format(data$share))
+}
+
 # Every per-index argument that decides a cutoff: the ones that set it, plus `grid` /
 # `n_grid`, which choose the curve a knee is read off and so decide where it lands.
 # Splicing a battery-wide knob alongside any of them would trip the wrapper's
@@ -361,9 +370,10 @@ screen_apply_cutoff <- function(control, selected, cutoff, call) {
 
 # Call one index wrapper with its base arguments plus the user's control overrides.
 # Returns list(result, note, abstention): `result` is the cier_index, or a character skip
-# reason when the index aborted on a typed backend limit; `note` is a one-line no-pairs
-# annotation (or NULL) for print's "0 / 0" line; `abstention` is the muffled
-# cutoff-abstention payload (or NULL), which the caller turns into an $unresolved row.
+# reason when the index aborted on a typed backend limit; `note` is a character vector of
+# one-line annotations (or NULL) -- the "0 / 0" no-pairs line and the gated-fallback line;
+# `abstention` is the muffled cutoff-abstention payload (or NULL), which the caller turns
+# into an $unresolved row.
 # First abstention wins: an index that emits a specific cause (no qualifying pairs) before
 # the generic percentile one must not have it overwritten by the generic follow-up.
 capture_abstention <- function(cap, w) {
@@ -386,12 +396,13 @@ screen_run_indices <- function(selected, responses, items, payloads, control, ca
     if (is.na(reason)) {
       # screen_call_index returns list(result, note, abstention): `result` is the index,
       # or a character skip reason on a typed backend limit (any other error propagates);
-      # `note` is the captured no-pairs annotation for the "0 / 0" line; `abstention` the
+      # `note` is the captured annotations (no-pairs, gated fallback); `abstention` the
       # muffled cutoff-abstention payload.
       out <- screen_call_index(m, responses, items, payloads, control[[m]], call)
       if (!is.character(out$result)) {
         indices[[m]] <- out$result
         if (!is.null(out$note)) {
+          # `method` recycles over a multi-note index, one row each.
           notes[[length(notes) + 1L]] <-
             data.frame(method = m, note = out$note, stringsAsFactors = FALSE)
         }
@@ -443,6 +454,15 @@ screen_call_index <- function(method, responses, items, payloads, args, call) {
       },
       cier_warning_insufficient_items = function(w) {
         capture_abstention(cap, w)
+        invokeRestart("muffleWarning")
+      },
+      # A gated cut sent to the percentile fallback is the same kind of narrative event:
+      # muffle it and carry it as a note, or the screen reports a percentile flag rate
+      # with nothing anywhere saying the rule the user asked for is not what cut.
+      # APPENDED, not assigned -- an index can raise both this and the no-pairs note.
+      cier_warning_gate_fallback = function(w) {
+        cap$note <- c(cap$note,
+                      screen_gate_fallback_note(cier_condition_data(w)))
         invokeRestart("muffleWarning")
       },
       cier_warning_saturated_cutoff = function(w) invokeRestart("muffleWarning"),

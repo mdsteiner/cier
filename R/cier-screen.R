@@ -299,7 +299,8 @@ new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
 #'   respondent), `agreement` (cross-index agreement diagnostic over the votes that
 #'   resolved a cutoff, or `NULL` when none did), `skipped`
 #'   (`data.frame(method, reason)`), `notes` (`data.frame(method, note)` carrying the
-#'   reason behind a `0 / 0` line), `unresolved`
+#'   reason behind a `0 / 0` line, and — under a gated `cutoff` — that a gate sent an
+#'   index's cut to the percentile fallback), `unresolved`
 #'   (`data.frame(method, reason, n_used, n_required)`, one row per index that scored but
 #'   resolved no cutoff), `rule` and `k` (the verdict rule and its resolved vote
 #'   threshold, 1 under `"any"`), `methods` (the indices that ran), and `n_respondents`.

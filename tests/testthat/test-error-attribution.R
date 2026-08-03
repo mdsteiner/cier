@@ -48,6 +48,7 @@ error_cases <- list(
   cier_cutoff                = function() cier_cutoff("nope"),
   cier_even_odd              = function() cier_even_odd(bad_matrix(), keyed_items()),
   cier_flagged_cases         = function() cier_flagged_cases(1),
+  cier_gate                  = function() cier_gate(stages = "nope"),
   cier_gnormed               = function() cier_gnormed(bad_matrix(), keyed_items()),
   cier_ht                    = function() cier_ht(bad_matrix(), keyed_items()),
   cier_irv                   = function() cier_irv(bad_matrix()),

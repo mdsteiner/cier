@@ -13,6 +13,11 @@
 # engine entry points themselves -- booby-trapped to error if they are ever reached. Mocking
 # only the seam would pass a kernel that called its engine somewhere the guard does not
 # cover, which is exactly the bug the guard exists to prevent.
+#
+# The two engine-backed GATES (diptest, mclust) are not selectors and are not in that
+# registry column, so they carry the same contract in their own files -- test-gate-dip.R
+# and test-gate-bic.R for the kernels, test-gate.R for what an unrunnable gate does to the
+# cut it was meant to license.
 
 # The engine call each selector would make on its fitted path, and a score vector that
 # WOULD resolve if the engine were there. Extend the fixture, not the loop: a new

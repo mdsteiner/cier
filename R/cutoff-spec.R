@@ -284,17 +284,28 @@ cutoff_spec_tie <- function(row, tie, call) {
   )
 }
 
-# Validate the shape gate. Gating is a spec field rather than something baked into a
-# selector, so "does gating help?" stays a question you can answer by changing one
-# argument -- but no gate is implemented yet, so asking for one is an error, not a
-# switch that silently does nothing. One selector is barred from gating outright rather
-# than merely waiting for one, and says so.
+# Validate the gate. Gating is a spec field rather than something baked into a selector,
+# so "does gating help?" stays a question you can answer by changing one argument. `FALSE`
+# is ungated; `TRUE` is cier_gate()'s defaults; a cier_gate() spec is those defaults
+# adjusted. One selector is barred from gating permanently rather than merely lacking a
+# gate, and says so.
 cutoff_spec_gate <- function(row, gate, call) {
-  if (is.null(gate)) {
+  if (is.null(gate) || isFALSE(gate)) {
     return(FALSE)
   }
-  check_flag(gate, "gate", call = call)
-  if (gate && row$gate_forbidden) {
+  if (isTRUE(gate)) {
+    gate <- cier_gate()
+  }
+  if (!is_cier_gate_spec(gate)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg gate} must be {.val TRUE}, {.val FALSE}, or a {.fn cier_gate} spec.",
+        "i" = "{.code gate = TRUE} runs {.fn cier_gate}'s defaults; build a spec to \\
+               change which gates run or on what terms."),
+      data = list(arg = "gate", method = row$method, observed = gate), call = call
+    )
+  }
+  if (row$gate_forbidden) {
     cier_abort(
       "cier_error_input",
       c("{.val {row$method}} must never be gated.",
@@ -305,16 +316,34 @@ cutoff_spec_gate <- function(row, gate, call) {
       data = list(arg = "gate", method = row$method), call = call
     )
   }
-  if (gate && !row$gateable) {
+  if (!row$gateable) {
     cier_abort(
       "cier_error_input",
-      c("{.val {row$method}} has no shape gate to apply.",
-        "i" = "A gate asks whether the score distribution has the shape the selector \\
-               assumes before letting it cut; none is implemented yet."),
+      c("{.val {row$method}} cannot be gated.",
+        "i" = "The gates read the scores being cut, and this rule's cutoff comes from \\
+               a reference distribution that never inspects them -- there is nothing \\
+               for a shape licence to license."),
       data = list(arg = "gate", method = row$method), call = call
     )
   }
   gate
+}
+
+# The review budget a gated spec's percentile fallback cuts: the caller's `fallback_share`
+# when set, otherwise the SELECTOR's own share when it carries one, otherwise the
+# percentile default. Matching the selector's share is what makes the gated and ungated
+# arms of one call comparable; matching an `alpha` would not, since a calibrated level and
+# a review budget are different quantities and a percentile at `alpha` is neither.
+gate_fallback_share <- function(spec) {
+  spec$gate$fallback_share %||%
+    if (identical(spec$rate_arg, "share")) spec$rate else percentile_default_share()
+}
+
+# The percentile selector's own default share, read off the registry rather than written
+# out again -- print.cier_gate_spec() names the same number before any data is seen, and
+# the two must not be able to disagree.
+percentile_default_share <- function() {
+  .cier_cutoff_specs$default_rate[[match("percentile", .cier_cutoff_specs$method)]]
 }
 
 #' Describe one cutoff rule
@@ -646,10 +675,14 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   straightliners sit exactly: `"inclusive"` flags all 18, `"strict"` flags nobody at
 #'   all. `print()` and `summary()` report that tie mass beside the cutoff, so the choice
 #'   is never silent.
-#' @param gate Whether to check the score distribution has the shape the method assumes
-#'   before letting it cut. No gate is implemented yet, so `TRUE` is a typed error;
-#'   `NULL` (default) and `FALSE` are the current behaviour. On `"conformal"` it is an
-#'   error permanently -- see *What conformal guarantees* above.
+#' @param gate Whether the cutoff has to be licensed before it stands: `FALSE` / `NULL`
+#'   (default) cuts unconditionally, `TRUE` runs [cier_gate()]'s default gates, and a
+#'   [cier_gate()] spec chooses which run and on what terms. A gate that withholds its
+#'   licence sends the cut to a percentile fallback, which the index records -- see
+#'   `?cier_gate`. The index-bound rules (`"chisq"`, `"mc_null"`) cannot be gated, because
+#'   their cutoff never inspects the score shape there is a licence to give; on
+#'   `"conformal"` gating is an error permanently -- see *What conformal guarantees*
+#'   above.
 #' @param ... Further hyperparameters for `method`. An argument the chosen method does
 #'   not accept is a typed error, never ignored.
 #'
@@ -1084,6 +1117,10 @@ print.cier_cutoff_spec <- function(x, ...) {
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
     if (!is.null(seed_line)) cli::cli_text("{seed_line}")
+    if (is_cier_gate_spec(x$gate)) {
+      cli::cli_text("Gated by {.val {x$gate$stages}}; \\
+                     {.code print()} the {.fn cier_gate} spec for its terms.")
+    }
     cli::cli_alert_info("Pass as {.code cutoff =} to an index or {.fn cier_screen}.")
   })
   cat(lines, sep = "\n")

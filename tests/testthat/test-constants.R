@@ -19,7 +19,8 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
   # `engine_unavailable` is the one status that is a property of the installation rather
   # than of the scores: a selector whose Suggests engine is missing declines like any
-  # other cause, and never errors.
+  # other cause, and never errors. `gate_unavailable` is its counterpart one layer up --
+  # the gated path could not run a gate, so the compound rule resolved nothing.
   expect_identical(cier_cutoff_statuses(),
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
                      "no_knee", "zero_scale", "no_finite_values",
@@ -29,7 +30,7 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "no_crossover", "no_calibration", "no_tail",
                      "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
                      "too_few_exceedances", "share_above_threshold", "fit_failed",
-                     "no_changepoint", "no_separation"))
+                     "no_changepoint", "no_separation", "gate_unavailable"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
   # "flags nobody" outcome indistinguishable from an abstention.
