@@ -216,21 +216,21 @@ mixture_abstention_cause <- function(status, diagnostics) {
     # named in the hint instead.
     constant_subsample = list(
       reason = "the capped fit sample came out constant",
-      hint = "`max_n` drew a slice on which every score is the same, although the full \\
+      hint = "`max_n` drew a slice on which every score is the same, although the full
               column varies. Raise the cap, or drop it -- it is off by default.",
       count = list(n_used = diagnostics$n_used)
     ),
     not_converged = list(
       reason = paste0("the EM did not converge in ", diagnostics$iter, " sweeps"),
-      hint = "The crossover would be wherever the last sweep landed rather than a \\
-              property of the sample. A larger `max_iter` gives the fit room to settle, \\
+      hint = "The crossover would be wherever the last sweep landed rather than a
+              property of the sample. A larger `max_iter` gives the fit room to settle,
               a looser `rel_tol` lets it stop sooner.",
       count = list(n_used = diagnostics$n_used)
     ),
     no_crossover = list(
       reason = "the two fitted components have no crossover between their means",
-      hint = "One component contains the other rather than sitting beside it, so there \\
-              is no bulk-to-tail boundary to cut at. That is a finding about the sample, \\
+      hint = "One component contains the other rather than sitting beside it, so there
+              is no bulk-to-tail boundary to cut at. That is a finding about the sample,
               not a failure to compute: these scores hold no separable careless group.",
       count = list(n_used = diagnostics$n_used)
     ),

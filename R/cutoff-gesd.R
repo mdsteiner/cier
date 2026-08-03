@@ -114,7 +114,7 @@ gesd_abstention_cause <- function(status, diagnostics) {
     status,
     too_few_scores = list(
       reason = "fewer than fifteen finite scores",
-      hint = "The test corrects its critical values across the whole peel, which leaves \\
+      hint = "The test corrects its critical values across the whole peel, which leaves
               it under-powered on a smaller sample.",
       count = list(n_used = diagnostics$n_used, n_required = 15L)
     ),
@@ -125,8 +125,8 @@ gesd_abstention_cause <- function(status, diagnostics) {
     ),
     no_outlier = list(
       reason = "no score's deviate clears its critical value",
-      hint = "The test found no extreme it is willing to call an outlier at this alpha. \\
-              That is a finding about the sample rather than a failure to compute: a \\
+      hint = "The test found no extreme it is willing to call an outlier at this alpha.
+              That is a finding about the sample rather than a failure to compute: a
               larger `alpha`, or a rule that always resolves, is the choice to make next.",
       count = list(n_used = diagnostics$n_used)
     ),

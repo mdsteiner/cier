@@ -702,3 +702,44 @@ test_that("a median-relative spec abstains rather than inverting, end to end", {
   expect_false(is.na(ok$cutoff))
   expect_identical(ok$cutoff, 0.5 * stats::median(ok$value))
 })
+
+# ---- the abstention prose reaches the user intact ---------------------------
+
+test_that("no abstention message carries a stray line-continuation backslash", {
+  # A `hint` / `reason` is interpolated into the warning as a VALUE, and cli processes its
+  # trailing-backslash line continuation only in a FORMAT string. A hint written with one
+  # therefore reached the user with a literal "\" mid-sentence -- which every multi-line
+  # hint in the package did until it was found here. cli collapses the newline and the
+  # indentation on its own, so the continuations are simply gone; this keeps them gone.
+  causes <- list(kneedle = kneedle_abstention_cause, mad = mad_abstention_cause,
+                 adjbox = adjbox_abstention_cause, mixture = mixture_abstention_cause,
+                 conformal = conformal_abstention_cause,
+                 triangle = triangle_abstention_cause, otsu = otsu_abstention_cause,
+                 max_gap = max_gap_abstention_cause, gesd = gesd_abstention_cause,
+                 gpd = gpd_abstention_cause, pelt = pelt_abstention_cause,
+                 locfdr = locfdr_abstention_cause)
+  # Extend the fixture, not the loop: the selectors that warn inline build their message in
+  # the resolver and have no cause function -- percentile, chord and median_relative in
+  # R/cutoff.R, and mc_null at the person-fit bridge that owns it.
+  specs <- cier_cutoff_specs()
+  inline <- c("percentile", "chord", "median_relative", "mc_null")
+  with_causes <- specs$method[nzchar(specs$abstains) & specs$user_selectable &
+                                !specs$method %in% inline]
+  expect_setequal(with_causes, names(causes))
+  # One diagnostics list carrying every key any cause function reads.
+  diagnostics <- list(n_used = 40L, n_exc = 12L, min_n = 200L, minseglen = 5L,
+                      grid = "unique", n_grid = 3L, alpha = 0.05, m_calib = 10L,
+                      m_required = 99L)
+  for (method in names(causes)) {
+    for (status in split_registry_field(specs$abstains[specs$method == method])) {
+      cause <- causes[[method]](status, diagnostics)
+      # End to end, exactly as the user reads it.
+      w <- tryCatch(
+        warn_selector_abstention(method, cause, status, rlang::current_env()),
+        cier_warning_insufficient_items = function(w) w
+      )
+      expect_false(grepl("\\", conditionMessage(w), fixed = TRUE),
+                   label = paste(method, status))
+    }
+  }
+})

@@ -6,7 +6,8 @@ test_that("cutoff-method vocabulary is the selector registry, in its order", {
   expect_identical(cier_cutoff_methods(),
                    c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle",
                      "mad", "adjbox", "mixture", "conformal", "triangle", "otsu",
-                     "max_gap", "gesd", "median_relative", "literal"))
+                     "max_gap", "gesd", "gpd", "pelt", "locfdr", "median_relative",
+                     "literal"))
   expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
 })
 
@@ -26,11 +27,21 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "too_few_varying", "degenerate_null", "engine_unavailable",
                      "constant_subsample", "not_converged", "no_crossover",
                      "no_calibration", "no_tail", "non_finite_variance", "no_gap",
-                     "tied_gap", "no_outlier"))
+                     "tied_gap", "no_outlier", "too_few_exceedances",
+                     "share_above_threshold", "fit_failed", "no_changepoint",
+                     "no_separation"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
   # "flags nobody" outcome indistinguishable from an abstention.
   expect_false("alpha_unattainable" %in% cier_cutoff_statuses())
+})
+
+test_that("the PELT penalty vocabulary offers only self-valued criteria", {
+  # Element [1] is the default. Every entry fixes its own penalty value; "Manual" and
+  # "Asymptotic" need one supplied and "CROPS" returns a range rather than a
+  # segmentation, so none of the three is a rule cier could dispatch.
+  expect_identical(cier_cutoff_penalties(),
+                   c("MBIC", "SIC", "BIC", "AIC", "Hannan-Quinn"))
 })
 
 test_that("the curve-shape vocabulary defaults to the right-skewed C/IER shape", {

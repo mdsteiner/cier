@@ -396,9 +396,9 @@ as_cutoff_record <- function(x) {
 # when the resolver abstains, and the grid pair is NA for every selector that walks no
 # sorted curve.
 resolve_cutoff_record <- function(values = NULL, direction = "upper",
-                                  method = "percentile", share = 0.05,
-                                  df = NULL, alpha = 0.001, value = NULL,
-                                  n_items = NULL, frac = 0.5, grid = NULL,
+                                  method = "percentile", share = NULL,
+                                  df = NULL, alpha = NULL, value = NULL,
+                                  n_items = NULL, frac = NULL, grid = NULL,
                                   n_grid = NULL, tie = NULL, params = list(),
                                   call = rlang::caller_env()) {
   resolver <- .cier_cutoff_resolvers[[method]]
@@ -414,10 +414,18 @@ resolve_cutoff_record <- function(values = NULL, direction = "upper",
       data = list(arg = "method", observed = method), call = call
     )
   }
+  # A level the caller did not name falls back to the SELECTOR's own, read off the registry
+  # rather than from a literal in this signature: one shared default cannot be right for
+  # percentile (0.05), chisq (0.001), gpd (0.01) and locfdr (0.2) at once, and a signature
+  # default silently overrides the registry row that is supposed to be the single source of
+  # truth. NA (a rate-free selector, or a spec carrying none) stays NA, which every
+  # resolver reads through is_unset() as "use my own default".
+  rate <- .cier_cutoff_specs$default_rate[[match(method, .cier_cutoff_specs$method)]]
   as_cutoff_record(
-    resolver(list(values = values, direction = direction, share = share, alpha = alpha,
-                  value = value, n_items = n_items, df = df, frac = frac, grid = grid,
-                  n_grid = n_grid, tie = tie, params = params, call = call))
+    resolver(list(values = values, direction = direction, share = share %||% rate,
+                  alpha = alpha %||% rate, value = value, n_items = n_items, df = df,
+                  frac = frac %||% rate, grid = grid, n_grid = n_grid, tie = tie,
+                  params = params, call = call))
   )
 }
 

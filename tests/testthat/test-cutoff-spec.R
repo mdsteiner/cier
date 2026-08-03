@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 16L)
+  expect_identical(nrow(specs), 19L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -192,24 +192,84 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                       items[1, , drop = FALSE], method = "mc_null", seed = 1))
   ))
   expect_true(all(mc %in% declared("mc_null")), info = paste(mc, collapse = ", "))
-  # adjbox is the one selector needing an engine, so its skip goes LAST -- placed earlier
-  # it would take every selector below it down with it on a machine without robustbase.
+  # The engine-backed selectors go LAST -- a skip placed earlier would take every selector
+  # below it down with it on a machine without that engine. `engine_unavailable` is
+  # exercised for all four together in test-cutoff-engines-absent.R.
+  absent <- function(expr) {
+    local_mocked_bindings(has_engine = function(pkg) FALSE)
+    status_of(expr)
+  }
   skip_if_not_installed("robustbase")
   expect_identical(status_of(resolve_adjbox_cutoff(as.numeric(1:4))),
                    "too_few_scores")
   expect_identical(status_of(resolve_adjbox_cutoff(rep(3, 20L))), "constant_scores")
   expect_identical(status_of(resolve_adjbox_cutoff(c(1, 2, rep(5, 30L), 8, 9))),
                    "zero_scale")
-  expect_identical(
-    local({
-      local_mocked_bindings(has_engine = function(pkg) FALSE)
-      status_of(resolve_adjbox_cutoff(as.numeric(1:20)))
-    }),
-    "engine_unavailable"
-  )
+  expect_identical(absent(resolve_adjbox_cutoff(as.numeric(1:20))),
+                   "engine_unavailable")
   expect_setequal(declared("adjbox"),
                   c("too_few_scores", "constant_scores", "zero_scale",
                     "engine_unavailable"))
+  set.seed(31L)
+  skip_if_not_installed("evd")
+  expect_identical(status_of(resolve_gpd_cutoff(stats::rnorm(20L))), "too_few_scores")
+  expect_identical(status_of(resolve_gpd_cutoff(rep(3, 200L))), "constant_scores")
+  expect_identical(
+    status_of(resolve_gpd_cutoff(c(rep(0, 60L), rep(1, 100L), 2:11))),
+    "too_few_exceedances"
+  )
+  expect_identical(status_of(resolve_gpd_cutoff(stats::rnorm(500L), share = 0.15)),
+                   "share_above_threshold")
+  expect_identical(
+    local({
+      local_mocked_bindings(fpot = function(...) stop("no"), .package = "evd")
+      status_of(resolve_gpd_cutoff(stats::rexp(300L)))
+    }),
+    "fit_failed"
+  )
+  expect_identical(absent(resolve_gpd_cutoff(stats::rexp(300L))), "engine_unavailable")
+  expect_setequal(declared("gpd"),
+                  c("too_few_scores", "constant_scores", "too_few_exceedances",
+                    "share_above_threshold", "fit_failed", "engine_unavailable"))
+  skip_if_not_installed("changepoint")
+  expect_identical(status_of(resolve_pelt_cutoff(as.numeric(1:9))), "too_few_scores")
+  expect_identical(status_of(resolve_pelt_cutoff(rep(3, 40L))), "constant_scores")
+  expect_identical(status_of(resolve_pelt_cutoff(rep(c(1, 2, 3), each = 20L),
+                                                 grid = "unique")),
+                   "too_few_grid_points")
+  expect_identical(status_of(resolve_pelt_cutoff(c(rep(-1e200, 10L), rep(1e200, 10L)))),
+                   "non_finite_variance")
+  expect_identical(status_of(resolve_pelt_cutoff(as.numeric(1:12))),
+                   "no_changepoint")
+  expect_identical(absent(resolve_pelt_cutoff(stats::rnorm(300L))),
+                   "engine_unavailable")
+  expect_setequal(declared("pelt"),
+                  c("too_few_scores", "constant_scores", "too_few_grid_points",
+                    "non_finite_variance", "no_changepoint", "engine_unavailable"))
+  skip_if_not_installed("locfdr")
+  expect_identical(status_of(resolve_locfdr_cutoff(stats::rnorm(199L))),
+                   "too_few_scores")
+  expect_identical(status_of(resolve_locfdr_cutoff(rep(3, 400L))), "constant_scores")
+  expect_identical(
+    status_of(resolve_locfdr_cutoff(c(rep(5, 300L), stats::rnorm(150L, 20)))),
+    "zero_scale"
+  )
+  expect_identical(
+    status_of(resolve_locfdr_cutoff(stats::qnorm(stats::ppoints(600L)))),
+    "no_separation"
+  )
+  expect_identical(
+    local({
+      local_mocked_bindings(locfdr = function(...) stop("no"), .package = "locfdr")
+      status_of(resolve_locfdr_cutoff(c(stats::rnorm(400L), stats::rnorm(60L, 4))))
+    }),
+    "fit_failed"
+  )
+  expect_identical(absent(resolve_locfdr_cutoff(stats::rnorm(400L))),
+                   "engine_unavailable")
+  expect_setequal(declared("locfdr"),
+                  c("too_few_scores", "constant_scores", "zero_scale", "fit_failed",
+                    "no_separation", "engine_unavailable"))
 })
 
 # ---- cier_cutoff(): construction and validation -----------------------------
@@ -456,7 +516,8 @@ test_that("every grid-supporting selector records grid x tie in its provenance",
   specs <- cier_cutoff_specs()
   curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
   # Extend the fixture, not the loop: a curve selector added without provenance fails.
-  expect_identical(curve_methods, c("chord", "kneedle", "triangle", "max_gap"))
+  expect_identical(curve_methods, c("chord", "kneedle", "triangle", "max_gap", "pelt"))
+  skip_if_not_installed("changepoint")
   # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
   # enough for the three grids to differ and repeat enough to put a mass on the cut.
   grids <- list(list(grid = "all"), list(grid = "unique"),

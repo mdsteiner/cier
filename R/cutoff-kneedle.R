@@ -121,7 +121,7 @@ kneedle_abstention_cause <- function(status, diagnostics) {
     status,
     too_few_scores = list(
       reason = "fewer than four finite scores",
-      hint = "The smoothing spline the rule reads the curve through needs four \\
+      hint = "The smoothing spline the rule reads the curve through needs four
               distinct points.",
       count = scores
     ),
@@ -136,17 +136,17 @@ kneedle_abstention_cause <- function(status, diagnostics) {
     no_knee = if (identical(diagnostics$n_local_maxima, 0L)) {
       list(
         reason = "the smoothed curve has no bend left to read",
-        hint = "The smoothing flattened the sorted scores, so there is no local \\
-                maximum at any sensitivity. A smaller `spar` keeps more of the \\
+        hint = "The smoothing flattened the sorted scores, so there is no local
+                maximum at any sensitivity. A smaller `spar` keeps more of the
                 curve's shape.",
         count = list(n_used = diagnostics$n_used)
       )
     } else {
       list(
         reason = "no knee clears the sensitivity margin",
-        hint = "The sorted scores show no break the rule is willing to call one. \\
-                That is a finding about the sample, not a failure to compute: a \\
-                lower `S`, or a cutoff rule that always resolves, is the choice to \\
+        hint = "The sorted scores show no break the rule is willing to call one.
+                That is a finding about the sample, not a failure to compute: a
+                lower `S`, or a cutoff rule that always resolves, is the choice to
                 make next.",
         count = list(n_used = diagnostics$n_used)
       )

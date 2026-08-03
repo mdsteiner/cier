@@ -209,6 +209,16 @@ cutoff_descriptor <- function(method, rate, direction) {
                           "-tail gap")),
     gesd = list(position = "generalised ESD tail test",
                 rate_phrase = paste0("alpha = ", format(rate))),
+    # `share` and not `alpha`: the tail is fitted to the observed scores, so the level it
+    # is read at is an estimate of a quantile of THIS sample -- a model-smoothed budget.
+    gpd = list(position = "generalised-Pareto return level",
+               rate_phrase = paste0("share = ", format(rate))),
+    # `penalty` and `minseglen` are hyperparameters rather than rates, so like mad's `z`
+    # they are not on the provenance record to render; the shift it cuts at is.
+    pelt = none(paste0(if (identical(direction, "upper")) "last" else "first",
+                       " mean shift in the sorted scores")),
+    locfdr = list(position = "empirical-null local-fdr cut",
+                  rate_phrase = paste0("alpha = ", format(rate))),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(

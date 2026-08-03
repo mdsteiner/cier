@@ -84,8 +84,8 @@ otsu_abstention_cause <- function(status, diagnostics) {
     ),
     non_finite_variance = list(
       reason = "the between-class variance overflows",
-      hint = "The scores are large enough that the criterion is no longer finite and \\
-              has no best split. Rescale the index, or cut with a rule that reads order \\
+      hint = "The scores are large enough that the criterion is no longer finite and
+              has no best split. Rescale the index, or cut with a rule that reads order
               statistics rather than sums.",
       count = list(n_used = diagnostics$n_used)
     ),

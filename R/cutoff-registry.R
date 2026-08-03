@@ -38,6 +38,9 @@
     "otsu",
     "max_gap",
     "gesd",
+    "gpd",
+    "pelt",
+    "locfdr",
     "median_relative",
     "literal"
   ),
@@ -56,6 +59,9 @@
     NA_real_,
     NA_real_,
     0.05,
+    0.01,
+    NA_real_,
+    0.2,
     0.5,
     NA_real_
   ),
@@ -74,6 +80,9 @@
     NA_character_,
     NA_character_,
     "alpha",
+    "share",
+    NA_character_,
+    "alpha",
     "frac",
     NA_character_
   ),
@@ -83,7 +92,9 @@
   # neither a review budget nor a calibrated level; `gesd`'s `max_out` is here for the
   # opposite reason -- it caps how many respondents the test may flag, which IS a review
   # budget, and putting it under `alpha` beside the level it does not control would be
-  # exactly the confusion the rate arguments exist to prevent.
+  # exactly the confusion the rate arguments exist to prevent. `gpd`'s `u_prob` is a
+  # probability but not a level either: it says which part of the sample the tail model is
+  # fitted to, and every quantity the rule reports is conditional on it.
   params = c(
     "",
     "",
@@ -99,6 +110,9 @@
     "",
     "region",
     "max_out",
+    "u_prob",
+    "penalty;minseglen",
+    "min_n",
     "",
     ""
   ),
@@ -116,6 +130,9 @@
     "",
     "",
     "calib",
+    "",
+    "",
+    "",
     "",
     "",
     "",
@@ -139,6 +156,9 @@
     "values",
     "values",
     "values",
+    "values",
+    "values",
+    "values",
     "none"
   ),
   # The tail a selector can cut. NA = either, so the index's own `flag_direction`
@@ -150,6 +170,9 @@
     NA_character_,
     "upper",
     "upper",
+    NA_character_,
+    NA_character_,
+    NA_character_,
     NA_character_,
     NA_character_,
     NA_character_,
@@ -182,6 +205,9 @@
     NA_character_,
     NA_character_,
     NA_character_,
+    NA_character_,
+    NA_character_,
+    NA_character_,
     NA_character_
   ),
   # Whether the selector walks a sorted score curve, and so must declare the grid it
@@ -203,15 +229,19 @@
     TRUE,
     FALSE,
     FALSE,
+    TRUE,
+    FALSE,
+    FALSE,
     FALSE
   ),
   # Fewest grid points the selector can read a curve off, and so the floor `n_grid` is
   # validated against. Three for chord -- with two the chord IS the curve; four for
   # kneedle, whose smoothing spline needs four distinct x, and for max_gap, which needs a
   # spacing to stand out from its neighbours; eight for triangle, whose histogram needs a
-  # peak, an interior and a tail end. Without it per selector, a spec could ask for a grid
-  # smaller than its own selector can use, which is a knob that can only ever abstain. NA
-  # where no curve is walked.
+  # peak, an interior and a tail end; ten for pelt, two segments at its default
+  # `minseglen` of five. Without it per selector, a spec could ask for a grid smaller than
+  # its own selector can use, which is a knob that can only ever abstain. NA where no
+  # curve is walked.
   min_grid = c(
     NA_integer_,
     NA_integer_,
@@ -226,6 +256,9 @@
     8L,
     NA_integer_,
     4L,
+    NA_integer_,
+    NA_integer_,
+    10L,
     NA_integer_,
     NA_integer_,
     NA_integer_
@@ -249,10 +282,13 @@
     FALSE,
     FALSE,
     FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
     FALSE
   ),
   # No shape gate is implemented yet, so `gate = TRUE` is refused rather than ignored.
-  gateable = rep(FALSE, 16L),
+  gateable = rep(FALSE, 19L),
   # Whether gating the selector is barred by the METHOD rather than merely unimplemented,
   # so this one never flips when Phase 4's gates land. Conformal is the case: a shape gate
   # reads the evaluation scores to license the cut, which conditions the decision on the
@@ -270,6 +306,9 @@
     FALSE,
     FALSE,
     TRUE,
+    FALSE,
+    FALSE,
+    FALSE,
     FALSE,
     FALSE,
     FALSE,
@@ -296,6 +335,9 @@
     NA_character_,
     NA_character_,
     NA_character_,
+    "evd",
+    "changepoint",
+    "locfdr",
     NA_character_,
     NA_character_
   ),
@@ -317,6 +359,10 @@
     # deviation. A score with more than half its mass tied has a zero MAD and a perfectly
     # good sd -- bfi_careless longstring is exactly that, and gesd resolves on it.
     "R-SUPPORT",
+    "R-SUPPORT",
+    "R-SUPPORT",
+    # locfdr rescales by the MAD before the null is estimated, so it carries R-SCALE too.
+    "R-SUPPORT;R-SCALE",
     "",
     ""
   ),
@@ -335,6 +381,12 @@
     "too_few_scores;constant_scores;non_finite_variance",
     "too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap",
     "too_few_scores;constant_scores;no_outlier",
+    paste0("too_few_scores;constant_scores;too_few_exceedances;",
+           "share_above_threshold;fit_failed;engine_unavailable"),
+    paste0("too_few_scores;constant_scores;too_few_grid_points;",
+           "non_finite_variance;no_changepoint;engine_unavailable"),
+    paste0("too_few_scores;constant_scores;zero_scale;fit_failed;",
+           "no_separation;engine_unavailable"),
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -353,6 +405,9 @@
     "otsu",
     "max_gap",
     "gesd",
+    "gpd",
+    "pelt",
+    "locfdr",
     "median_relative",
     "literal"
   ),
@@ -363,6 +418,9 @@
   user_selectable = c(
     TRUE,
     FALSE,
+    TRUE,
+    TRUE,
+    TRUE,
     TRUE,
     TRUE,
     TRUE,
@@ -435,6 +493,19 @@
   gesd            = function(a) {
     resolve_gesd_cutoff(a$values, a$direction, alpha = a$alpha,
                         max_out = a$params$max_out, tie = a$tie, call = a$call)
+  },
+  gpd             = function(a) {
+    resolve_gpd_cutoff(a$values, a$direction, share = a$share,
+                       u_prob = a$params$u_prob, tie = a$tie, call = a$call)
+  },
+  pelt            = function(a) {
+    resolve_pelt_cutoff(a$values, a$direction, penalty = a$params$penalty,
+                        minseglen = a$params$minseglen, grid = a$grid,
+                        n_grid = a$n_grid, tie = a$tie, call = a$call)
+  },
+  locfdr          = function(a) {
+    resolve_locfdr_cutoff(a$values, a$direction, alpha = a$alpha,
+                          min_n = a$params$min_n, tie = a$tie, call = a$call)
   },
   median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)

@@ -84,15 +84,15 @@ adjbox_abstention_cause <- function(status, diagnostics) {
     ),
     zero_scale = list(
       reason = "the interquartile range is zero",
-      hint = "A tied mass spans both middle hinges, so the box collapses and each \\
+      hint = "A tied mass spans both middle hinges, so the box collapses and each
               whisker ends where it starts.",
       count = list(n_used = diagnostics$n_used)
     ),
     # Not a property of the data, so no count belongs beside it.
     engine_unavailable = list(
       reason = "the robustbase package is not installed",
-      hint = "The adjusted fence scales its whiskers by the medcouple, which cier reads \\
-              from robustbase: install it, or cut with `mad`, whose fence needs no \\
+      hint = "The adjusted fence scales its whiskers by the medcouple, which cier reads
+              from robustbase: install it, or cut with `mad`, whose fence needs no
               engine."
     ),
     # switch must stay exhaustive over the statuses the kernel can return.

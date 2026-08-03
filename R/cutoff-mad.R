@@ -49,7 +49,7 @@ mad_abstention_cause <- function(status, diagnostics) {
     ),
     zero_scale = list(
       reason = "the median absolute deviation is zero",
-      hint = "More than half the scores share one value, so the robust scale \\
+      hint = "More than half the scores share one value, so the robust scale
               collapses and the fence degenerates to the median itself.",
       count = list(n_used = diagnostics$n_used)
     ),

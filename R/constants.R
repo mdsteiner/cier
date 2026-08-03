@@ -5,8 +5,8 @@
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
   c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad", "adjbox",
-    "mixture", "conformal", "triangle", "otsu", "max_gap", "gesd", "median_relative",
-    "literal")
+    "mixture", "conformal", "triangle", "otsu", "max_gap", "gesd", "gpd", "pelt",
+    "locfdr", "median_relative", "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
@@ -42,7 +42,17 @@ cier_cutoff_statuses <- function() {
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "engine_unavailable",
     "constant_subsample", "not_converged", "no_crossover", "no_calibration",
-    "no_tail", "non_finite_variance", "no_gap", "tied_gap", "no_outlier")
+    "no_tail", "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
+    "too_few_exceedances", "share_above_threshold", "fit_failed", "no_changepoint",
+    "no_separation")
+}
+
+# The penalties the PELT segmentation may be run under -- the information criteria that
+# need no penalty VALUE from the caller, so cier never has to invent one. "SIC" and "BIC"
+# are two names for the same 2 log(n) penalty. Element [1] is the default: MBIC
+# (Zhang & Siegmund 2007) over-segments least on a long sorted curve.
+cier_cutoff_penalties <- function() {
+  c("MBIC", "SIC", "BIC", "AIC", "Hannan-Quinn")
 }
 
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
@@ -89,7 +99,7 @@ cier_flag_ties <- function() {
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
     "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "conformal",
-    "triangle", "otsu", "max_gap", "gesd", "literal")
+    "triangle", "otsu", "max_gap", "gesd", "gpd", "pelt", "locfdr", "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

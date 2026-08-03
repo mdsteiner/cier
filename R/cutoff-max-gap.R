@@ -97,16 +97,16 @@ max_gap_abstention_cause <- function(status, diagnostics) {
     too_few_grid_points = grid_abstention_cause(diagnostics, 4L, "four"),
     no_gap = list(
       reason = "the searched region holds no spacing",
-      hint = "Its scores are all tied, or `region` is small enough to leave a single \\
+      hint = "Its scores are all tied, or `region` is small enough to leave a single
               score in it. A wider `region` searches more of the distribution.",
       count = list(n_used = diagnostics$n_used)
     ),
     tied_gap = list(
       reason = "the widest spacing is not unique",
-      hint = "Several breaks are equally wide, so which one gets cut at would be an \\
-              accident of ordering rather than a property of the sample -- the usual \\
-              case on a score that lives on a lattice (a longest string, a run count, \\
-              whole seconds). Cut a discrete index with `conformal`, which is defined on \\
+      hint = "Several breaks are equally wide, so which one gets cut at would be an
+              accident of ordering rather than a property of the sample -- the usual
+              case on a score that lives on a lattice (a longest string, a run count,
+              whole seconds). Cut a discrete index with `conformal`, which is defined on
               one.",
       count = list(n_used = diagnostics$n_used)
     ),

@@ -86,8 +86,8 @@ conformal_abstention_cause <- function(status, diagnostics) {
     status,
     no_calibration = list(
       reason = "the calibration sample holds no finite score",
-      hint = "Conformal reads its cutoff off a presumed-clean reference sample; with \\
-              none there is nothing to calibrate against. Pass scores from a separate \\
+      hint = "Conformal reads its cutoff off a presumed-clean reference sample; with
+              none there is nothing to calibrate against. Pass scores from a separate
               clean sample as `calib`.",
       count = list(n_used = diagnostics$m_calib, n_required = 1L)
     ),

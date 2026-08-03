@@ -124,8 +124,8 @@ triangle_abstention_cause <- function(status, diagnostics) {
                                                 verb = "counts"),
     no_tail = list(
       reason = "no bin lies between the peak and the end of the tail",
-      hint = "The busiest bin is at or beside the far end of the distribution, so there \\
-              is no descending tail to find an elbow on. More bins (`nbins`) resolve a \\
+      hint = "The busiest bin is at or beside the far end of the distribution, so there
+              is no descending tail to find an elbow on. More bins (`nbins`) resolve a
               short tail; a rule that does not need one does not have this problem.",
       count = list(n_used = diagnostics$n_used)
     ),
