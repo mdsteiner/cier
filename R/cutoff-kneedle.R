@@ -117,8 +117,6 @@ kneedle_knee <- function(values, S = 1, spar = NULL,
 # "(60 available, 4 needed)" -- two different quantities in one clause.
 kneedle_abstention_cause <- function(status, diagnostics) {
   scores <- list(n_used = diagnostics$n_used, n_required = 4L)
-  points <- list(n_used = diagnostics$n_grid, n_required = 4L,
-                 grid = diagnostics$grid)
   switch(
     status,
     too_few_scores = list(
@@ -132,12 +130,7 @@ kneedle_abstention_cause <- function(status, diagnostics) {
       hint = "A flat curve has no knee.",
       count = list(n_used = diagnostics$n_used)
     ),
-    too_few_grid_points = list(
-      reason = paste0("the ", diagnostics$grid,
-                      " grid leaves fewer than four points"),
-      hint = "A wider grid (grid = \"all\") walks every score.",
-      count = points
-    ),
+    too_few_grid_points = grid_abstention_cause(diagnostics, 4L, "four"),
     # Two causes share this status, and the fix for one is not the fix for the other:
     # a flattened spline has no candidates at all to clear any margin.
     no_knee = if (identical(diagnostics$n_local_maxima, 0L)) {

@@ -5,7 +5,8 @@
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
   c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad", "adjbox",
-    "mixture", "conformal", "median_relative", "literal")
+    "mixture", "conformal", "triangle", "otsu", "max_gap", "gesd", "median_relative",
+    "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
@@ -40,7 +41,8 @@ cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "engine_unavailable",
-    "constant_subsample", "not_converged", "no_crossover", "no_calibration")
+    "constant_subsample", "not_converged", "no_crossover", "no_calibration",
+    "no_tail", "non_finite_variance", "no_gap", "tied_gap", "no_outlier")
 }
 
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
@@ -87,7 +89,7 @@ cier_flag_ties <- function() {
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
     "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "conformal",
-    "literal")
+    "triangle", "otsu", "max_gap", "gesd", "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

@@ -200,6 +200,15 @@ cutoff_descriptor <- function(method, rate, direction) {
     mixture = none("two-component mixture crossover"),
     conformal = list(position = "split-conformal calibration",
                      rate_phrase = paste0("alpha = ", format(rate))),
+    # `nbins` and `region` are hyperparameters rather than rates, so like mad's `z` they
+    # are not on the provenance record to render; the side each cuts is.
+    triangle = none("triangle histogram elbow"),
+    otsu = none("maximum between-class-variance split"),
+    max_gap = none(paste0("midpoint of the widest ",
+                          if (identical(direction, "upper")) "upper" else "lower",
+                          "-tail gap")),
+    gesd = list(position = "generalised ESD tail test",
+                rate_phrase = paste0("alpha = ", format(rate))),
     literal = none("user-supplied threshold"),
     # switch must stay exhaustive over cier_index_cutoff_provenance(); fail loudly.
     cier_abort(

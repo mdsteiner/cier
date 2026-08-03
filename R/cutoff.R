@@ -279,6 +279,23 @@ warn_selector_abstention <- function(what, cause, status, call) {
   )
 }
 
+# The one abstention cause every curve selector shares: the requested grid left fewer
+# points than the selector can read a curve off. Written once because the three that have
+# it differ only in how many points they need and in whether they walk or count them. The
+# `count` list must keep naming the GRID's point total rather than the score total, so
+# print() renders it beside the matching required number rather than two quantities in one
+# clause; getting that wrong in one copy and right in the others is what this prevents.
+grid_abstention_cause <- function(diagnostics, n_required, word,
+                                  verb = "walks") {
+  list(
+    reason = paste0("the ", diagnostics$grid, " grid leaves fewer than ", word,
+                    " points"),
+    hint = paste0("A wider grid (grid = \"all\") ", verb, " every score."),
+    count = list(n_used = diagnostics$n_grid, n_required = n_required,
+                 grid = diagnostics$grid)
+  )
+}
+
 # The knobs every curve selector shares, defaulted only where genuinely unset. Anything
 # malformed travels on to curve_grid()'s typed state error instead of being quietly
 # replaced by the default -- `is_unset()` is deliberately not a catch-all.

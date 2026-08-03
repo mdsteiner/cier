@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 12L)
+  expect_identical(nrow(specs), 16L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -139,6 +139,40 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                                                       0.05, numeric(0))),
                    "no_calibration")
   expect_setequal(declared("conformal"), "no_calibration")
+  expect_identical(status_of(resolve_triangle_cutoff(as.numeric(1:7))),
+                   "too_few_scores")
+  expect_identical(status_of(resolve_triangle_cutoff(rep(3, 40L))), "constant_scores")
+  expect_identical(status_of(resolve_triangle_cutoff(rep(c(1, 2, 3), each = 20L),
+                                                     grid = "unique")),
+                   "too_few_grid_points")
+  expect_identical(status_of(resolve_triangle_cutoff(c(1, 2, 3, rep(10, 30L)))),
+                   "no_tail")
+  expect_setequal(declared("triangle"),
+                  c("too_few_scores", "constant_scores", "too_few_grid_points",
+                    "no_tail"))
+  expect_identical(status_of(resolve_otsu_cutoff(c(4))), "too_few_scores")
+  expect_identical(status_of(resolve_otsu_cutoff(rep(7, 40L))), "constant_scores")
+  expect_identical(status_of(resolve_otsu_cutoff(c(rep(-1e200, 10L), rep(1e200, 10L)))),
+                   "non_finite_variance")
+  expect_setequal(declared("otsu"),
+                  c("too_few_scores", "constant_scores", "non_finite_variance"))
+  expect_identical(status_of(resolve_max_gap_cutoff(c(1, 2, 3))), "too_few_scores")
+  expect_identical(status_of(resolve_max_gap_cutoff(rep(3, 40L))), "constant_scores")
+  expect_identical(status_of(resolve_max_gap_cutoff(rep(c(1, 2, 3), each = 20L),
+                                                    grid = "unique")),
+                   "too_few_grid_points")
+  expect_identical(status_of(resolve_max_gap_cutoff(c(rep(5, 20L), 1, 2, 3, 4))),
+                   "no_gap")
+  expect_identical(status_of(resolve_max_gap_cutoff(as.numeric(1:10))), "tied_gap")
+  expect_setequal(declared("max_gap"),
+                  c("too_few_scores", "constant_scores", "too_few_grid_points",
+                    "no_gap", "tied_gap"))
+  expect_identical(status_of(resolve_gesd_cutoff(as.numeric(1:14))), "too_few_scores")
+  expect_identical(status_of(resolve_gesd_cutoff(rep(3, 40L))), "constant_scores")
+  set.seed(2L)
+  expect_identical(status_of(resolve_gesd_cutoff(stats::rnorm(200L))), "no_outlier")
+  expect_setequal(declared("gesd"),
+                  c("too_few_scores", "constant_scores", "no_outlier"))
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
@@ -422,7 +456,7 @@ test_that("every grid-supporting selector records grid x tie in its provenance",
   specs <- cier_cutoff_specs()
   curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
   # Extend the fixture, not the loop: a curve selector added without provenance fails.
-  expect_identical(curve_methods, c("chord", "kneedle"))
+  expect_identical(curve_methods, c("chord", "kneedle", "triangle", "max_gap"))
   # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
   # enough for the three grids to differ and repeat enough to put a mass on the cut.
   grids <- list(list(grid = "all"), list(grid = "unique"),

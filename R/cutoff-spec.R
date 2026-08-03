@@ -158,6 +158,21 @@ check_cutoff_params <- function(row, params, call) {
     conformal = if (!is.null(params$calib)) {
       check_score_vector(params$calib, "calib", call = call)
     },
+    # Three bins is the floor at which a peak, an interior and a tail end can coexist;
+    # below it the rule could only ever abstain, which is not a spec a caller can use.
+    triangle = if (!is.null(params$nbins)) {
+      check_number(params$nbins, "nbins", lower = 3, whole = TRUE, call = call)
+    },
+    # A fraction of the sorted scores. 1 searches the whole distribution, which is a
+    # legitimate ask; 0 would search nothing.
+    max_gap = if (!is.null(params$region)) {
+      check_fraction(params$region, "region", call = call)
+    },
+    # A count of respondents, so at least one -- a search cap of zero is a rule that
+    # cannot flag anybody.
+    gesd = if (!is.null(params$max_out)) {
+      check_count(params$max_out, "max_out", call = call)
+    },
     # switch must stay exhaustive over the selectors declaring `params`; falling through
     # would leave a hyperparameter nothing validates on its way to a kernel that
     # validates nothing either.
@@ -298,6 +313,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' | `"adjbox"` | a boxplot whisker lengthened by the sample's skew | Hubert & Vandervieren (2008) |
 #' | `"mixture"` | where two fitted normal components cross | McLachlan & Peel (2000) |
 #' | `"conformal"` | an `alpha` order statistic of a clean reference sample | Vovk et al. (2005) |
+#' | `"triangle"` | the histogram bin furthest below the peak-to-tail chord | Zack et al. (1977) |
+#' | `"otsu"` | the split that maximises the variance between two classes | Otsu (1979) |
+#' | `"max_gap"` | the midpoint of the widest spacing in the tail | Dixon (1950) |
+#' | `"gesd"` | the innermost extreme a repeated outlier test still rejects | Rosner (1983) |
 #' | `"median_relative"` | `frac` x the sample median | Leiner (2019) |
 #'
 #' When to use which:
@@ -353,23 +372,83 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'   is flagged with probability at most `alpha`. It never inspects the scores it cuts, so
 #'   it is the one rule here whose flag rate is not a property of the sample under review.
 #'   Needs no engine. See *What conformal guarantees* below before relying on the number.
+#' - `"triangle"` -- the value-domain reading of `"chord"`: it bins the scores into a
+#'   histogram and cuts at the bin furthest below the straight line joining the busiest bin
+#'   to the far end of the tail. It presupposes one dominant careful peak with a descending
+#'   suspicious tail, and given one it always cuts -- on a flat histogram the busiest bin is
+#'   arbitrary and so is the cut. Short of degenerate input, the only thing it declines on
+#'   is a peak sitting at the end of the distribution, which leaves no tail to bend.
+#'   `nbins` is the resolution it reads at and is the
+#'   rule's one real knob: on the bundled `bfi_careless` Laz.R scores the default (Sturges,
+#'   ten bins here) cuts 9.1% of respondents, 20 bins cuts 12.7% and 80 bins 13.2%. Over 500
+#'   clean samples of n = 1000 it flagged 5.2% of a normal bulk and 3.8% of a lognormal one:
+#'   it does not return nobody.
+#' - `"otsu"` -- the single split that best separates the scores into two classes, in the
+#'   sense of maximising the variance between them. Its presupposition is bimodality and it
+#'   does not check it: the rule returns the best boundary whether or not there are two
+#'   groups to divide. On 500 clean normal samples of n = 1000 it cut in the middle and
+#'   flagged 49.9% of respondents, every time (7.4% on a lognormal bulk, where the skew
+#'   gives it something to separate). Read a resolved Otsu cutoff as "if these scores are
+#'   two groups, the boundary is here", never as evidence that they are -- and expect a wide
+#'   cut: on the bundled `bfi_careless` battery it flags 6.3% on longstring but 39.3% on
+#'   IRV and 33.4% on Ht. It evaluates its criterion exactly, on the distinct scores and
+#'   their counts, so there is no grid to choose.
+#' - `"max_gap"` -- the midpoint of the widest spacing between adjacent sorted scores,
+#'   searched over the top `region` (half the sample by default). The picture it fits is a
+#'   careless group that has come away from the bulk and left a clear space behind it, and
+#'   on `bfi_careless` that is what it finds: the 18 perfect straightliners sit ten
+#'   longest-string points above everyone else and the cut goes there. It is the most
+#'   conservative rule here on a clean sample (0.2% of a normal bulk over 500 samples of
+#'   n = 1000). It is well defined only on a score with enough resolution for one spacing to
+#'   stand out: on a discrete index every spacing is a multiple of the lattice step, so the
+#'   widest is routinely a many-way tie and which of the tied breaks gets cut at is an
+#'   accident of ordering. cier resolves only when the widest spacing is unique and declines
+#'   otherwise, rather than returning that accident as a threshold.
+#' - `"gesd"` -- Rosner's test peels the most extreme scores off one at a time and keeps the
+#'   largest number of them whose studentised deviates all clear a t-based critical value.
+#'   `alpha` is a real level: on 500 clean normal samples of n = 1000 the rule declined 468
+#'   times and flagged 0.1% of respondents overall. Weigh three things against that. The
+#'   peel stops after `max_out` candidates whatever the data says -- **a review budget in
+#'   disguise**, defaulting to a tenth of the sample. On the `bfi_careless` longest-string
+#'   scores that default cap (39) is reached exactly, so the rule reports 39 outliers; raise
+#'   it and the test itself stops at 47. The calibrated answer was truncated by an
+#'   uncalibrated cap, so set `max_out` deliberately. The critical values are also
+#'   normal-theory: on a lognormal bulk holding no careless respondents at all the same rule
+#'   flagged 4.0% and never declined, reading skew as outliers. And the result is delivered
+#'   as a threshold rather than as a list of respondents, so a tie block resting on the cut
+#'   is flagged whole and the realised count can exceed `max_out`.
 #' - `"median_relative"` -- a lower-tail index, above all completion time: "faster than
 #'   half the typical respondent". Robust to up to half the sample responding
 #'   carelessly. A fraction of the median only orders scores on a positive scale, so it
 #'   abstains on a signed score whose sample median is zero or below -- use a `share`
 #'   tail there.
 #'
-#' **A curve rule is under-specified without a grid.** `"chord"` and `"kneedle"` read the
-#' shape of the sorted score curve, and *which* curve they read is a choice: every finite
-#' score (`grid = "all"`, the default), the distinct scores (`"unique"`), or `n_grid`
-#' evenly spaced ranks (`"thin"` -- roughly what you would get by reading a knee off a plot).
-#' These are three different curves, and the same rule lands in a different place on each.
-#' On one public 874,434-respondent Big Five sample the chord knee cuts between 5.9% and
-#' 13.5% of respondents, and the Kneedle rule between 0.2% and 6.5%, by grid choice alone
-#' -- so two researchers following the same published recommendation, one passing all the
-#' scores and one passing a plotting grid, can differ by an order of magnitude. cier
-#' therefore records the grid it actually walked on every index it cuts this way; you can
-#' read it back with `print()` or `summary()`.
+#' **A curve rule is under-specified without a grid.** `"chord"`, `"kneedle"`, `"triangle"`
+#' and `"max_gap"` all read the shape of the sorted scores, and *which* scores they read is
+#' a choice: every finite score (`grid = "all"`, the default), the distinct scores
+#' (`"unique"`), or `n_grid` evenly spaced ranks (`"thin"` -- roughly what you would get by
+#' reading a knee off a plot). These are three different curves, and the same rule lands in
+#' a different place on each. On one public 874,434-respondent Big Five sample the chord
+#' knee cuts between 5.9% and 13.5% of respondents, and the Kneedle rule between 0.2% and
+#' 6.5%, by grid choice alone -- so two researchers following the same published
+#' recommendation, one passing all the scores and one passing a plotting grid, can differ by
+#' an order of magnitude. cier therefore records the grid it actually walked on every index
+#' it cuts this way; you can read it back with `print()` or `summary()`. The grid means the
+#' same thing for all four, but it bites differently: for `"triangle"` it decides which
+#' scores the histogram counts (so `"unique"` histograms the *support* rather than the
+#' sample), and for `"max_gap"` whether the spacings measured are the sample's or the
+#' support's.
+#'
+#' **`"chord"` and `"triangle"` are one idea read in two domains.** Both cut where a curve
+#' bends furthest from the straight line joining its ends. `"chord"` reads the sorted-score
+#' curve, with respondents on the x axis; `"triangle"` reads the binned histogram, with the
+#' score itself on the x axis. So running both is a sensitivity check on the choice of
+#' domain, not two independent lines of evidence -- and it is not a small one. On the
+#' bundled `bfi_careless` data they flag 15.7% and 9.1% of respondents respectively on
+#' Laz.R (Jaccard .58) and 22.6% and 6.6% on Mahalanobis distance (Jaccard .29); over 300
+#' right-skewed samples of n = 1000 the median Jaccard between the two flag sets is .56.
+#' When they agree, what you have learned is that the domain choice did not matter on that
+#' sample.
 #'
 #' **`"mad"` and `"adjbox"` are not one rule with a knob moved.** Each ships at its own
 #' paper's default (`z = 3.5`, `k = 1.5`); the two were never calibrated against each
@@ -410,10 +489,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' never both, and supplying the wrong one is an error rather than a silent rename.
 #'
 #' **Which methods an index accepts.** A method that reads only the score vector
-#' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`,
-#' `"median_relative"`) works on any index whose flag direction it is defined for --
-#' `"chord"` and `"kneedle"` cut an upper tail, `"median_relative"` a lower one, and
-#' `"percentile"`, `"mad"`, `"adjbox"` and `"mixture"` either. `"conformal"` also cuts
+#' (`"percentile"`, `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`, `"triangle"`,
+#' `"otsu"`, `"max_gap"`, `"gesd"`, `"median_relative"`) works on any index whose flag
+#' direction it is defined for -- `"chord"` and `"kneedle"` cut an upper tail,
+#' `"median_relative"` a lower one, and the rest either. `"conformal"` also cuts
 #' either tail of any index, but **one index per spec**: its `calib` scores are on that
 #' index's scale, so a conformal spec is a typed error as [cier_screen()]'s battery-wide
 #' `cutoff` and belongs on a single index (directly, or through `control`). `"chisq"`
@@ -426,16 +505,17 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'
 #' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
 #'   `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"mixture"`, `"conformal"`,
-#'   `"median_relative"` (see the table under *Details*).
+#'   `"triangle"`, `"otsu"`, `"max_gap"`, `"gesd"`, `"median_relative"` (see the table
+#'   under *Details*).
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` only; `NULL` (default) uses `0.05`.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
-#'   Accepted by `"chisq"` (`0.001` by default), `"mc_null"` (`0.05`) and `"conformal"`
-#'   (`0.05`).
+#'   Accepted by `"chisq"` (`0.001` by default), `"mc_null"` (`0.05`), `"conformal"`
+#'   (`0.05`) and `"gesd"` (`0.05`).
 #' @param grid Which sorted score curve a curve rule walks: `"all"` every finite score
 #'   (default), `"unique"` the distinct scores, `"thin"` `n_grid` evenly spaced ranks.
-#'   Accepted by `"chord"` and `"kneedle"`; on any other method it is a typed error,
-#'   since there is no curve to grid.
+#'   Accepted by `"chord"`, `"kneedle"`, `"triangle"` and `"max_gap"`; on any other method
+#'   it is a typed error, since there is no curve to grid.
 #' @param n_grid Points to thin to, a whole number of at least 3. Meaningful only with
 #'   `grid = "thin"` (`2000` by default); supplying it alongside another grid is a typed
 #'   error rather than a knob that does nothing. Thinning a curve with fewer than `n_grid`
@@ -501,6 +581,16 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'     scores no order statistic carries a tail as small as `alpha`; the cutoff is then
 #'     `Inf` (or `-Inf` on a lower-tail index) and flags nobody, which is the honest answer
 #'     rather than an abstention, and cier warns and says how many scores the level needs.
+#'   - `"triangle"` takes `nbins`, the number of equal-width histogram bins (a whole number
+#'     of at least 3). `NULL` by default, which takes Sturges' count with a floor of eight
+#'     and a cap at the number of scores counted. It is the rule's resolution, and it moves
+#'     the cut -- see the bullet above.
+#'   - `"max_gap"` takes `region`, the fraction of the sorted scores searched from the
+#'     suspicious end (a number in `(0, 1]`, `0.5` by default; `1` searches the whole
+#'     distribution for the globally widest spacing).
+#'   - `"gesd"` takes `max_out`, the most respondents the test is allowed to flag (a
+#'     positive whole number). `NULL` by default, which is a tenth of the sample -- a
+#'     budget, not a level, and worth setting on purpose.
 #'
 #' @return A `cier_cutoff_spec`. Pass it as `cutoff =` to any index function or to
 #'   [cier_screen()]; `print()` describes it.
@@ -510,6 +600,9 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' Using Markov chains to detect careless responding in survey research.
 #' *Organizational Research Methods*, 28(4), 543-568.
 #' \doi{10.1177/10944281251334778}
+#'
+#' Dixon, W. J. (1950). Analysis of extreme values. *The Annals of Mathematical
+#' Statistics*, 21(4), 488-506. \doi{10.1214/aoms/1177729747}
 #'
 #' Greszki, R., Meyer, M., & Schoen, H. (2015). Exploring the effects of removing
 #' "too fast" responses and respondents from web surveys. *Public Opinion
@@ -537,6 +630,13 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' respondents in web-based questionnaires: Which method to use? *Journal of
 #' Research in Personality*, 63, 1-11. \doi{10.1016/j.jrp.2016.04.010}
 #'
+#' Otsu, N. (1979). A threshold selection method from gray-level histograms.
+#' *IEEE Transactions on Systems, Man, and Cybernetics*, 9(1), 62-66.
+#' \doi{10.1109/TSMC.1979.4310076}
+#'
+#' Rosner, B. (1983). Percentage points for a generalized ESD many-outlier
+#' procedure. *Technometrics*, 25(2), 165-172. \doi{10.1080/00401706.1983.10487848}
+#'
 #' Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a "kneedle"
 #' in a haystack: Detecting knee points in system behavior. *2011 31st International
 #' Conference on Distributed Computing Systems Workshops*, 166-171.
@@ -547,6 +647,10 @@ cutoff_spec_gate <- function(row, gate, call) {
 #'
 #' Vovk, V., Gammerman, A., & Shafer, G. (2005). *Algorithmic Learning in a Random
 #' World*. Springer. \doi{10.1007/b106715}
+#'
+#' Zack, G. W., Rogers, W. E., & Latt, S. A. (1977). Automatic measurement of sister
+#' chromatid exchange frequency. *Journal of Histochemistry & Cytochemistry*, 25(7),
+#' 741-753. \doi{10.1177/25.7.70454}
 #'
 #' @family orchestration
 #' @export
@@ -584,6 +688,26 @@ cutoff_spec_gate <- function(row, gate, call) {
 #' # fitted careless component cross, and resolves no cutoff at all when the two
 #' # do not separate.
 #' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("mixture"))
+#'
+#' # The same bend read in the value domain instead of the rank domain. It is the
+#' # chord rule's sibling, not a second opinion on it -- and on these scores the
+#' # domain choice alone moves the cut from 15.7% of respondents to 9.1%.
+#' cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("triangle"))
+#'
+#' # Otsu always finds a boundary, whether or not there are two groups to divide.
+#' # On IRV it puts one through the middle of the bulk and flags 39% of the sample.
+#' cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("otsu"))
+#'
+#' # The widest spacing in the upper half of the sorted scores: the 18 perfect
+#' # straightliners sit ten longest-string points clear of everyone else.
+#' cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("max_gap"))
+#'
+#' # GESD's alpha is a level, but max_out is a budget wearing its clothes. The
+#' # default cap -- a tenth of the sample, 39 here -- is reached exactly, so 39 is
+#' # the cap talking; lifted, the test itself stops at 47.
+#' cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("gesd"))
+#' cier_longstring(bfi_careless[, 1:44],
+#'                 cutoff = cier_cutoff("gesd", max_out = 100))
 #'
 #' # Ties at the cutoff: a 2.5% budget puts the longest-string cut on the scale
 #' # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -653,6 +777,10 @@ cutoff_spec_headline <- function(method) {
     adjbox          = "a boxplot whisker whose length is scaled by the sample's skew",
     mixture         = "the crossover between two normal components fitted to the scores",
     conformal       = "an order statistic of a clean reference sample, rank-corrected",
+    triangle        = "the histogram bin furthest below the peak-to-tail-end chord",
+    otsu            = "the split of the scores that maximises between-class variance",
+    max_gap         = "the midpoint of the widest spacing in the tail of the scores",
+    gesd            = "the innermost extreme the generalised ESD test calls an outlier",
     median_relative = "a multiple of the sample median",
     literal         = "the threshold you supplied",
     # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.

@@ -5,8 +5,8 @@ test_that("cutoff-method vocabulary is the selector registry, in its order", {
   # the registry describes, so cier_cutoff() and resolve_cutoff() dispatch off one list.
   expect_identical(cier_cutoff_methods(),
                    c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle",
-                     "mad", "adjbox", "mixture", "conformal", "median_relative",
-                     "literal"))
+                     "mad", "adjbox", "mixture", "conformal", "triangle", "otsu",
+                     "max_gap", "gesd", "median_relative", "literal"))
   expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
 })
 
@@ -25,7 +25,8 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "nonpositive_median", "too_few_items", "too_few_complete",
                      "too_few_varying", "degenerate_null", "engine_unavailable",
                      "constant_subsample", "not_converged", "no_crossover",
-                     "no_calibration"))
+                     "no_calibration", "no_tail", "non_finite_variance", "no_gap",
+                     "tied_gap", "no_outlier"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
   # "flags nobody" outcome indistinguishable from an abstention.
