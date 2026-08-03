@@ -179,10 +179,11 @@ test_that("a NULL seed draws from (and advances) the ambient stream", {
 
 # ---- Monte-Carlo null engine (mechanism) ------------------------------------
 # The cutoff value is stochastic, so the mechanism is pinned directly: the
-# model-conforming generator (marginals and inter-item association), the bootstrap tail
-# logic, and the composer's determinism. These reuse the SHARED engine
-# (personfit_model_fit / personfit_model_null_matrix / bootstrap_tail_cutoff /
-# personfit_null_cutoff) that the Ht null also reuses.
+# model-conforming generator (marginals and inter-item association) and the composer's
+# determinism. These reuse the SHARED generator (personfit_model_fit /
+# personfit_model_null_matrix / personfit_null_scores) that the Ht null also reuses; the
+# bagged tail quantile it feeds is the general mc_null selector, tested in
+# test-cutoff-mc-null.R.
 
 # A two-block latent fixture: items 1-3 load one factor, items 4-6 an independent second
 # one, so the block carries a known association structure to reproduce.
@@ -270,31 +271,6 @@ test_that("the fit invents no structure from sampling noise", {
   null <- with_local_seed(7L, function() personfit_model_null_matrix(fit, 4000L))
   r <- stats::cor(null)
   expect_lt(max(abs(r[lower.tri(r)])), 0.1)
-})
-
-test_that("the bootstrap tail cutoff flips with the tail direction", {
-  # On a fixed null vector the upper tail takes the 1 - alpha quantile, the lower tail
-  # the alpha quantile. With alpha = 0.05 on 1..100 these straddle the distribution: the
-  # upper cutoff sits near 95, the lower near 5.
-  pfs <- as.numeric(1:100)
-  up <- with_local_seed(3L, function() bootstrap_tail_cutoff(pfs, "upper", 0.05))
-  lo <- with_local_seed(3L, function() bootstrap_tail_cutoff(pfs, "lower", 0.05))
-  expect_gt(up, 80)
-  expect_lt(lo, 20)
-  expect_gt(up, lo)
-})
-
-test_that("bootstrap tail cutoff chunking preserves seeded output", {
-  pfs <- as.numeric(1:100)
-  unchunked <- with_local_seed(4L, function() {
-    bootstrap_tail_cutoff(pfs, "upper", 0.05, breps = 101L,
-                          chunk_cells = 1e6)
-  })
-  chunked <- with_local_seed(4L, function() {
-    bootstrap_tail_cutoff(pfs, "upper", 0.05, breps = 101L,
-                          chunk_cells = 300L)
-  })
-  expect_identical(chunked, unchunked)
 })
 
 test_that("personfit_null_cutoff is seed-reproducible and scorer/tail driven", {

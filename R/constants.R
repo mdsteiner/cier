@@ -14,8 +14,8 @@ cier_cutoff_methods <- function() {
 # supplies on the spec (conformal), so it too can cut any index but only one at a time --
 # calibration scores live on one index's scale; "index" needs something only the owning
 # index has (a df, an item count); "calibration" needs a reference sample the index
-# generates (the person-fit Monte-Carlo null, resolved at its bridge rather than from a
-# value alone); "none" needs no data.
+# GENERATES (the Monte-Carlo null it simulates from your data, resolved at its bridge
+# rather than from a value alone); "none" needs no data.
 cier_cutoff_inputs <- function() {
   c("values", "values_calib", "index", "calibration", "none")
 }
@@ -40,11 +40,11 @@ cier_cutoff_rate_args <- function() {
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
-    "too_few_complete", "too_few_varying", "degenerate_null", "engine_unavailable",
-    "constant_subsample", "not_converged", "no_crossover", "no_calibration",
-    "no_tail", "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
-    "too_few_exceedances", "share_above_threshold", "fit_failed", "no_changepoint",
-    "no_separation")
+    "too_few_complete", "too_few_varying", "degenerate_null", "no_null",
+    "engine_unavailable", "constant_subsample", "not_converged", "no_crossover",
+    "no_calibration", "no_tail", "non_finite_variance", "no_gap", "tied_gap",
+    "no_outlier", "too_few_exceedances", "share_above_threshold", "fit_failed",
+    "no_changepoint", "no_separation")
 }
 
 # The penalties the PELT segmentation may be run under -- the information criteria that

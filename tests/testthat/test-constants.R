@@ -24,12 +24,12 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
                      "no_knee", "zero_scale", "no_finite_values",
                      "nonpositive_median", "too_few_items", "too_few_complete",
-                     "too_few_varying", "degenerate_null", "engine_unavailable",
-                     "constant_subsample", "not_converged", "no_crossover",
-                     "no_calibration", "no_tail", "non_finite_variance", "no_gap",
-                     "tied_gap", "no_outlier", "too_few_exceedances",
-                     "share_above_threshold", "fit_failed", "no_changepoint",
-                     "no_separation"))
+                     "too_few_varying", "degenerate_null", "no_null",
+                     "engine_unavailable", "constant_subsample", "not_converged",
+                     "no_crossover", "no_calibration", "no_tail",
+                     "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
+                     "too_few_exceedances", "share_above_threshold", "fit_failed",
+                     "no_changepoint", "no_separation"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
   # "flags nobody" outcome indistinguishable from an abstention.

@@ -370,7 +370,9 @@
     "too_few_scores;constant_scores",
     "",
     "",
-    "too_few_items;too_few_complete;too_few_varying;degenerate_null",
+    # The first four are the owning index's generator failing (it names them itself);
+    # `no_null` is the selector's own -- a null it was handed with no finite score in it.
+    "too_few_items;too_few_complete;too_few_varying;degenerate_null;no_null",
     "too_few_scores;constant_scores;too_few_grid_points",
     "too_few_scores;constant_scores;too_few_grid_points;no_knee",
     "too_few_scores;zero_scale",
@@ -444,8 +446,9 @@
 # abstention) -- or, for a selector that walks a sorted curve, the record form
 # list(cutoff, grid, n_grid) carrying the grid it realised. as_cutoff_record() normalises
 # the two, so only a curve selector pays for the extra shape. NULL where the selector is
-# not resolvable from a value vector -- the person-fit Monte-Carlo null resolves at its
-# bridge from the scored response block.
+# not resolvable from a value vector -- mc_null cuts against a null the INDEX simulates, so
+# it resolves at that index's bridge (resolve_mc_null_cutoff, handed the scored null)
+# rather than from the score vector.
 .cier_cutoff_resolvers <- list(
   percentile      = function(a) {
     resolve_percentile_cutoff(a$values, a$direction, a$share, a$call)

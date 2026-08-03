@@ -5,12 +5,14 @@
 # cutoff (the exception to the value-only resolve_cutoff() path); Ht defaults to the
 # percentile path but can opt in to the same Monte-Carlo null (method = "mc_null").
 #
-# The Monte-Carlo null engine (personfit_model_fit / personfit_model_null_matrix /
-# bootstrap_tail_cutoff / personfit_null_cutoff) is shared by both indices via
-# resolve_personfit_null_cutoff, parameterised by scoring kernel, tail direction, and
-# perfect-vector rule: Ht (ht_scores, lower tail, perfect vectors excluded) and Gnormed
-# (gnormed_scores, upper tail, perfect vectors allowed) draw from the same
-# model-conforming generator.
+# The Monte-Carlo null GENERATOR (personfit_model_fit / personfit_model_null_matrix /
+# personfit_null_scores) lives here because simulating careful respondents needs a model of
+# the response data, which only these indices have; turning the resulting null into a
+# cutoff is the general mc_null selector's job (R/cutoff-mc-null.R). The generator is
+# shared by both indices via resolve_personfit_null_cutoff, parameterised by scoring
+# kernel, tail direction, and perfect-vector rule: Ht (ht_scores, lower tail, perfect
+# vectors excluded) and Gnormed (gnormed_scores, upper tail, perfect vectors allowed) draw
+# from the same model-conforming generator.
 
 # Assert that a (reverse-keyed) response matrix carries whole-number category codes. The
 # kernels cast to integer before scoring, so a fractional cell (an averaged or imputed
@@ -174,10 +176,10 @@ kernel_gnormed <- function(responses, ncat, mins, call) {
   list(value = value, z = z, ncat = ncat, abstain = NULL)
 }
 
-# ---- Shared Monte-Carlo null engine -----------------------------------------
+# ---- Shared Monte-Carlo null generator --------------------------------------
 #
-# A model-conforming null scored by a person-fit kernel, summarised by a bootstrap tail
-# quantile; parameterised by scoring kernel, tail direction, and perfect-vector rule so it
+# A model-conforming null scored by a person-fit kernel, handed to the mc_null selector
+# for the tail quantile; parameterised by scoring kernel and perfect-vector rule so it
 # serves both Gnormed and Ht's opt-in null.
 #
 # The null must reproduce the person-to-person heterogeneity real data carries, not just its
@@ -286,65 +288,54 @@ personfit_model_null_matrix <- function(fit, nreps) {
   out
 }
 
-# Bootstrap tail-quantile cutoff over a null person-fit vector `pfs`. For `breps` resamples
-# of `pfs`, take the directional quantile at `level` (upper tail: 1 - level; lower tail:
-# level) and return the median of those bootstrap quantiles (quantile type 7, R's default).
-# `level` is neutral on purpose: it is Gnormed's `alpha` nominal and Ht's `share`.
+# Draw a model-conforming null and score it with the index's own closed form. `score` is
+# that kernel applied to the null matrix (a closure over any extra args -- e.g. ncat for
+# Gnormed); `perfect` is "allowed" (Gnormed scores perfect vectors) or "excluded" (drop
+# constant rows, as Ht needs), a perfect vector being a constant row (zero variance) tested
+# via matrixStats::rowVars > 0. The RNG is the caller's responsibility.
 #
-# Resamples are processed in column chunks to keep the fast matrixStats::colQuantiles path
-# without materialising the full n x breps matrix on large nulls. Indexing through sample.int
-# (first arg n >= 1) sidesteps sample()'s length-1 convenience trap, so a heavily-pruned null
-# leaving a single score still resamples it. `chunk_cells` is internal, so tests can force
-# the chunked path on tiny fixtures.
-bootstrap_tail_cutoff <- function(pfs, tail = "upper", level = 0.05, breps = 1000L,
-                                  chunk_cells = 5e6) {
-  blvl_use <- if (identical(tail, "upper")) 1 - level else level
-  n <- length(pfs)
-  chunk_cols <- max(1L, min(breps, floor(chunk_cells / n)))
-  qs <- numeric(breps)
-  start <- 1L
-  while (start <= breps) {
-    end <- min(breps, start + chunk_cols - 1L)
-    cols <- end - start + 1L
-    resamples <- matrix(pfs[sample.int(n, n * cols, replace = TRUE)], nrow = n)
-    qs[start:end] <- as.numeric(
-      matrixStats::colQuantiles(resamples, probs = blvl_use, type = 7L)
-    )
-    start <- end + 1L
-  }
-  stats::median(qs)
-}
-
-# Compose the null generator and bootstrap cutoff into one cutoff value. `score` is the
-# kernel applied to the null matrix (a closure over any extra args -- e.g. ncat for Gnormed);
-# `tail` is the flag direction; `perfect` is "allowed" (Gnormed scores perfect vectors) or
-# "excluded" (drop constant rows, as Ht needs), a perfect vector being a constant row (zero
-# variance) tested via matrixStats::rowVars > 0. The RNG is the caller's responsibility; NA
-# null scores are dropped before the bootstrap. Returns NA_real_ (a clean abstention) when
-# the null is too degenerate to score.
-personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
-                                  perfect = "allowed", level = 0.05,
-                                  nreps = 1000L, breps = 1000L) {
+# Returns the null score vector, or NULL when the null degenerated past scoring. Both
+# degenerate cases are properties of the SAMPLE the null was fitted to rather than of the
+# cutoff rule, so they are signalled here for the index to name in its own vocabulary
+# (warn_ht_abstention) instead of reaching the selector's generic `no_null`.
+personfit_null_scores <- function(z, ncat, score, perfect = "allowed", nreps = 1000L) {
   null <- personfit_model_null_matrix(personfit_model_fit(z, ncat), nreps)
   if (identical(perfect, "excluded")) {
     null <- null[matrixStats::rowVars(null) > 0, , drop = FALSE]
   }
-  # Perfect-vector exclusion (Ht) can drop so many constant null rows that fewer than two
-  # non-constant vectors remain (a sample whose items are each pinned to one category fits
-  # a null that can only draw that category). A whole-sample statistic cannot be scored on
-  # such a null (empty matrix errors, a single row's column totals collapse to NaN), so
-  # return NA. perfect = "allowed" (Gnormed) never prunes, so this guard is inert.
+  # A whole-sample statistic cannot be scored on fewer than two null vectors (an empty matrix
+  # errors, a single row's column totals collapse to NaN). Perfect-vector exclusion (Ht) is
+  # what normally gets it there -- a sample whose items are each pinned to one category fits
+  # a null that can only draw that category -- but the guard stays outside that branch so a
+  # null too small to score is never scored, whatever made it small.
   if (nrow(null) < 2L) {
-    return(NA_real_)
+    return(NULL)
   }
   pfs <- score(null)
-  pfs <- pfs[!is.na(pfs)]
-  # Backstop: if >= 2 rows survive exclusion but all score NA, nothing is left to resample
-  # and the bootstrap would yield NA, so short-circuit.
-  if (length(pfs) < 1L) {
+  # Backstop: the null is big enough to score but every vector scores NA, leaving nothing
+  # to resample.
+  if (!any(is.finite(pfs))) {
+    return(NULL)
+  }
+  pfs
+}
+
+# Compose the null generator and the general mc_null selector into one cutoff value.
+# `tail` is the flag direction and `level` the selector's nominal. Returns NA_real_ (a
+# clean abstention, which the caller names) when the null is too degenerate to score.
+personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
+                                  perfect = "allowed", level = 0.05,
+                                  nreps = 1000L, breps = 1000L,
+                                  call = rlang::caller_env()) {
+  pfs <- personfit_null_scores(z, ncat, score, perfect, nreps)
+  if (is.null(pfs)) {
     return(NA_real_)
   }
-  bootstrap_tail_cutoff(pfs, tail, level, breps)
+  # THE RENAME STOPS HERE. Read off a simulated null the number IS a calibrated nominal, so
+  # the selector takes it as `alpha`; this chain keeps the neutral `level` because it also
+  # carries Ht's `share`, and carrying `alpha` any further up would put a calibrated-level
+  # name on a review budget -- the one conflation the package refuses.
+  resolve_mc_null_cutoff(pfs, direction = tail, alpha = level, breps = breps, call = call)
 }
 
 # Resolve a person-fit Monte-Carlo null cutoff: fit the model-conforming null to the scored
@@ -353,11 +344,13 @@ personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
 # (Gnormed: gnormed_scores / "upper" / "allowed"; Ht: ht_scores / "lower" / "excluded",
 # constant vectors being unscalable). A non-NULL `seed` is applied locally via
 # with_local_seed() (the caller's global .Random.seed is restored on exit); a NULL seed draws
-# from the ambient stream.
-resolve_personfit_null_cutoff <- function(z, ncat, level, seed, score, tail, perfect) {
+# from the ambient stream. The seed covers the generator AND the selector's bootstrap --
+# both draw, so seeding only the simulation would leave the cutoff varying run to run.
+resolve_personfit_null_cutoff <- function(z, ncat, level, seed, score, tail, perfect,
+                                          call = rlang::caller_env()) {
   with_local_seed(seed, function() {
     personfit_null_cutoff(z, ncat, score = score, tail = tail,
-                          perfect = perfect, level = level)
+                          perfect = perfect, level = level, call = call)
   })
 }
 
@@ -406,7 +399,7 @@ resolve_gnormed_cutoff <- function(res, alpha, cutoff, default_alpha, seed,
   resolve_personfit_null_cutoff(
     res$z, res$ncat, if (is.null(alpha)) default_alpha else alpha, seed,
     score = function(null) gnormed_scores(null, res$ncat),
-    tail = "upper", perfect = "allowed"
+    tail = "upper", perfect = "allowed", call = call
   )
 }
 
@@ -597,7 +590,7 @@ resolve_ht_cutoff <- function(res, level, seed, call = rlang::caller_env()) {
   # unscalable).
   cutoff <- resolve_personfit_null_cutoff(
     res$z, res$ncat, level, seed,
-    score = ht_scores, tail = "lower", perfect = "excluded"
+    score = ht_scores, tail = "lower", perfect = "excluded", call = call
   )
   if (is.na(cutoff)) {
     warn_ht_abstention(list(kind = "degenerate_null"), call)
