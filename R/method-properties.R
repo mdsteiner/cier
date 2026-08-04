@@ -171,6 +171,70 @@
     "",
     ""
   ),
+  # Whether the index reads the response columns as an ORDERED sequence, so permuting them
+  # changes the score. Three do: longstring counts runs of adjacent cells, autocorrelation
+  # correlates the row with a lag-shifted copy of itself, and Laz.R tabulates consecutive
+  # transitions. cier has no way to verify that the columns ARE in administration order --
+  # it is a promise the caller makes by the order they pass -- so cier_audit() reports the
+  # promise, and `items$order` is how a caller records it (or contradicts it).
+  order_sensitive = c(
+    TRUE,     # cier_longstring: runs of adjacent cells
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    TRUE,     # cier_autocorrelation: lag slices of the row
+    TRUE,     # cier_lazr: consecutive transitions
+    FALSE,
+    FALSE,
+    FALSE
+  ),
+  # What a battery mixing response-category counts does to the index
+  # (cier_lattice_exposures()). Read off each kernel's arithmetic, and measured where the
+  # consequence is not obvious:
+  #
+  # - Mahalanobis is "none" by INVARIANCE: D^2 = (x - mu)' S^-1 (x - mu) is unchanged by
+  #   any nonsingular linear map of the columns, and a per-item change of range is a
+  #   diagonal one (measured on complete data: max|diff| 7.1e-14 under a random per-item
+  #   rescale). The three payload indices read no responses at all.
+  # - IRV is the worst case, and it is not only the extra weight the wide items carry
+  #   (measured on a {5,9} battery: per-item SD 1.54 against 2.86, a factor of 1.86). The
+  #   row mean sits BETWEEN the two blocks, so every respondent picks up the level gap as
+  #   variability: a respondent choosing the same relative POSITION on every item scores
+  #   IRV 0 on a homogeneous battery -- the 2.2nd percentile, comfortably inside a 5 %
+  #   lower-tail budget -- and 1.52 on the mixed one, the 14.8th percentile, outside it.
+  #   The straightliner the index exists to catch is the respondent it stops catching.
+  # - Longstring and Laz.R are "alphabet": both compare raw codes across items with no
+  #   lattice map, so a run or a transition can span a range boundary whenever the codes
+  #   coincide -- a coincidence of codes, not of scale positions. Laz.R additionally pools
+  #   the anchor alphabet over the whole matrix, so its transition matrix is (max lattice)
+  #   wide for every item.
+  # - The rest pool raw values inside a within-person correlation or sum.
+  #
+  # S29 resolves the kernels. This column is what cier_audit() reports in the meantime,
+  # and it stays afterwards as the per-index answer to "does my mixed battery matter here?"
+  lattice = c(
+    "alphabet",
+    "weighted",
+    "weighted",
+    "weighted",
+    "weighted",
+    "weighted",
+    "none",
+    "weighted",
+    "refuses",
+    "weighted",
+    "weighted",
+    "alphabet",
+    "none",
+    "none",
+    "none"
+  ),
   stringsAsFactors = FALSE
 )
 
@@ -205,7 +269,7 @@ validate_cier_method_specs <- function(x) {
 validate_cier_method_spec_schema <- function(x) {
   required <- c("method", "default_cutoff_method", "default_cutoff_value",
                 "flag_direction", "screen_default", "vote_group", "payload",
-                "eligibility")
+                "eligibility", "order_sensitive", "lattice")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -248,7 +312,29 @@ validate_cier_method_spec_values <- function(x) {
   if (anyNA(x$vote_group) || any(!nzchar(x$vote_group))) {
     cier_abort("cier_error_state", "Method vote groups must be non-missing.")
   }
+  validate_cier_method_spec_design(x)
   validate_cier_method_spec_eligibility(x)
+  invisible(x)
+}
+
+# The two columns cier_audit() reports a design against.
+validate_cier_method_spec_design <- function(x) {
+  if (anyNA(x$order_sensitive) || !is.logical(x$order_sensitive)) {
+    cier_abort("cier_error_state",
+               "Method order sensitivity must be a non-missing logical.")
+  }
+  if (anyNA(x$lattice) ||
+        length(setdiff(x$lattice, cier_lattice_exposures())) > 0L) {
+    cier_abort("cier_error_state", "Unknown method mixed-lattice exposure.")
+  }
+  # An index that refuses a mixed battery must be one cier_audit() can actually see refuse:
+  # the refusal is a backend limit raised from `items`, so only an index reading `items`
+  # can carry it. Without this, "refuses" on a matrix-only index would report an obstacle
+  # nothing enforces.
+  if (any(x$lattice == "refuses" & x$payload != "items")) {
+    cier_abort("cier_error_state",
+               "Only an index reading item metadata can refuse a mixed lattice.")
+  }
   invisible(x)
 }
 

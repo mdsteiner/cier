@@ -655,6 +655,7 @@ with applications to the analysis of comparative genomic hybridization data.
 }
 \seealso{
 Other orchestration:
+\code{\link[=cier_audit]{cier_audit()}},
 \code{\link[=cier_gate]{cier_gate()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }

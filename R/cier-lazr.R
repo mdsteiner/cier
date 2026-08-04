@@ -122,7 +122,8 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
   # rules), and fetching it validates the whole selector registry each time.
   chord_row <- if (use_chord) cier_cutoff_spec_row("chord")
   grids <- if (use_chord) {
-    cutoff_spec_grid(chord_row, grid, n_grid, call)
+    # No `params`: chord takes no hyperparameters, so nothing can raise its grid floor.
+    cutoff_spec_grid(chord_row, grid, n_grid, list(), call)
   } else {
     no_grid()
   }

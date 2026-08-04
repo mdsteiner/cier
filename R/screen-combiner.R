@@ -195,11 +195,15 @@ screen_supplied_args <- function(responses, items, payloads) {
 .cier_payload_labels <- c(items = "item metadata", seconds = "completion times",
                           page_seconds = "page times", checks = "attention checks")
 
-# The structural skip reason for one method, or NA when eligible to run. A payload the
+# The payload skip reason for one method, or NA when its data is all present. A payload the
 # caller did not supply gates its index -- item metadata, completion times, page times,
 # attention checks -- so a member named in `methods` without its data is recorded with a
 # reason rather than aborting the battery. A malformed payload is NOT a skip (the
 # index's error propagates).
+#
+# cier_screen() no longer calls this directly: it reads the reason off the design, which
+# is built from this. One derivation, so `$skipped` and `$design$indices` cannot disagree
+# about which member ran.
 screen_skip_reason <- function(method, responses, items, payloads) {
   supplied <- screen_supplied_args(responses, items, payloads)
   needed <- cier_method_payload_args(method)
@@ -386,13 +390,20 @@ capture_abstention <- function(cap, w) {
 # Run the selected indices in method-spec order, returning the per-index objects plus the
 # skip / note / unresolved rows build_cier_screen() binds. Extracted from cier_screen() so
 # the whole battery can run inside one with_local_seed().
-screen_run_indices <- function(selected, responses, items, payloads, control, call) {
+#
+# The skip decision is the DESIGN's, not this loop's -- it covers the payload a caller did
+# not supply and the backend limit a mixed lattice puts on Gnormed, both knowable before
+# anything runs. The typed-backend-limit catch inside screen_call_index() stays as the
+# backstop for the limits the design cannot see in advance (an `items` frame whose `max`
+# the audit could not read), and reports the same reason when it fires.
+screen_run_indices <- function(selected, design, responses, items, payloads, control,
+                               call) {
   indices <- list()
   skipped <- list()
   notes <- list()
   unresolved <- list()
   for (m in selected) {
-    reason <- screen_skip_reason(m, responses, items, payloads)
+    reason <- design_skip_reason(design, m)
     if (is.na(reason)) {
       # screen_call_index returns list(result, note, abstention): `result` is the index,
       # or a character skip reason on a typed backend limit (any other error propagates);
@@ -728,9 +739,10 @@ screen_live_votes <- function(eligible) {
 
 # Assemble the cier_screen: build the per-index flag and status tables, collapse to votes
 # and to per-respondent evidence, run the agreement diagnostic on the votes that resolved a
-# cutoff (NULL when none did), bind the skip / note / unresolved rows.
-build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows,
-                              control, vote_group, n, rule, k) {
+# cutoff (NULL when none did), bind the skip / note / unresolved rows, and decide the half
+# of the design that needed the scores to exist.
+build_cier_screen <- function(indices, design, skipped_rows, notes_rows,
+                              unresolved_rows, control, vote_group, n, rule, k) {
   ran <- names(indices)
   vote_group <- vote_group[ran]
   flags <- if (length(indices) > 0L) {
@@ -769,6 +781,10 @@ build_cier_screen <- function(indices, skipped_rows, notes_rows, unresolved_rows
     data.frame(method = character(0L), note = character(0L),
                stringsAsFactors = FALSE)
   )
-  new_cier_screen(indices, flags, status, vote_group, votes, evidence,
+  # The scores exist now, so the cells R-SUPPORT and R-SCALE could not decide at audit time
+  # are decided here -- against the values this screen produced, which are the values a
+  # cutoff would have been asked to cut.
+  design <- design_resolve(design, lapply(indices, function(ix) ix$value))
+  new_cier_screen(indices, design, flags, status, vote_group, votes, evidence,
                   agreement, skipped, notes, unresolved, rule, k, n)
 }

@@ -6,9 +6,9 @@
 # (what each index did, and its name), votes / evidence respondent x vote (what each
 # construct did, and how much of the battery could speak). `k` is the resolved threshold,
 # 1 under rule = "any".
-new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
-                            agreement, skipped, notes, unresolved, rule, k,
-                            n_respondents) {
+new_cier_screen <- function(indices, design, flags, status, vote_group, votes,
+                            evidence, agreement, skipped, notes, unresolved, rule,
+                            k, n_respondents) {
   ran <- names(indices)
   if (is.null(ran)) {
     ran <- character(0L)
@@ -18,7 +18,7 @@ new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
          vote_group = vote_group, votes = votes, evidence = evidence,
          agreement = agreement, skipped = skipped, notes = notes,
          unresolved = unresolved, rule = rule, k = k, methods = ran,
-         n_respondents = n_respondents),
+         n_respondents = n_respondents, design = design),
     class = "cier_screen"
   )
 }
@@ -64,6 +64,17 @@ new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
 #' Goldammer et al. (2024) rank direct measures above the whole indirect battery, and
 #' Ward & Meade (2023) call total completion time the strongest single signal on fully
 #' careless protocols, so supply these payloads when the survey platform exported them.
+#'
+#' **What the design can support, before it is run.** The screen audits the design first
+#' and leaves the result on `$design` (a [cier_audit()] object): which indices this data
+#' can carry and why not, which cutoff rules could cut each index's scores, and which
+#' review budgets this `n` can resolve. Every skip the screen can foresee is read off it,
+#' so `$skipped` and `$design` cannot tell different stories about what ran; a backend
+#' limit the audit could not see in advance is still caught when the index raises it, with
+#' the same reason. It is worth running on its own before a screen, since it answers "what
+#' will this battery be able to tell me?" without computing anything. What the screen adds
+#' is the half of the eligibility question that needs the scores to exist: `$design$cells`
+#' arrives decided.
 #'
 #' **Mixed response formats.** Only [cier_gnormed()] requires a single number of
 #' response categories across items (Niessen et al., 2016), so the screen skips it on
@@ -303,9 +314,10 @@ new_cier_screen <- function(indices, flags, status, vote_group, votes, evidence,
 #'   index's cut to the percentile fallback), `unresolved`
 #'   (`data.frame(method, reason, n_used, n_required)`, one row per index that scored but
 #'   resolved no cutoff), `rule` and `k` (the verdict rule and its resolved vote
-#'   threshold, 1 under `"any"`), `methods` (the indices that ran), and `n_respondents`.
-#'   Use [as.data.frame()][as.data.frame.cier_screen] for a tidy table and `print()` for
-#'   a summary.
+#'   threshold, 1 under `"any"`), `methods` (the indices that ran), `n_respondents`, and
+#'   `design` (the [cier_audit()] record this screen was run against, with its
+#'   score-dependent cells decided). Use [as.data.frame()][as.data.frame.cier_screen] for
+#'   a tidy table and `print()` for a summary.
 #'
 #' @references
 #' Curran, P. G. (2016). Methods for the detection of carelessly invalid
@@ -361,6 +373,11 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   k <- screen_resolve_k(rule, k, call)
   payloads <- screen_check_payloads(responses, seconds, page_seconds,
                                     items_per_page, checks, pass, call)
+  # What this design can support, decided ONCE and before anything runs: the battery's
+  # skip reasons are read off it below, and the eligibility half is completed from the
+  # scores in build_cier_screen(). Audited over every index, not just the selected ones --
+  # the design is a property of the data, not of the run.
+  design <- build_cier_design(responses, items, payloads, call, decide_cells = FALSE)
   selected <- screen_resolve_methods(methods, payloads, call)
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)
@@ -379,10 +396,10 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   # Monte-Carlo nulls) and restores the caller's stream. A per-index `control` seed
   # re-seeds inside that index, so it still wins.
   ran <- with_local_seed(seed, function() {
-    screen_run_indices(selected, responses, items, payloads, control, call)
+    screen_run_indices(selected, design, responses, items, payloads, control, call)
   })
-  out <- build_cier_screen(ran$indices, ran$skipped, ran$notes, ran$unresolved,
-                           control, groups, nrow(responses), rule, k)
+  out <- build_cier_screen(ran$indices, design, ran$skipped, ran$notes,
+                           ran$unresolved, control, groups, nrow(responses), rule, k)
   warn_if_no_evidence(out, call)
   out
 }

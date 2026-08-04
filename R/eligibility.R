@@ -111,8 +111,18 @@ eligibility_verdict <- function(rule, eligible, diagnostics = list()) {
 #                             be more than sampling noise. On a continuous score this is
 #                             an n floor of about 91; on a tie-heavy one the first clause
 #                             binds long before it.
-support_resolution <- function(values = NULL, min_distinct = 20L,
-                               min_upper_tail = 10L) {
+#
+# The two floors are read from one accessor rather than written as literals here, because
+# cier_audit() names them in the sentence that reports the refusal ("the scores take 15
+# distinct values, where a shape rule needs 20") and a report quoting a number the rule
+# does not use would be worse than no report.
+cier_support_floors <- function() {
+  c(distinct = 20L, upper_tail = 10L)
+}
+
+support_resolution <- function(values = NULL,
+                               min_distinct = cier_support_floors()[["distinct"]],
+                               min_upper_tail = cier_support_floors()[["upper_tail"]]) {
   if (is.null(values)) {
     return(eligibility_verdict("R-SUPPORT", NA))
   }
@@ -186,7 +196,15 @@ calibration_attainability <- function(m_calib = NULL, alpha = NULL) {
 #
 # The only rule that is a property of the DESIGN rather than of a score, so the only one
 # knowable before anything is computed.
-dimension_adequacy <- function(n = NULL, k = NULL, ratio = 5) {
+#
+# The ratio is read from an accessor for the same reason the support floors are:
+# cier_audit() names it in the sentence reporting the refusal ("R-DIM wants n >= 220"),
+# and a report quoting a threshold the rule does not use would be worse than no report.
+cier_dimension_ratio <- function() {
+  5
+}
+
+dimension_adequacy <- function(n = NULL, k = NULL, ratio = cier_dimension_ratio()) {
   if (is.null(n) || is.null(k)) {
     return(eligibility_verdict("R-DIM", NA))
   }
@@ -202,15 +220,22 @@ dimension_adequacy <- function(n = NULL, k = NULL, ratio = 5) {
 # times column constraints, and this is that product. Either side may be omitted to ask
 # about a whole row or column.
 cell_eligibility_rules <- function(index = NULL, selector = NULL) {
-  declared <- c(
+  cell_rules(
     if (!is.null(index)) split_registry_field(cier_method_spec(index)$eligibility),
     if (!is.null(selector)) {
       split_registry_field(cier_cutoff_spec_row(selector)$eligibility)
     }
   )
-  # intersect() both de-duplicates a rule the two sides share and restores the frozen
-  # order, so a cell's verdicts are reported in one order whatever the registries say.
-  intersect(cier_eligibility_rules(), declared)
+}
+
+# The same union over rules ALREADY read off the registries. Split out for cier_audit(),
+# which walks every cell of a 15 x 17 grid and would otherwise re-read (and re-validate)
+# both registries once per cell for two lookups that only vary by row.
+#
+# intersect() both de-duplicates a rule the two sides share and restores the frozen order,
+# so a cell's verdicts are reported in one order whatever the registries say.
+cell_rules <- function(index_rules = NULL, selector_rules = NULL) {
+  intersect(cier_eligibility_rules(), c(index_rules, selector_rules))
 }
 
 # Every rule a cell declares, evaluated and named by rule -- the whole picture for
@@ -243,6 +268,28 @@ first_ineligible <- function(verdicts) {
     }
   }
   NULL
+}
+
+# One cell's verdict, folded out of its rules' verdicts -- what cier_audit() reports and
+# what first_ineligible() decides at the cut, in one place so the audit and the cut cannot
+# report a cell differently.
+#
+# The three-valued answer is the point. A refusal wins outright (a precondition that fails
+# settles it). Otherwise an UNEVALUATED rule leaves the cell undecided rather than eligible:
+# before anything is scored, R-SUPPORT and R-SCALE have no scores to read, so nearly every
+# cell is `NA` at audit time and TRUE would be a promise the audit cannot keep. Score with
+# `cutoff = "none"` and hand the values back to decide them.
+cell_verdict <- function(verdicts) {
+  blocker <- first_ineligible(verdicts)
+  if (!is.null(blocker)) {
+    return(list(eligible = FALSE, status = blocker$status, rule = blocker$rule))
+  }
+  undecided <- Filter(function(v) is.na(v$eligible), verdicts)
+  if (length(undecided) > 0L) {
+    return(list(eligible = NA, status = undecided[[1L]]$status,
+                rule = undecided[[1L]]$rule))
+  }
+  list(eligible = TRUE, status = "ok", rule = NA_character_)
 }
 
 # ---- the cut-time consult ----------------------------------------------------

@@ -160,6 +160,7 @@ Journal}, 8(1), 289-317.
 }
 \seealso{
 Other orchestration:
+\code{\link[=cier_audit]{cier_audit()}},
 \code{\link[=cier_cutoff]{cier_cutoff()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }

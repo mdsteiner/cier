@@ -72,6 +72,35 @@ cier_eligibility_statuses <- function() {
     "alpha_unattainable", "singular_or_illconditioned")
 }
 
+# What a battery mixing response-category counts across items does to an index -- the
+# `lattice` column of cier_method_specs(), reported per index by cier_audit(). A statement
+# about the index's ARITHMETIC, not about how large the distortion is on your data:
+#
+#   "none"      the score does not change with a per-item change of range, or the index
+#               never reads the response lattice at all.
+#   "weighted"  the score pools raw response VALUES across items, so an item with more
+#               options contributes larger deviations and carries more weight.
+#   "alphabet"  the score reads responses as SYMBOLS from one pooled alphabet, so the same
+#               code on a 5-point and a 9-point item is the same symbol -- different
+#               positions on the two scales.
+#   "refuses"   the index needs one category count across items and cannot be scored on a
+#               mixed battery at all.
+cier_lattice_exposures <- function() {
+  c("none", "weighted", "alphabet", "refuses")
+}
+
+# Why cier_audit() reports an index as not computable on a design. "ok" is computable;
+# the other three are the three kinds of obstacle, and they differ in what happens if you
+# run the index anyway. "payload" is data the index needs that was not supplied --
+# cier_screen() records exactly these as skips. "backend_limit" is otherwise-valid data a
+# backend cannot score (Gnormed's single-Ncat contract), which the screen also skips, with
+# the backend's own reason. "metadata" is an `items` frame that cannot serve the index: the
+# screen does NOT skip it, because a malformed metadata frame is a mistake to correct
+# rather than an index to leave out, so the index's own typed error surfaces.
+cier_design_causes <- function() {
+  c("ok", "payload", "backend_limit", "metadata")
+}
+
 # The gates a cier_gate() spec can run, in the order the gated path applies them. The
 # first two are the SHAPE licence ("is a separable careless mode present at all?") and are
 # combined by cier_gate_rules(); "min_tail" vetoes a flag set too small or too close to
@@ -142,6 +171,14 @@ cier_cutoff_grids <- function() {
 # researcher reading the curve off a figure would be working at.
 cier_cutoff_grid_points <- function() {
   2000L
+}
+
+# The review budgets cier_audit() reports resolvability for -- the sweep ?cier_screen
+# already recommends in prose ("show the flag rate across share"), so the audit answers it
+# before the sweep is run rather than after one arm of it abstains. A convention, not a
+# constraint: any share at or above 1 / n resolves, which the design reports as `min_share`.
+cier_review_budgets <- function() {
+  c(0.01, 0.025, 0.05, 0.10)
 }
 
 # Which tail of a statistic flags carelessness.

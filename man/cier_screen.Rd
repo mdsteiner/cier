@@ -122,9 +122,10 @@ reason behind a \code{0 / 0} line, and — under a gated \code{cutoff} — that 
 index's cut to the percentile fallback), \code{unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}, one row per index that scored but
 resolved no cutoff), \code{rule} and \code{k} (the verdict rule and its resolved vote
-threshold, 1 under \code{"any"}), \code{methods} (the indices that ran), and \code{n_respondents}.
-Use \link[=as.data.frame.cier_screen]{as.data.frame()} for a tidy table and \code{print()} for
-a summary.
+threshold, 1 under \code{"any"}), \code{methods} (the indices that ran), \code{n_respondents}, and
+\code{design} (the \code{\link[=cier_audit]{cier_audit()}} record this screen was run against, with its
+score-dependent cells decided). Use \link[=as.data.frame.cier_screen]{as.data.frame()} for
+a tidy table and \code{print()} for a summary.
 }
 \description{
 Runs the package's default detection indices over one response dataset and returns
@@ -166,6 +167,17 @@ the order for you, so subset and sort every payload alongside \code{responses}.
 Goldammer et al. (2024) rank direct measures above the whole indirect battery, and
 Ward & Meade (2023) call total completion time the strongest single signal on fully
 careless protocols, so supply these payloads when the survey platform exported them.
+
+\strong{What the design can support, before it is run.} The screen audits the design first
+and leaves the result on \verb{$design} (a \code{\link[=cier_audit]{cier_audit()}} object): which indices this data
+can carry and why not, which cutoff rules could cut each index's scores, and which
+review budgets this \code{n} can resolve. Every skip the screen can foresee is read off it,
+so \verb{$skipped} and \verb{$design} cannot tell different stories about what ran; a backend
+limit the audit could not see in advance is still caught when the index raises it, with
+the same reason. It is worth running on its own before a screen, since it answers "what
+will this battery be able to tell me?" without computing anything. What the screen adds
+is the half of the eligibility question that needs the scores to exist: \verb{$design$cells}
+arrives decided.
 
 \strong{Mixed response formats.} Only \code{\link[=cier_gnormed]{cier_gnormed()}} requires a single number of
 response categories across items (Niessen et al., 2016), so the screen skips it on
@@ -360,6 +372,7 @@ The index functions \code{\link[=cier_longstring]{cier_longstring()}}, \code{\li
 \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}}, \code{\link[=cier_ht]{cier_ht()}}
 
 Other orchestration:
+\code{\link[=cier_audit]{cier_audit()}},
 \code{\link[=cier_cutoff]{cier_cutoff()}},
 \code{\link[=cier_gate]{cier_gate()}}
 }

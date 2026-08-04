@@ -15,15 +15,24 @@
 # print renders them as "(n_used available, n_required needed)" beside the reason. Omitting
 # `reason` is not an error -- it silently degrades to a generic string.
 
+# Finite scores a `share` tail needs before a percentile cutoff exists. Vectorised over
+# `share`, because cier_audit() asks it of a whole grid of review budgets before any score
+# exists and the resolver asks it of one afterwards -- the abstention the audit predicts
+# has to be the abstention the resolver makes.
+#
+# round() before ceiling() neutralises sub-1e-9 IEEE noise in 1 / share so a reciprocal a
+# hair above an integer is not pushed up.
+percentile_min_n <- function(share) {
+  ceiling(round(1 / share, 9L))
+}
+
 # Empirical-percentile cutoff at the requested tail mass -- a share of the sample, not a
 # calibrated rate. Upper flags the high tail (probs = 1 - share), lower the low tail
 # (probs = share). Drops non-finite values, then three degeneracy guards abstain.
 resolve_percentile_cutoff <- function(values, direction, share, call) {
   finite <- values[is.finite(values)]
   n_used <- length(finite)
-  # round() before ceiling() neutralises sub-1e-9 IEEE noise in 1 / share so a
-  # reciprocal a hair above an integer is not pushed up.
-  min_n <- ceiling(round(1 / share, 9L))
+  min_n <- percentile_min_n(share)
   if (n_used < min_n) {
     cier_warn(
       "cier_warning_insufficient_items",
