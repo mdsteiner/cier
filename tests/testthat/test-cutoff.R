@@ -726,12 +726,21 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   with_causes <- specs$method[nzchar(specs$abstains) & specs$user_selectable &
                                 !specs$method %in% inline]
   expect_setequal(with_causes, names(causes))
+  # The eligibility module owns one status across ten selectors, so it is checked once
+  # here rather than looked for in ten cause functions that (correctly) do not spell it.
+  expect_false(grepl("\\",
+                     support_abstention_cause(
+                       support_resolution(as.numeric(1:8))$diagnostics
+                     )$hint,
+                     fixed = TRUE))
+  module_owned <- "insufficient_support_resolution"
   # One diagnostics list carrying every key any cause function reads.
   diagnostics <- list(n_used = 40L, n_exc = 12L, min_n = 200L, minseglen = 5L,
                       grid = "unique", n_grid = 3L, alpha = 0.05, m_calib = 10L,
                       m_required = 99L)
   for (method in names(causes)) {
-    for (status in split_registry_field(specs$abstains[specs$method == method])) {
+    statuses <- split_registry_field(specs$abstains[specs$method == method])
+    for (status in setdiff(statuses, module_owned)) {
       cause <- causes[[method]](status, diagnostics)
       # End to end, exactly as the user reads it.
       w <- tryCatch(

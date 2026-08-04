@@ -48,8 +48,12 @@ locfdr_tail <- function(values, direction = cier_flag_directions()[[1L]],
   # the flag set is the same one the raw scores would have produced; the empirical null then
   # re-estimates its own centre and spread on top of it.
   centre <- stats::median(finite)
-  scale <- stats::mad(finite, center = centre, constant = 1.4826)
-  if (!is.finite(scale) || scale == 0) {
+  # R-SCALE, through the module, so this abstention and the eligibility verdict predicting
+  # it are one arithmetic -- and the scale the rescaling needs comes back with the verdict
+  # rather than being computed a second time.
+  verdict <- scale_nondegeneracy(finite)
+  scale <- verdict$diagnostics$mad
+  if (!isTRUE(verdict$eligible)) {
     return(result("zero_scale"))
   }
   z <- (finite - centre) / scale

@@ -30,11 +30,30 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "no_crossover", "no_calibration", "no_tail",
                      "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
                      "too_few_exceedances", "share_above_threshold", "fit_failed",
-                     "no_changepoint", "no_separation", "gate_unavailable"))
+                     "no_changepoint", "no_separation", "gate_unavailable",
+                     "insufficient_support_resolution"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
   # "flags nobody" outcome indistinguishable from an abstention.
   expect_false("alpha_unattainable" %in% cier_cutoff_statuses())
+})
+
+test_that("the eligibility vocabularies are pinned, and split by what they gate", {
+  expect_identical(cier_eligibility_rules(),
+                   c("R-SUPPORT", "R-SCALE", "R-CALIB", "R-DIM"))
+  expect_identical(cier_eligibility_statuses(),
+                   c("ok", "not_evaluated", "insufficient_support_resolution",
+                     "zero_scale", "alpha_unattainable",
+                     "singular_or_illconditioned"))
+  # THE INVARIANT THAT KEEPS THE MODULE HONEST: a rule's status is a cutoff abstention
+  # exactly when failing it abstains a cut. R-SUPPORT and R-SCALE do; R-CALIB resolves a
+  # +/-Inf cutoff instead, and R-DIM is a property of the design that cier_audit()
+  # reports rather than a reason to refuse a threshold. Restating either of those two as
+  # an abstention is the mistake the eligibility module exists to prevent.
+  gate_a_cut <- c("insufficient_support_resolution", "zero_scale")
+  expect_true(all(gate_a_cut %in% cier_cutoff_statuses()))
+  expect_false(any(c("alpha_unattainable", "singular_or_illconditioned") %in%
+                     cier_cutoff_statuses()))
 })
 
 test_that("the PELT penalty vocabulary offers only self-valued criteria", {

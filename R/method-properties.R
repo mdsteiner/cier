@@ -144,6 +144,33 @@
     "page_seconds",
     "checks"
   ),
+  # The structural rules the INDEX is subject to (cier_eligibility_rules()) -- what its
+  # score needs from the design, where the selector registry's own column says what a cut
+  # needs from the score. A cell is subject to the union, which is how study plan §D4's
+  # matrix reads: row constraints times column constraints.
+  #
+  # Only R-DIM lives here, and only Mahalanobis carries it: it inverts a k x k covariance
+  # estimated from n rows, so below n = 5k the distances are inflated by sampling error in
+  # the inverse rather than by anything about the respondent. The other indices read no
+  # covariance -- psychsyn and psychant screen a correlation matrix to pick pairs but never
+  # invert one, and their own minimum-pairs floor is the rule that binds them.
+  eligibility = c(
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "R-DIM",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ),
   stringsAsFactors = FALSE
 )
 
@@ -177,7 +204,8 @@ validate_cier_method_specs <- function(x) {
 
 validate_cier_method_spec_schema <- function(x) {
   required <- c("method", "default_cutoff_method", "default_cutoff_value",
-                "flag_direction", "screen_default", "vote_group", "payload")
+                "flag_direction", "screen_default", "vote_group", "payload",
+                "eligibility")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -219,6 +247,19 @@ validate_cier_method_spec_values <- function(x) {
   }
   if (anyNA(x$vote_group) || any(!nzchar(x$vote_group))) {
     cier_abort("cier_error_state", "Method vote groups must be non-missing.")
+  }
+  validate_cier_method_spec_eligibility(x)
+  invisible(x)
+}
+
+# The structural rules an index declares, which must be rules the eligibility module has a
+# predicate for -- an unknown one would be silently skipped, so a cell would be reported
+# eligible on a rule nobody checked.
+validate_cier_method_spec_eligibility <- function(x) {
+  if (anyNA(x$eligibility) ||
+        length(setdiff(split_registry_field(x$eligibility),
+                       cier_eligibility_rules())) > 0L) {
+    cier_abort("cier_error_state", "Unknown method eligibility rule.")
   }
   invisible(x)
 }

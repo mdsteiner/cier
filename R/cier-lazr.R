@@ -118,8 +118,11 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
   # Validated by the same helper the spec form uses, so the two spellings of one rule
   # cannot drift. Only on the chord path: the guard above already proved both knobs are
   # NULL on every other, where the helper can only return the NA pair it starts from.
+  # Bound once: the row is read twice on this path (the grid knobs, then the eligibility
+  # rules), and fetching it validates the whole selector registry each time.
+  chord_row <- if (use_chord) cier_cutoff_spec_row("chord")
   grids <- if (use_chord) {
-    cutoff_spec_grid(cier_cutoff_spec_row("chord"), grid, n_grid, call)
+    cutoff_spec_grid(chord_row, grid, n_grid, call)
   } else {
     no_grid()
   }
@@ -129,9 +132,15 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
     return(score_only_index(value, row))
   }
   # Literal `cutoff` or the chord knee is an explicit override; `NULL` lets the shared
-  # percentile tail resolve the `share` default.
+  # percentile tail resolve the `share` default. The knee goes through the same eligibility
+  # wrapper a spec goes through: `cutoff_method = "chord"` and `cutoff =
+  # cier_cutoff("chord")` are two spellings of one rule and must not answer differently
+  # about whether the scores can carry a knee at all.
   knee <- if (use_chord) {
-    resolve_chord_cutoff(value, grids$grid, grids$n_grid, call = call)
+    cut_chord <- function(v) {
+      resolve_chord_cutoff(v, grids$grid, grids$n_grid, call = call)
+    }
+    support_vetoed_resolver(cut_chord, value, chord_row, call)(value)
   }
   override <- if (!is.null(cutoff)) {
     cutoff

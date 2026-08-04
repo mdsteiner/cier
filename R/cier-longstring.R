@@ -14,6 +14,15 @@
 #' is a large fraction of the scale; when it resolves to 2 or below (`p <= 4`) the
 #' index warns. An all-`NA` row abstains (`value` and `flagged` are `NA`).
 #'
+#' **This score is a run length, so it takes few distinct values** -- 8 to 45 across
+#' published datasets, where a continuous C/IER index takes hundreds. A cutoff rule that
+#' reads the *shape* of the score distribution has nothing to read on a support that
+#' coarse, so [cier_cutoff()]`("kneedle")`, `("mixture")`, `("chord")` and their siblings
+#' often abstain here -- by design rather than by accident, and depending on the sample:
+#' on `bfi_careless` the score takes 15 distinct values over the first 120 respondents and
+#' 25 over all 394, and only the second clears the rule. Cutting by rank always works:
+#' `frac`, a `share` percentile, or [cier_cutoff()]`("conformal")`.
+#'
 #' @section What this catches:
 #' Straightlining (locking on one option). Not random or alternating responding,
 #' which give short runs.

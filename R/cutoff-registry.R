@@ -17,9 +17,16 @@
 #   calibration   needs a reference sample the index generates (the person-fit null)
 #   none          no data at all (a threshold the user supplied)
 #
-# `eligibility` forward-declares which of the four frozen data rules a selector is
-# subject to; the module that enforces them is not written yet, so today the column
-# documents rather than gates. `abstains` is the selector's OWN abstention vocabulary --
+# `eligibility` names which of the four frozen structural rules (cier_eligibility_rules())
+# a selector's cut is subject to, and R/eligibility.R enforces them from this column --
+# so a rule binds a selector here or nowhere. A selector carries R-SUPPORT when its cut
+# reads the SHAPE of the score distribution in the value domain (a curve's bend, a
+# histogram's valley, a mixture's crossover, a spacing, a tail fit), R-SCALE when it is
+# built in a robust scale, R-CALIB when it reads an order statistic of a calibration
+# sample. The rank-domain rules carry none: a percentile and a conformal quantile are
+# defined on any support, which is exactly why conformal survives on an integer-valued
+# index where the shape selectors do not.
+# `abstains` is the selector's OWN abstention vocabulary --
 # the `status` its resolver reports when it returns no cutoff. It does not list
 # `gate_unavailable`, which belongs to the gated path rather than to any selector: every
 # `gateable` row can raise it, and the gate that could not run is named in the payload.
@@ -369,12 +376,21 @@
     NA_character_
   ),
   eligibility = c(
-    "R-SUPPORT",
+    # percentile, NOT R-SUPPORT: the empirical quantile is a rank, so it is defined on any
+    # support and on any n its own `share` guard admits. Subjecting it to a support rule
+    # would abstain the package's most-used cutoff on small samples for a coarseness that
+    # never enters the arithmetic.
     "",
     "",
+    "",
+    # mc_null, NOT R-SUPPORT: the cutoff is a quantile of the null the INDEX simulates, so
+    # the support that has to be fine enough is the null's, not the score's.
+    "",
+    # chord and kneedle, NOT R-SCALE: both normalise the curve by its RANGE, so a tie mass
+    # that collapses the MAD leaves the construction intact -- the sorted curve of
+    # c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) still rises and still bends.
     "R-SUPPORT",
-    "R-SUPPORT;R-SCALE",
-    "R-SUPPORT;R-SCALE",
+    "R-SUPPORT",
     "R-SCALE",
     "R-SCALE",
     "R-SUPPORT",
@@ -393,6 +409,12 @@
     "",
     ""
   ),
+  # `insufficient_support_resolution` appears on every R-SUPPORT row because that rule is
+  # enforced where an index meets a selector (spec_cutoff), over a cutoff the selector had
+  # already resolved -- so it is an abstention the selector can be seen to make without
+  # appearing anywhere in its own kernel. The other two enforced rules need no entry:
+  # R-SCALE's `zero_scale` is already each carrier's own guard, and R-CALIB resolves a
+  # cutoff rather than abstaining.
   abstains = c(
     "too_few_scores;constant_scores",
     "",
@@ -400,22 +422,29 @@
     # The first four are the owning index's generator failing (it names them itself);
     # `no_null` is the selector's own -- a null it was handed with no finite score in it.
     "too_few_items;too_few_complete;too_few_varying;degenerate_null;no_null",
-    "too_few_scores;constant_scores;too_few_grid_points",
-    "too_few_scores;constant_scores;too_few_grid_points;no_knee",
+    paste0("too_few_scores;constant_scores;too_few_grid_points;",
+           "insufficient_support_resolution"),
+    paste0("too_few_scores;constant_scores;too_few_grid_points;no_knee;",
+           "insufficient_support_resolution"),
     "too_few_scores;zero_scale",
     "too_few_scores;constant_scores;zero_scale;engine_unavailable",
-    "too_few_scores;constant_scores;constant_subsample;not_converged;no_crossover",
+    paste0("too_few_scores;constant_scores;constant_subsample;not_converged;",
+           "no_crossover;insufficient_support_resolution"),
     "no_calibration",
-    "too_few_scores;constant_scores;too_few_grid_points;no_tail",
-    "too_few_scores;constant_scores;non_finite_variance",
-    "too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap",
-    "too_few_scores;constant_scores;no_outlier",
+    paste0("too_few_scores;constant_scores;too_few_grid_points;no_tail;",
+           "insufficient_support_resolution"),
+    "too_few_scores;constant_scores;non_finite_variance;insufficient_support_resolution",
+    paste0("too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap;",
+           "insufficient_support_resolution"),
+    "too_few_scores;constant_scores;no_outlier;insufficient_support_resolution",
     paste0("too_few_scores;constant_scores;too_few_exceedances;",
-           "share_above_threshold;fit_failed;engine_unavailable"),
+           "share_above_threshold;fit_failed;engine_unavailable;",
+           "insufficient_support_resolution"),
     paste0("too_few_scores;constant_scores;too_few_grid_points;",
-           "non_finite_variance;no_changepoint;engine_unavailable"),
+           "non_finite_variance;no_changepoint;engine_unavailable;",
+           "insufficient_support_resolution"),
     paste0("too_few_scores;constant_scores;zero_scale;fit_failed;",
-           "no_separation;engine_unavailable"),
+           "no_separation;engine_unavailable;insufficient_support_resolution"),
     "no_finite_values;nonpositive_median",
     ""
   ),
@@ -632,6 +661,7 @@ validate_cier_cutoff_spec_values <- function(x) {
                      cier_cutoff_statuses())) > 0L) {
     cier_abort("cier_error_state", "Unknown selector abstention status.")
   }
+  validate_cier_cutoff_spec_eligibility(x)
   # A selector's engine and its `engine_unavailable` abstention are one fact stated twice:
   # an engine without the abstention would error where it should decline, the abstention
   # without an engine could never fire.
@@ -644,6 +674,31 @@ validate_cier_cutoff_spec_values <- function(x) {
     )
   }
   validate_cier_cutoff_spec_flags(x)
+  invisible(x)
+}
+
+# The structural rules a selector declares, and the one invariant that keeps the
+# eligibility module and the abstention vocabulary from drifting apart: a rule's status is
+# declared in `abstains` EXACTLY when that status is one a selector can abstain with. That
+# is what stops a later session giving R-CALIB an abstention it does not have (conformal
+# resolves +/-Inf, so `alpha_unattainable` is not in cier_cutoff_statuses()) or letting an
+# R-SUPPORT selector abstain with a status it never declared.
+validate_cier_cutoff_spec_eligibility <- function(x) {
+  rules <- split_registry_field(x$eligibility)
+  if (length(setdiff(rules, cier_eligibility_rules())) > 0L) {
+    cier_abort("cier_error_state", "Unknown selector eligibility rule.")
+  }
+  for (i in seq_len(nrow(x))) {
+    statuses <- .cier_eligibility_status[split_registry_field(x$eligibility[[i]])]
+    wanted <- unname(statuses[statuses %in% cier_cutoff_statuses()])
+    if (length(setdiff(wanted, split_registry_field(x$abstains[[i]]))) > 0L) {
+      cier_abort(
+        "cier_error_state",
+        "A selector declares the abstention status of every eligibility rule it \\
+         carries that can abstain."
+      )
+    }
+  }
   invisible(x)
 }
 

@@ -67,6 +67,10 @@ test_that("a malformed registry row is a typed state error", {
 
 test_that("each selector's declared abstention statuses are the ones it emits", {
   # The `abstains` column is a claim about the resolvers; without this it is a comment.
+  # One exception, by design: `insufficient_support_resolution` is raised where an index
+  # meets a selector rather than inside any resolver, so it is declared here and EMITTED
+  # in test-eligibility.R -- which walks every cell rather than the one call per status
+  # below.
   status_of <- function(expr) {
     w <- tryCatch(expr, cier_warning_insufficient_items = function(w) w)
     cier_condition_data(w)$status
@@ -88,7 +92,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                                                   "unique")),
                    "too_few_grid_points")
   expect_setequal(declared("chord"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points"))
+                  c("too_few_scores", "constant_scores", "too_few_grid_points",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_kneedle_cutoff(c(0.4, 0.9, 1.2))),
                    "too_few_scores")
   expect_identical(status_of(resolve_kneedle_cutoff(rep(0.42, 50L))),
@@ -99,7 +104,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_kneedle_cutoff(as.numeric(1:50))), "no_knee")
   expect_setequal(declared("kneedle"),
                   c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_knee"))
+                    "no_knee",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_mad_cutoff(c(4))), "too_few_scores")
   expect_identical(status_of(resolve_mad_cutoff(c(rep(3, 30L), 1, 2, 9, 10))),
                    "zero_scale")
@@ -134,7 +140,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_mixture_cutoff(bulk)), "no_crossover")
   expect_setequal(declared("mixture"),
                   c("too_few_scores", "constant_scores", "constant_subsample",
-                    "not_converged", "no_crossover"))
+                    "not_converged", "no_crossover",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_conformal_cutoff(as.numeric(1:20), "upper",
                                                       0.05, numeric(0))),
                    "no_calibration")
@@ -149,13 +156,15 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                    "no_tail")
   expect_setequal(declared("triangle"),
                   c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_tail"))
+                    "no_tail",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_otsu_cutoff(c(4))), "too_few_scores")
   expect_identical(status_of(resolve_otsu_cutoff(rep(7, 40L))), "constant_scores")
   expect_identical(status_of(resolve_otsu_cutoff(c(rep(-1e200, 10L), rep(1e200, 10L)))),
                    "non_finite_variance")
   expect_setequal(declared("otsu"),
-                  c("too_few_scores", "constant_scores", "non_finite_variance"))
+                  c("too_few_scores", "constant_scores", "non_finite_variance",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_max_gap_cutoff(c(1, 2, 3))), "too_few_scores")
   expect_identical(status_of(resolve_max_gap_cutoff(rep(3, 40L))), "constant_scores")
   expect_identical(status_of(resolve_max_gap_cutoff(rep(c(1, 2, 3), each = 20L),
@@ -166,13 +175,15 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_max_gap_cutoff(as.numeric(1:10))), "tied_gap")
   expect_setequal(declared("max_gap"),
                   c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_gap", "tied_gap"))
+                    "no_gap", "tied_gap",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_gesd_cutoff(as.numeric(1:14))), "too_few_scores")
   expect_identical(status_of(resolve_gesd_cutoff(rep(3, 40L))), "constant_scores")
   set.seed(2L)
   expect_identical(status_of(resolve_gesd_cutoff(stats::rnorm(200L))), "no_outlier")
   expect_setequal(declared("gesd"),
-                  c("too_few_scores", "constant_scores", "no_outlier"))
+                  c("too_few_scores", "constant_scores", "no_outlier",
+                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
                    "no_finite_values")
   expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
@@ -230,7 +241,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(absent(resolve_gpd_cutoff(stats::rexp(300L))), "engine_unavailable")
   expect_setequal(declared("gpd"),
                   c("too_few_scores", "constant_scores", "too_few_exceedances",
-                    "share_above_threshold", "fit_failed", "engine_unavailable"))
+                    "share_above_threshold", "fit_failed", "engine_unavailable",
+                    "insufficient_support_resolution"))
   skip_if_not_installed("changepoint")
   expect_identical(status_of(resolve_pelt_cutoff(as.numeric(1:9))), "too_few_scores")
   expect_identical(status_of(resolve_pelt_cutoff(rep(3, 40L))), "constant_scores")
@@ -245,7 +257,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                    "engine_unavailable")
   expect_setequal(declared("pelt"),
                   c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "non_finite_variance", "no_changepoint", "engine_unavailable"))
+                    "non_finite_variance", "no_changepoint", "engine_unavailable",
+                    "insufficient_support_resolution"))
   skip_if_not_installed("locfdr")
   expect_identical(status_of(resolve_locfdr_cutoff(stats::rnorm(199L))),
                    "too_few_scores")
@@ -269,7 +282,8 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                    "engine_unavailable")
   expect_setequal(declared("locfdr"),
                   c("too_few_scores", "constant_scores", "zero_scale", "fit_failed",
-                    "no_separation", "engine_unavailable"))
+                    "no_separation", "engine_unavailable",
+                    "insufficient_support_resolution"))
 })
 
 # ---- cier_cutoff(): construction and validation -----------------------------
@@ -736,7 +750,10 @@ test_that("a per-index grid clashes with a battery-wide cutoff, before anything 
   # `grid` sets no cutoff, but it decides where a curve rule's cutoff lands -- and a
   # battery-wide spec carries its own. Honouring both is not a thing the call can mean, so
   # it is refused up front rather than reported by the tenth index after nine have scored.
-  resp <- spec_matrix()
+  # The FULL sample, not the 120-row slice: longest string takes 15 distinct values on
+  # that slice and 25 on the whole of bfi_careless, so only the whole of it clears
+  # R-SUPPORT and lets chord resolve a grid to compare.
+  resp <- spec_matrix(nrow(bfi_careless))
   items <- spec_items()
   upper <- c("cier_lazr", "cier_longstring")       # both upper tail, so chord is legal
   for (knob in list(list(grid = "unique"), list(n_grid = 100L))) {

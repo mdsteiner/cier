@@ -436,7 +436,7 @@ test_that("a literal cutoff passes through and flags via the upper direction", {
 source(test_path("..", "reference", "ref-chord-biemann-2025.R"))
 
 test_that("cutoff_method = 'chord' sets the cutoff to the chord knee (oracle, tol 0)", {
-  x <- lazr_fixture(n = 70L, p = 18L)
+  x <- lazr_fixture(n = 120L, p = 18L)
   out <- cier_lazr(x, cutoff_method = "chord")
   # End-to-end faithfulness: the cutoff IS the convex/increasing chord knee of the
   # observed scores. The oracle drops the NA-abstaining rows, as the resolver does.
@@ -452,7 +452,7 @@ test_that("cutoff_method = 'chord' flags the predictable high tail, not the bulk
   # knee sits at the bulk/spike boundary, so every straightliner flags while the
   # least predictable respondent does not.
   x <- rbind(matrix(c(2, 4, 1, 5, 3), nrow = 5L, ncol = 18L),
-             lazr_fixture(n = 35L, p = 18L))
+             lazr_fixture(n = 115L, p = 18L))
   storage.mode(x) <- "double"
   out <- cier_lazr(x, cutoff_method = "chord")
   expect_true(all(out$flagged[1:5]))                       # the spike flags
@@ -461,7 +461,7 @@ test_that("cutoff_method = 'chord' flags the predictable high tail, not the bulk
 })
 
 test_that("cutoff_method = 'chord' is deterministic (no RNG)", {
-  x <- lazr_fixture(n = 50L, p = 16L)
+  x <- lazr_fixture(n = 120L, p = 16L)
   expect_identical(cier_lazr(x, cutoff_method = "chord")$cutoff,
                    cier_lazr(x, cutoff_method = "chord")$cutoff)
 })
@@ -479,7 +479,7 @@ test_that("cutoff_method = 'chord' is mutually exclusive with share and with cut
 test_that("the wrapper's grid is the spec's grid, cutoff for cutoff", {
   # Two spellings of one rule, so they must agree on the number AND on the provenance
   # they record; anything else is a second implementation of the same selector.
-  x <- lazr_fixture(n = 80L, p = 24L)
+  x <- lazr_fixture(n = 120L, p = 24L)
   for (g in list(list(grid = "all"), list(grid = "unique"),
                  list(grid = "thin", n_grid = 20L))) {
     a <- suppressWarnings(
@@ -530,7 +530,7 @@ test_that("the grid needs cutoff_method = 'chord', on every other cutoff path", 
 })
 
 test_that("the wrapper's grid knobs are validated exactly as the spec's are", {
-  x <- lazr_fixture(n = 40L, p = 16L)
+  x <- lazr_fixture(n = 120L, p = 16L)
   expect_error(cier_lazr(x, cutoff_method = "chord", grid = "coarse"),
                class = "cier_error_input")
   # `n_grid` sizes the thinning and nothing else, so it is refused beside another grid
@@ -577,13 +577,13 @@ test_that("chord abstains (NA cutoff + warning, every flag NA) below three score
 })
 
 test_that("chord warns but still resolves when the knee flags a majority", {
-  # A low-quality panel: a careless MAJORITY (25 straightliners -> Laz.R = 1) over a
+  # A low-quality panel: a careless MAJORITY (75 straightliners -> Laz.R = 1) over a
   # small careful minority. The convex knee sits at/below the careful bulk, so the
   # chord cutoff flags a majority. End-to-end this must surface the saturation
   # diagnostic (not silently flag 100%) AND still resolve the cutoff -- a
   # true-majority panel is not an abstention.
-  straight <- matrix(rep(rep_len(1:5, 25L), 18L), nrow = 25L)   # 25 constant rows
-  x <- rbind(straight, lazr_fixture(n = 8L, p = 18L))
+  straight <- matrix(rep(rep_len(1:5, 75L), 18L), nrow = 75L)   # 75 constant rows
+  x <- rbind(straight, lazr_fixture(n = 25L, p = 18L))
   storage.mode(x) <- "double"
   expect_warning(out <- cier_lazr(x, cutoff_method = "chord"),
                  class = "cier_warning_saturated_cutoff")
@@ -593,9 +593,9 @@ test_that("chord warns but still resolves when the knee flags a majority", {
 
 test_that("chord does not warn on a healthy careless minority", {
   # The companion to the majority case: a small careless spike (5 straightliners over
-  # a careful bulk, ~15% flagged) flags a minority, so no saturation warning fires.
+  # a careful bulk, a few per cent flagged) flags a minority, so no saturation warning fires.
   x <- rbind(matrix(c(2, 4, 1, 5, 3), nrow = 5L, ncol = 18L),
-             lazr_fixture(n = 35L, p = 18L))
+             lazr_fixture(n = 115L, p = 18L))
   storage.mode(x) <- "double"
   expect_no_warning(cier_lazr(x, cutoff_method = "chord"),
                     class = "cier_warning_saturated_cutoff")

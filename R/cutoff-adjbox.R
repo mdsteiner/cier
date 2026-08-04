@@ -44,11 +44,14 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   q1 <- hinges[[2L]]
   q3 <- hinges[[4L]]
   iqr <- q3 - q1
-  # A tied mass spanning both middle hinges collapses the box, so each whisker ends where
-  # it starts whatever the medcouple says -- the same collapse mad_fence() abstains on when
-  # the MAD is zero, and a bounded index with a point mass really does produce it.
-  if (iqr == 0) {
-    return(result("zero_scale", q1 = q1, q3 = q3, iqr = 0))
+  # R-SCALE, the same rule and the same arithmetic mad_fence() abstains on. It subsumes the
+  # zero-IQR case this guard used to test -- both hinges on the median puts more than half
+  # the mass there, so the MAD is zero too -- and closes the corner the hinge test missed:
+  # with the MAD at zero but the hinges apart the medcouple SATURATES at |mc| = 1, and
+  # exp(3) then throws the whisker far past any observed score. On
+  # c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) the fence lands at 80.8 where the maximum is 12.
+  if (!isTRUE(scale_nondegeneracy(finite)$eligible)) {
+    return(result("zero_scale", q1 = q1, q3 = q3, iqr = iqr))
   }
   if (!has_engine("robustbase")) {
     return(result("engine_unavailable", q1 = q1, q3 = q3, iqr = iqr))
@@ -83,9 +86,10 @@ adjbox_abstention_cause <- function(status, diagnostics) {
       count = list(n_used = diagnostics$n_used)
     ),
     zero_scale = list(
-      reason = "the interquartile range is zero",
-      hint = "A tied mass spans both middle hinges, so the box collapses and each
-              whisker ends where it starts.",
+      reason = "the median absolute deviation is zero",
+      hint = "More than half the scores share one value. The box collapses onto it, or
+              the medcouple saturates at its bound and the whisker it scales runs past
+              every observed score.",
       count = list(n_used = diagnostics$n_used)
     ),
     # Not a property of the data, so no count belongs beside it.

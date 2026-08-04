@@ -290,6 +290,59 @@ warn_selector_abstention <- function(what, cause, status, call) {
   )
 }
 
+# Wrap a selector's resolver in the R-SUPPORT veto: the cut still runs, and is withdrawn
+# when it lands on a support too coarse to carry it. Returns `resolve` untouched for a
+# selector the registry gives no such rule -- every rule that does not read the shape of
+# the scores in the value domain -- and for scores that clear the rule.
+#
+# THREE DECISIONS, all load-bearing.
+#
+# It wraps here rather than inside each kernel because a kernel is the PUBLISHED ALGORITHM,
+# and declining to run it on data it is perfectly well defined for is cier's policy, not
+# Rosner's or Otsu's -- the kernels are what the oracles pin, and they should keep saying
+# what the paper says. spec_cutoff() is also the only place a SELECTOR meets an INDEX,
+# which is what an eligibility rule is about: R/eligibility.R's rules describe cells.
+#
+# The verdict is taken ONCE, from `values` -- the scores this index produced -- and never
+# from whatever vector the wrapped resolver is later handed. The stability gate re-cuts
+# `frac` subsamples through this same resolver, and a subsample is smaller than the sample
+# by construction, so re-asking a rule with an n floor of its own would veto every re-cut
+# and report `unstable` for a cut that reproduced perfectly: measured on a bimodal n = 150
+# sample, all 75-score subsamples fail the upper-decile clause, mean Jaccard falls to 0 and
+# the gate swaps the kneedle cut at 1.60 for the percentile fallback at 4.30. Eligibility
+# is a property of the cell, so it is asked of the cell.
+#
+# The veto is applied AFTER the resolver, over a cutoff that resolved, because a selector's
+# own abstention is both more specific and better advice. "The scores are all equal" beats
+# "the support is too coarse", and this rule's hint -- cut a rank-based rule instead -- is
+# right for a coarse lattice and wrong for a constant score, where every rule abstains. A
+# saturation diagnostic about a cut that is being withdrawn would only mislead, so it is
+# muffled on the path that withdraws one. (A coarse cell short-circuits inside
+# gated_cutoff() at `selector_abstained` before the stability stage, so the wrapper is
+# never the thing that decides a subsample.)
+support_vetoed_resolver <- function(resolve, values, spec_row, call) {
+  if (length(cell_enforced_rules(spec_row)) == 0L) {
+    return(resolve)
+  }
+  verdict <- support_resolution(values)
+  if (isTRUE(verdict$eligible)) {
+    return(resolve)
+  }
+  function(v) {
+    resolved <- withCallingHandlers(
+      resolve(v),
+      cier_warning_saturated_cutoff = function(w) invokeRestart("muffleWarning")
+    )
+    if (is.na(resolved$cutoff)) {
+      return(resolved)
+    }
+    warn_selector_abstention(spec_row$method,
+                             support_abstention_cause(verdict$diagnostics),
+                             "insufficient_support_resolution", call)
+    abstain_record()
+  }
+}
+
 # The one abstention cause every curve selector shares: the requested grid left fewer
 # points than the selector can read a curve off. Written once because the three that have
 # it differ only in how many points they need and in whether they walk or count them. The
@@ -532,14 +585,15 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
     return(spec_cutoff_record(resolved, cutoff, spec_row))
   }
   # One rate under whichever name this selector's resolver reads it by; the registry
-  # already guaranteed only one of them is meaningful.
-  resolve <- function(values) {
+  # already guaranteed only one of them is meaningful. The eligibility wrapper reads this
+  # index's own scores to decide, then wraps -- see support_vetoed_resolver().
+  resolve <- support_vetoed_resolver(function(values) {
     resolve_cutoff_record(values = values, direction = row$flag_direction,
                           method = cutoff$method, share = cutoff$rate,
                           alpha = cutoff$rate, frac = cutoff$rate,
                           grid = cutoff$grid, n_grid = cutoff$n_grid,
                           tie = cutoff$tie, params = cutoff$params, call = call)
-  }
+  }, value, spec_row, call)
   if (!is_cier_gate_spec(cutoff$gate)) {
     return(spec_cutoff_record(resolve(value), cutoff, spec_row))
   }

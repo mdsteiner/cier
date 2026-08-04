@@ -49,7 +49,27 @@ cier_cutoff_statuses <- function() {
     "engine_unavailable", "constant_subsample", "not_converged", "no_crossover",
     "no_calibration", "no_tail", "non_finite_variance", "no_gap", "tied_gap",
     "no_outlier", "too_few_exceedances", "share_above_threshold", "fit_failed",
-    "no_changepoint", "no_separation", "gate_unavailable")
+    "no_changepoint", "no_separation", "gate_unavailable",
+    "insufficient_support_resolution")
+}
+
+# The four frozen structural rules that decide whether an (index x selector) cell is well
+# defined at all (study plan §D4), in the order a cell's verdicts are reported. R/
+# eligibility.R holds the predicates, what each rule means, and where each is enforced;
+# the two registries say which rule binds which index and which selector.
+cier_eligibility_rules <- function() {
+  c("R-SUPPORT", "R-SCALE", "R-CALIB", "R-DIM")
+}
+
+# What an eligibility rule reports. "ok" is a rule that ran and was satisfied,
+# "not_evaluated" one whose input was not supplied; the other four are the rules' failure
+# statuses, one apiece. Two of them are shared with other layers on purpose -- `zero_scale`
+# is the robust fences' own abstention and `alpha_unattainable` conformal's own
+# flags-nobody outcome -- so an eligibility verdict and the cut it predicts name one
+# condition once.
+cier_eligibility_statuses <- function() {
+  c("ok", "not_evaluated", "insufficient_support_resolution", "zero_scale",
+    "alpha_unattainable", "singular_or_illconditioned")
 }
 
 # The gates a cier_gate() spec can run, in the order the gated path applies them. The

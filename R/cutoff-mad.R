@@ -21,13 +21,15 @@ mad_fence <- function(values, direction = cier_flag_directions()[[1L]], z = 3.5)
     return(result("too_few_scores"))
   }
   centre <- stats::median(finite)
-  # 1.4826 is what makes `z` a modified-Z rather than a raw MAD multiple: it scales the
-  # median absolute deviation to a consistent estimator of sigma under normality.
-  scale <- stats::mad(finite, center = centre, constant = 1.4826)
-  # More than half the scores share one value, so the robust scale collapses and the
-  # fence degenerates to the median itself -- a cutoff that would flag the entire tied
-  # mass and read as a finding. Abstain instead.
-  if (!is.finite(scale) || scale == 0) {
+  # R-SCALE, and the scale itself comes back with the verdict rather than being computed a
+  # second time. 1.4826 is what makes `z` a modified-Z rather than a raw MAD multiple: it
+  # scales the median absolute deviation to a consistent estimator of sigma under
+  # normality. When it collapses -- more than half the scores share one value -- the fence
+  # degenerates to the median itself, a cutoff that would flag the entire tied mass and
+  # read as a finding, so abstain instead.
+  verdict <- scale_nondegeneracy(finite)
+  scale <- verdict$diagnostics$mad
+  if (!isTRUE(verdict$eligible)) {
     return(result("zero_scale", centre = centre, scale = scale))
   }
   cutoff <- if (identical(direction, "upper")) {

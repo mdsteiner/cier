@@ -436,6 +436,28 @@ and \code{"mc_null"} need data only their own index has (the degrees of freedom,
 response block), so they are accepted only by the indices that own them. Anything else
 is a typed error naming what the index can cut with.
 
+\strong{A rule that reads a shape needs a score with a shape to read.} \code{"chord"},
+\code{"kneedle"}, \code{"mixture"}, \code{"triangle"}, \code{"otsu"}, \code{"max_gap"}, \code{"gesd"}, \code{"gpd"},
+\code{"pelt"} and \code{"locfdr"} all cut where the \emph{distribution} of the scores bends, splits or
+thins out. That question has no answer on a score that takes only a handful of values:
+the bend is the response lattice rather than a break between careful and careless
+respondents. So these methods require at least \strong{20 distinct scores} and at least
+\strong{10 scores in the upper decile}, and abstain (\code{NA} cutoff, \code{NA} flags, a warning
+naming the clause that failed) when a score does not reach it. The second condition
+amounts to a floor of about 100 respondents on a continuous score.
+
+The condition is on the scores your sample actually produced, not on the index in the
+abstract -- but it is the \emph{index} that decides how often it bites, which is why the
+longest string is the case to know: it takes 8 to 45 distinct values across published
+datasets where every continuous C/IER index takes hundreds. On the bundled
+\code{bfi_careless} it takes 15 over the first 120 respondents (so a knee abstains there) and
+25 over all 394 (so a knee resolves), while \code{"conformal"} and a \code{share} percentile cut
+either without complaint -- both place the cutoff by \emph{rank}, which is defined on any
+support. Two further rules are checked the same way and reported under the same names:
+\code{"mad"}, \code{"adjbox"} and \code{"locfdr"} need a non-zero median absolute deviation
+(\code{zero_scale}), and \code{"conformal"} needs a calibration sample large enough for the \code{alpha}
+asked of it (see \emph{What conformal guarantees} above).
+
 \strong{A literal threshold needs no spec.} Pass the number itself
 (\code{cutoff = 3}), and \code{cutoff = "none"} for scores with no cutoff at all.
 }
