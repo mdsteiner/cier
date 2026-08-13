@@ -296,7 +296,7 @@ test_that("a conformal spec cannot be built without calibration scores", {
   expect_length(cier_cutoff("conformal", calib = c(1, NA, 3))$params$calib, 3L)
 })
 
-test_that("conformal's comparator and its refusal of a gate are not overridable", {
+test_that("conformal's comparator is not overridable", {
   calib <- as.numeric(1:100)
   expect_identical(cier_cutoff("conformal", calib = calib)$tie, "strict")
   expect_identical(cier_cutoff("conformal", calib = calib, tie = "strict")$tie,
@@ -304,12 +304,6 @@ test_that("conformal's comparator and its refusal of a gate are not overridable"
   err <- expect_error(cier_cutoff("conformal", calib = calib, tie = "inclusive"),
                       class = "cier_error_input")
   expect_identical(cier_condition_data(err)$arg, "tie")
-  # Permanent, not not-yet-implemented: a shape gate reads the scores being cut, which is
-  # exactly the exchangeability the guarantee rests on.
-  gate_err <- expect_error(cier_cutoff("conformal", calib = calib, gate = TRUE),
-                           class = "cier_error_input")
-  expect_match(conditionMessage(gate_err), "must never be gated")
-  expect_false(cier_cutoff("conformal", calib = calib, gate = FALSE)$gate)
   # It is a calibrated level, so `share` is refused under the package's naming rule.
   expect_error(cier_cutoff("conformal", calib = calib, share = 0.05),
                class = "cier_error_input")
@@ -317,25 +311,20 @@ test_that("conformal's comparator and its refusal of a gate are not overridable"
                class = "cier_error_input")
 })
 
-test_that("the registry encodes the calibration input, the tie and the gate ban", {
+test_that("the registry encodes the calibration input and the tie", {
   row <- cier_cutoff_spec_row("conformal")
   expect_identical(row$input, "values_calib")
   expect_identical(row$forced_tie, "strict")
-  expect_true(row$gate_forbidden)
-  expect_false(row$gateable)
   expect_identical(row$eligibility, "R-CALIB")
   expect_identical(cier_cutoff_required_params(row), "calib")
   # The invariants the registry validates, each broken once.
   specs <- cier_cutoff_specs()
   bad <- specs
-  bad$gateable[bad$method == "conformal"] <- TRUE
+  bad$forced_tie[bad$method == "conformal"] <- "loose"
   expect_error(validate_cier_cutoff_specs(bad), class = "cier_error_state")
   bad2 <- specs
-  bad2$forced_tie[bad2$method == "conformal"] <- "loose"
+  bad2$required[bad2$method == "mad"] <- "calib"
   expect_error(validate_cier_cutoff_specs(bad2), class = "cier_error_state")
-  bad3 <- specs
-  bad3$required[bad3$method == "mad"] <- "calib"
-  expect_error(validate_cier_cutoff_specs(bad3), class = "cier_error_state")
 })
 
 test_that("print names the calibration set by size and the fixed comparator", {

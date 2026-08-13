@@ -165,7 +165,7 @@ test_that("a rule reports its own status, and NA means the rule did not run", {
   expect_identical(calibration_attainability(5L, 0.001)$status, "alpha_unattainable")
   expect_identical(dimension_adequacy(10L, 40L)$status, "singular_or_illconditioned")
   # A rule whose input was not supplied returns the absence of a verdict, never a no --
-  # the same doctrine `flagged = NA` and a gate's NA licence enforce one layer down.
+  # the same doctrine `flagged = NA` enforces one layer down.
   for (verdict in list(support_resolution(), scale_nondegeneracy(),
                        calibration_attainability(), dimension_adequacy())) {
     expect_true(is.na(verdict$eligible))
@@ -431,53 +431,38 @@ test_that("the abstention names the clause that bound and counts it", {
   expect_identical(thin_tail$count$n_used, 5L)
 })
 
-test_that("a gated shape selector is licensed on its own terms, not the subsample's", {
-  # The stability gate re-cuts `frac` subsamples through the selector's resolver, and a
-  # subsample is smaller than the sample by construction. Asking R-SUPPORT of each one
-  # would fail its upper-decile clause on any n below twice the rule's floor and report
-  # `unstable` for a cut that reproduced perfectly -- so the verdict is taken once, from
-  # the scores the index produced. n = 150 here: the sample clears the rule, every
-  # 75-score subsample does not.
+test_that("the support verdict is taken from the cell's own scores, once", {
+  # Eligibility is a property of the CELL, so it is decided from the scores the index
+  # produced and never re-derived from whatever vector the wrapped resolver is later
+  # handed. A caller re-cutting subsamples hands it vectors that are smaller by
+  # construction -- re-asking a rule with an n floor of its own would withdraw every
+  # re-cut of a cut that reproduced perfectly. n = 150 here: the sample clears the rule,
+  # every 75-score subsample does not.
   set.seed(1L)
   value <- c(stats::rnorm(135L), stats::rnorm(15L, 5))
+  half <- value[seq(1L, 150L, by = 2L)]
   expect_true(support_resolution(value)$eligible)
-  expect_false(support_resolution(value[seq(1L, 150L, by = 2L)])$eligible)
-  row <- cier_method_spec("cier_lazr")
+  expect_false(support_resolution(half)$eligible)
   spec_row <- cier_cutoff_spec_row("kneedle")
-  resolve <- support_vetoed_resolver(
-    function(v) {
-      resolve_cutoff_record(values = v, direction = "upper", method = "kneedle",
-                            params = list(spar = 0.2))
-    },
-    value, spec_row, rlang::current_env()
-  )
-  gate <- cier_gate(stages = "stability", B = 30L, seed = 1L)
-  out <- suppressWarnings(gated_cutoff(value, "upper", gate, "inclusive", resolve, 0.05))
-  expect_identical(out$gate$outcome, "ok")
-  expect_true(out$gate$stability_proceed)
-  expect_false(out$fallback_used)
-  # An eligible cell is not wrapped at all, so the gate sees the selector's own resolver.
-  expect_identical(out$cutoff,
-                   suppressWarnings(resolve_cutoff_record(
-                     values = value, direction = "upper", method = "kneedle",
-                     params = list(spar = 0.2)
-                   )$cutoff))
-  # And an INELIGIBLE cell reaches the gate as an abstention, which the gated rule answers
-  # with its documented percentile fallback rather than by licensing an artefact.
+  kneedle <- function(v) {
+    resolve_cutoff_record(values = v, direction = "upper", method = "kneedle",
+                          params = list(spar = 0.2))
+  }
+  # Built on an eligible cell: the resolver is returned unwrapped, so a later call on a
+  # vector that would fail the rule still gets the selector's own answer. Anchored on a
+  # resolved cutoff -- comparing two abstentions would pass while testing nothing.
+  resolve <- support_vetoed_resolver(resolve = kneedle, values = value,
+                                     spec_row = spec_row, call = rlang::current_env())
+  kept <- suppressWarnings(resolve(half))
+  expect_false(is.na(kept$cutoff))
+  expect_identical(kept$cutoff, suppressWarnings(kneedle(half))$cutoff)
+  # Built on an INELIGIBLE cell: the veto stands however fine the vector it is later
+  # handed, because the coarse cell is what it is a verdict about.
   coarse <- as.numeric(sample.int(8L, 150L, replace = TRUE))
-  vetoed <- support_vetoed_resolver(
-    function(v) {
-      resolve_cutoff_record(values = v, direction = "upper", method = "kneedle",
-                            params = list(spar = 0.2))
-    },
-    coarse, spec_row, rlang::current_env()
-  )
-  out2 <- suppressWarnings(gated_cutoff(coarse, "upper", gate, "inclusive", vetoed, 0.05))
-  expect_identical(out2$gate$outcome, "selector_abstained")
-  expect_true(out2$fallback_used)
-  # The stability stage never ran, so no subsample was ever judged by the rule.
-  expect_identical(out2$gate$stability, "not_requested")
-  expect_identical(row$method, "cier_lazr")
+  vetoed <- support_vetoed_resolver(resolve = kneedle, values = coarse,
+                                    spec_row = spec_row, call = rlang::current_env())
+  expect_warning(out <- vetoed(value), class = "cier_warning_insufficient_items")
+  expect_true(is.na(out$cutoff))
 })
 
 test_that("a selector's own abstention outranks the support rule", {

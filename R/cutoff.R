@@ -259,12 +259,11 @@ kernel_record <- function(result) {
 }
 
 # The index positions a kernel that caps its fit sample fits on: a seeded simple random
-# subsample of `max_n` of the `n_used` finite scores, sorted. One definition for the two
-# kernels that cap (the mixture crossover, the BIC gate), because the part that must never
-# drift between them is the RNG discipline -- with_local_seed() leaves the caller's
-# `.Random.seed` byte-identical, and `seed = NULL` passes through to the ambient stream.
-# Each caller keeps its own guard for a slice that comes out constant: the abstentions
-# differ, the draw does not.
+# subsample of `max_n` of the `n_used` finite scores, sorted. Named once rather than
+# written into the kernel that caps, because the part that must not drift is the RNG
+# discipline -- with_local_seed() leaves the caller's `.Random.seed` byte-identical, and
+# `seed = NULL` passes through to the ambient stream. A caller keeps its own guard for a
+# slice that comes out constant: the abstention is the caller's, the draw is not.
 capped_fit_draw <- function(n_used, max_n, seed) {
   with_local_seed(seed, function() sort(sample.int(n_used, as.integer(max_n))))
 }
@@ -313,22 +312,18 @@ warn_selector_abstention <- function(what, cause, status, call) {
 # which is what an eligibility rule is about: R/eligibility.R's rules describe cells.
 #
 # The verdict is taken ONCE, from `values` -- the scores this index produced -- and never
-# from whatever vector the wrapped resolver is later handed. The stability gate re-cuts
-# `frac` subsamples through this same resolver, and a subsample is smaller than the sample
-# by construction, so re-asking a rule with an n floor of its own would veto every re-cut
-# and report `unstable` for a cut that reproduced perfectly: measured on a bimodal n = 150
-# sample, all 75-score subsamples fail the upper-decile clause, mean Jaccard falls to 0 and
-# the gate swaps the kneedle cut at 1.60 for the percentile fallback at 4.30. Eligibility
-# is a property of the cell, so it is asked of the cell.
+# from whatever vector the wrapped resolver is later handed. A caller that re-cuts
+# subsamples through the same resolver hands it vectors that are smaller than the sample by
+# construction, so re-asking a rule with an n floor of its own would veto every re-cut and
+# report instability for a cut that reproduced perfectly. Eligibility is a property of the
+# cell, so it is asked of the cell.
 #
 # The veto is applied AFTER the resolver, over a cutoff that resolved, because a selector's
 # own abstention is both more specific and better advice. "The scores are all equal" beats
 # "the support is too coarse", and this rule's hint -- cut a rank-based rule instead -- is
 # right for a coarse lattice and wrong for a constant score, where every rule abstains. A
 # saturation diagnostic about a cut that is being withdrawn would only mislead, so it is
-# muffled on the path that withdraws one. (A coarse cell short-circuits inside
-# gated_cutoff() at `selector_abstained` before the stability stage, so the wrapper is
-# never the thing that decides a subsample.)
+# muffled on the path that withdraws one.
 support_vetoed_resolver <- function(resolve, values, spec_row, call) {
   if (length(cell_enforced_rules(spec_row)) == 0L) {
     return(resolve)
@@ -588,8 +583,7 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
     )
   }
   if (is.function(bridge)) {
-    # A bridged selector reads its own index's reference distribution, never a curve --
-    # and the registry bars it from gating, so this branch has no gated form.
+    # A bridged selector reads its own index's reference distribution, never a curve.
     resolved <- as_cutoff_record(bridge(cutoff$rate))
     return(spec_cutoff_record(resolved, cutoff, spec_row))
   }
@@ -603,33 +597,15 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
                           grid = cutoff$grid, n_grid = cutoff$n_grid,
                           tie = cutoff$tie, params = cutoff$params, call = call)
   }, value, spec_row, call)
-  if (!is_cier_gate_spec(cutoff$gate)) {
-    return(spec_cutoff_record(resolve(value), cutoff, spec_row))
-  }
-  share <- gate_fallback_share(cutoff)
-  resolved <- gated_cutoff(value, row$flag_direction, cutoff$gate,
-                           tie = if (is_unset(cutoff$tie)) {
-                             cier_flag_ties()[[1L]]
-                           } else {
-                             cutoff$tie
-                           },
-                           resolve = resolve, fallback_share = share, call = call)
-  spec_cutoff_record(resolved, cutoff, spec_row, fallback_share = share)
+  spec_cutoff_record(resolve(value), cutoff, spec_row)
 }
 
 # Turn a resolver record into what every wrapper reads back from a spec: the cutoff, the
-# provenance to record beside it, and the comparator the spec asked for. A cut the gate
-# sent to the percentile fallback records `percentile` and the fallback's share, because
-# that IS what cut -- the gate record is what says the fallback is why.
-spec_cutoff_record <- function(resolved, spec, spec_row, fallback_share = NULL) {
-  fell_back <- isTRUE(resolved$fallback_used)
-  provenance <- if (fell_back) {
-    cutoff_provenance("percentile", fallback_share, gate = resolved$gate)
-  } else {
-    cutoff_provenance(spec_row$provenance, spec$rate, resolved$grid, resolved$n_grid,
-                      gate = resolved$gate)
-  }
-  list(cutoff = resolved$cutoff, provenance = provenance,
+# provenance to record beside it, and the comparator the spec asked for.
+spec_cutoff_record <- function(resolved, spec, spec_row) {
+  list(cutoff = resolved$cutoff,
+       provenance = cutoff_provenance(spec_row$provenance, spec$rate, resolved$grid,
+                                      resolved$n_grid),
        tie = if (is.na(spec$tie)) NULL else spec$tie)
 }
 
@@ -695,13 +671,12 @@ score_only_index <- function(value, row) {
 }
 
 # The cutoff provenance record every cier_index carries: how the cutoff was cut, at what
-# rate, off which sorted curve, and -- for a gated spec -- what the gates made of it. The
-# grid pair defaults to NA because only a selector that walks a curve has one to declare,
-# and `gate` to NULL because only a gated spec has one -- built here rather than inline so
-# a wrapper cannot hand new_cier_index() a record missing half of it.
+# rate, and off which sorted curve. The grid pair defaults to NA because only a selector
+# that walks a curve has one to declare -- built here rather than inline so a wrapper
+# cannot hand new_cier_index() a record missing half of it.
 cutoff_provenance <- function(method, rate, grid = no_grid()$grid,
-                              n_grid = no_grid()$n_grid, gate = NULL) {
-  list(method = method, rate = rate, grid = grid, n_grid = n_grid, gate = gate)
+                              n_grid = no_grid()$n_grid) {
+  list(method = method, rate = rate, grid = grid, n_grid = n_grid)
 }
 
 # The provenance of a wrapper's own cutoff: a literal `cutoff` override is "literal" (no
@@ -725,7 +700,7 @@ new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
   prov <- provenance %||% index_provenance(cutoff, default_method, default_rate)
   new_cier_index(value, flagged, method, cutoff_value, direction,
                  cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie,
-                 grid = prov$grid, n_grid = prov$n_grid, gate = prov$gate)
+                 grid = prov$grid, n_grid = prov$n_grid)
 }
 
 # Flag via apply_flag() then assemble with provenance: the shared flag -> assemble tail
@@ -780,6 +755,5 @@ resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
   flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
   new_cier_index(value, flagged, row$method, cutoff_value, row$flag_direction,
                  cutoff_method = provenance$method, cutoff_rate = provenance$rate,
-                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid,
-                 gate = provenance$gate)
+                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid)
 }

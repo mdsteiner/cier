@@ -63,6 +63,15 @@ test_that("a malformed registry row is a typed state error", {
   bad3 <- cier_cutoff_specs()
   bad3$abstains[[1L]] <- "gave_up"
   expect_error(validate_cier_cutoff_specs(bad3), class = "cier_error_state")
+  # The boolean flag columns and the grid-point floor that hangs off one of them: a flag
+  # that is not a non-missing logical, and a selector claiming a curve it declares no
+  # floor for. Both paths are otherwise unreached by any test in the suite.
+  bad4 <- cier_cutoff_specs()
+  bad4$seeded[bad4$method == "mad"] <- NA
+  expect_error(validate_cier_cutoff_specs(bad4), class = "cier_error_state")
+  bad5 <- cier_cutoff_specs()
+  bad5$supports_grid[bad5$method == "percentile"] <- TRUE
+  expect_error(validate_cier_cutoff_specs(bad5), class = "cier_error_state")
 })
 
 test_that("each selector's declared abstention statuses are the ones it emits", {
@@ -332,15 +341,6 @@ test_that("an unsupported knob is a typed error rather than a silent no-op", {
   expect_error(cier_cutoff("percentile", n_grid = 500L), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", S = 1), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", tie = "loose"), class = "cier_error_input")
-  # `gate` is not a knob a selector declares -- every value-resolvable one is gateable --
-  # so it is refused only where the METHOD bars it (conformal) or has no score shape for
-  # a gate to read (the index-bound pair). `FALSE` is ungated and is always accepted.
-  expect_false(cier_cutoff("percentile", gate = FALSE)$gate)
-  expect_s3_class(cier_cutoff("percentile", gate = TRUE)$gate, "cier_gate_spec")
-  expect_error(cier_cutoff("percentile", gate = "yes"), class = "cier_error_input")
-  expect_error(cier_cutoff("chisq", gate = TRUE), class = "cier_error_input")
-  expect_error(cier_cutoff("conformal", calib = 1:50, gate = TRUE),
-               class = "cier_error_input")
 })
 
 test_that("a curve rule always carries a declared grid, defaulted when unset", {

@@ -175,7 +175,6 @@ subset(thin$cells, index == "cier_longstring" & !eligible)     # every shape rul
 
 Other orchestration:
 \code{\link[=cier_cutoff]{cier_cutoff()}},
-\code{\link[=cier_gate]{cier_gate()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }
 \concept{orchestration}

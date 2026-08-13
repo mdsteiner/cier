@@ -4,11 +4,10 @@
 # selector adds no wrapper argument. The registry (R/cutoff-registry.R) says which
 # knobs each selector accepts; this file enforces it.
 
-new_cier_cutoff_spec <- function(method, rate, rate_arg, tie, grid, n_grid, gate,
-                                 params) {
+new_cier_cutoff_spec <- function(method, rate, rate_arg, tie, grid, n_grid, params) {
   structure(
     list(method = method, rate = rate, rate_arg = rate_arg, tie = tie,
-         grid = grid, n_grid = n_grid, gate = gate, params = params),
+         grid = grid, n_grid = n_grid, params = params),
     class = "cier_cutoff_spec"
   )
 }
@@ -284,68 +283,6 @@ cutoff_spec_tie <- function(row, tie, call) {
   )
 }
 
-# Validate the gate. Gating is a spec field rather than something baked into a selector,
-# so "does gating help?" stays a question you can answer by changing one argument. `FALSE`
-# is ungated; `TRUE` is cier_gate()'s defaults; a cier_gate() spec is those defaults
-# adjusted. One selector is barred from gating permanently rather than merely lacking a
-# gate, and says so.
-cutoff_spec_gate <- function(row, gate, call) {
-  if (is.null(gate) || isFALSE(gate)) {
-    return(FALSE)
-  }
-  if (isTRUE(gate)) {
-    gate <- cier_gate()
-  }
-  if (!is_cier_gate_spec(gate)) {
-    cier_abort(
-      "cier_error_input",
-      c("{.arg gate} must be {.val TRUE}, {.val FALSE}, or a {.fn cier_gate} spec.",
-        "i" = "{.code gate = TRUE} runs {.fn cier_gate}'s defaults; build a spec to \\
-               change which gates run or on what terms."),
-      data = list(arg = "gate", method = row$method, observed = gate), call = call
-    )
-  }
-  if (row$gate_forbidden) {
-    cier_abort(
-      "cier_error_input",
-      c("{.val {row$method}} must never be gated.",
-        "i" = "A shape gate reads the scores being cut to license the cut. That \\
-               conditions the decision on the very data whose coverage is being \\
-               guaranteed and destroys the exchangeability the guarantee rests on, so \\
-               this is permanent rather than not-yet-implemented."),
-      data = list(arg = "gate", method = row$method), call = call
-    )
-  }
-  if (!row$gateable) {
-    cier_abort(
-      "cier_error_input",
-      c("{.val {row$method}} cannot be gated.",
-        "i" = "The gates read the scores being cut, and this rule's cutoff comes from \\
-               a reference distribution that never inspects them -- there is nothing \\
-               for a shape licence to license."),
-      data = list(arg = "gate", method = row$method), call = call
-    )
-  }
-  gate
-}
-
-# The review budget a gated spec's percentile fallback cuts: the caller's `fallback_share`
-# when set, otherwise the SELECTOR's own share when it carries one, otherwise the
-# percentile default. Matching the selector's share is what makes the gated and ungated
-# arms of one call comparable; matching an `alpha` would not, since a calibrated level and
-# a review budget are different quantities and a percentile at `alpha` is neither.
-gate_fallback_share <- function(spec) {
-  spec$gate$fallback_share %||%
-    if (identical(spec$rate_arg, "share")) spec$rate else percentile_default_share()
-}
-
-# The percentile selector's own default share, read off the registry rather than written
-# out again -- print.cier_gate_spec() names the same number before any data is seen, and
-# the two must not be able to disagree.
-percentile_default_share <- function() {
-  .cier_cutoff_specs$default_rate[[match("percentile", .cier_cutoff_specs$method)]]
-}
-
 #' Describe one cutoff rule
 #'
 #' Builds a `cier_cutoff_spec`: a portable description of how to turn per-respondent
@@ -604,17 +541,14 @@ percentile_default_share <- function() {
 #' the number you set: the guarantee is exact only on a calibration sample that is
 #' actually clean, and how clean yours is is not something the method can check.
 #'
-#' Two further things a careful reader should know. First, `"conformal"` at `alpha` and
+#' One further thing a careful reader should know: `"conformal"` at `alpha` and
 #' `"percentile"` at `share = alpha` are near-identical estimators on a continuous score:
 #' the two flag sets agree at Jaccard .75 at n = 200 and .90 at n = 1000, and converge on
 #' identity from there. What conformal buys is not a different cut but a *defensible* one
 #' -- the rank correction and the strict comparator -- which is why it is the rule that
 #' still behaves on an **integer-valued** index (longest string, a run count, whole
 #' seconds), where every other rule here either fits the quantisation lattice or lands its
-#' cut inside a tie block. Second, conformal never takes a shape gate, now or later:
-#' inspecting the scores being cut in order to license the cut conditions the decision on
-#' the very data whose coverage is guaranteed, and there is no exchangeability left after
-#' that. `gate = TRUE` on a conformal spec is a permanent error, not a missing feature.
+#' cut inside a tie block.
 #'
 #' **`share` and `alpha` are different quantities.** `share` is a review budget: the
 #' cutoff is a quantile of *these* scores, so it cuts that share of this sample whatever
@@ -697,14 +631,6 @@ percentile_default_share <- function() {
 #'   straightliners sit exactly: `"inclusive"` flags all 18, `"strict"` flags nobody at
 #'   all. `print()` and `summary()` report that tie mass beside the cutoff, so the choice
 #'   is never silent.
-#' @param gate Whether the cutoff has to be licensed before it stands: `FALSE` / `NULL`
-#'   (default) cuts unconditionally, `TRUE` runs [cier_gate()]'s default gates, and a
-#'   [cier_gate()] spec chooses which run and on what terms. A gate that withholds its
-#'   licence sends the cut to a percentile fallback, which the index records -- see
-#'   `?cier_gate`. The index-bound rules (`"chisq"`, `"mc_null"`) cannot be gated, because
-#'   their cutoff never inspects the score shape there is a licence to give; on
-#'   `"conformal"` gating is an error permanently -- see *What conformal guarantees*
-#'   above.
 #' @param ... Further hyperparameters for `method`. An argument the chosen method does
 #'   not accept is a typed error, never ignored.
 #'
@@ -977,7 +903,7 @@ percentile_default_share <- function() {
 #' secs <- c(420, 412, 505, 388, 470, 401, 440, 415, 380, 460, 95, 47, 88, 110)
 #' cier_total_time(secs, cutoff = cier_cutoff("median_relative", frac = 0.5))
 cier_cutoff <- function(method, share = NULL, alpha = NULL, grid = NULL,
-                        n_grid = NULL, tie = NULL, gate = NULL, ...) {
+                        n_grid = NULL, tie = NULL, ...) {
   call <- rlang::current_env()
   row <- cier_cutoff_spec_row(method, user_only = TRUE, call = call)
   dots <- list(...)
@@ -988,7 +914,7 @@ cier_cutoff <- function(method, share = NULL, alpha = NULL, grid = NULL,
   new_cier_cutoff_spec(
     method = row$method, rate = rate, rate_arg = row$rate_arg,
     tie = cutoff_spec_tie(row, tie, call), grid = grids$grid, n_grid = grids$n_grid,
-    gate = cutoff_spec_gate(row, gate, call), params = params
+    params = params
   )
 }
 
@@ -1139,10 +1065,6 @@ print.cier_cutoff_spec <- function(x, ...) {
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
     if (!is.null(seed_line)) cli::cli_text("{seed_line}")
-    if (is_cier_gate_spec(x$gate)) {
-      cli::cli_text("Gated by {.val {x$gate$stages}}; \\
-                     {.code print()} the {.fn cier_gate} spec for its terms.")
-    }
     cli::cli_alert_info("Pass as {.code cutoff =} to an index or {.fn cier_screen}.")
   })
   cat(lines, sep = "\n")

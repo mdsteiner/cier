@@ -26,10 +26,8 @@
 # sample. The rank-domain rules carry none: a percentile and a conformal quantile are
 # defined on any support, which is exactly why conformal survives on an integer-valued
 # index where the shape selectors do not.
-# `abstains` is the selector's OWN abstention vocabulary --
-# the `status` its resolver reports when it returns no cutoff. It does not list
-# `gate_unavailable`, which belongs to the gated path rather than to any selector: every
-# `gateable` row can raise it, and the gate that could not run is named in the payload.
+# `abstains` is the selector's OWN abstention vocabulary -- the `status` its resolver
+# reports when it returns no cutoff.
 
 .cier_cutoff_specs <- data.frame(
   method = c(
@@ -296,60 +294,6 @@
     FALSE,
     FALSE
   ),
-  # Whether a spec may carry a `gate`. TRUE for every selector a user can name that cuts
-  # from the score vector alone: the gates read those scores, and the stability gate
-  # re-cuts subsamples of them. FALSE for the index-bound pair -- a chi-square or
-  # Monte-Carlo cutoff comes from a reference distribution that never inspects the score
-  # shape, so a shape licence has nothing to license and the stability gate cannot re-cut
-  # it at all -- and for conformal, which is barred outright (see `gate_forbidden`).
-  gateable = c(
-    TRUE,      # percentile
-    FALSE,     # fixed: not user-selectable
-    FALSE,     # chisq: index-bound
-    FALSE,     # mc_null: index-bound
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    FALSE,     # conformal: gate_forbidden
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    FALSE      # literal: not user-selectable
-  ),
-  # Whether gating the selector is barred by the METHOD rather than by anything about how
-  # the gates are wired -- so this column never flips, where `gateable` above is derived.
-  # Conformal is the case: a shape gate reads the evaluation scores to license the cut,
-  # which conditions the decision on the very data whose coverage is guaranteed and
-  # destroys the exchangeability the guarantee rests on. Written here rather than only in
-  # the prose so a later session cannot switch it on without deleting the reason.
-  gate_forbidden = c(
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE
-  ),
   # Suggests package the selector needs, or NA when it is pure base R. A selector with an
   # engine abstains `engine_unavailable` when it is missing rather than erroring, and its
   # degenerate-data abstentions run first -- so an installation without the engine still
@@ -584,8 +528,7 @@ validate_cier_cutoff_specs <- function(x) {
 validate_cier_cutoff_spec_schema <- function(x) {
   required <- c("method", "default_rate", "rate_arg", "params", "required", "input",
                 "direction", "forced_tie", "supports_grid", "min_grid", "seeded",
-                "gateable", "gate_forbidden", "engine", "eligibility", "abstains",
-                "provenance", "user_selectable")
+                "engine", "eligibility", "abstains", "provenance", "user_selectable")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -704,29 +647,11 @@ validate_cier_cutoff_spec_eligibility <- function(x) {
 
 # The boolean columns and the grid-point floor that hangs off one of them.
 validate_cier_cutoff_spec_flags <- function(x) {
-  flags <- c("supports_grid", "seeded", "gateable", "gate_forbidden",
-             "user_selectable")
+  flags <- c("supports_grid", "seeded", "user_selectable")
   for (f in flags) {
     if (anyNA(x[[f]]) || !is.logical(x[[f]])) {
       cier_abort("cier_error_state", "Selector flags must be non-missing logicals.")
     }
-  }
-  # "A gate exists for this selector" and "gating it is barred by the method" cannot both
-  # be true: the pair is what keeps "the gates do not apply here" apart from "never".
-  if (any(x$gateable & x$gate_forbidden)) {
-    cier_abort("cier_error_state",
-               "A selector barred from gating cannot also declare a gate.")
-  }
-  # The gates read the score vector and re-cut subsamples of it, so a selector is gateable
-  # exactly when a user can name it and it resolves from that vector -- unless the method
-  # bars gating outright.
-  gateable <- x$user_selectable & resolvable_from_values(x$input) & !x$gate_forbidden
-  if (!identical(x$gateable, gateable)) {
-    cier_abort(
-      "cier_error_state",
-      "A selector is gateable exactly when a user can name it, it cuts from the score \\
-       vector alone, and its method does not bar gating."
-    )
   }
   # Exactly the curve selectors declare a point floor: one without it would validate
   # `n_grid` against nothing, one with it but no curve would advertise a floor it never

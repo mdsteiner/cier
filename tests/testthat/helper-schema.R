@@ -1,5 +1,5 @@
 # Shared schema assertion for the per-index cier_index contract: every public index
-# wrapper returns the pinned 11-field list with $value (double) / $flagged (logical) of
+# wrapper returns the pinned 10-field list with $value (double) / $flagged (logical) of
 # length n and the registry-declared $method / $direction. Factored so each index test
 # pins its own wrapper's schema in one line (it still calls the wrapper with that
 # index's own fixture, so a wrong method/direction/shape is caught per index). The
@@ -10,8 +10,7 @@ expect_cier_index_schema <- function(out, method, direction, n) {
   expect_type(out, "list")
   expect_identical(names(out),
                    c("value", "flagged", "method", "cutoff", "direction",
-                     "cutoff_method", "cutoff_rate", "tie", "grid", "n_grid",
-                     "gate"))
+                     "cutoff_method", "cutoff_rate", "tie", "grid", "n_grid"))
   expect_type(out$value, "double")
   expect_type(out$flagged, "logical")
   expect_identical(length(out$value), n)
@@ -35,8 +34,5 @@ expect_cier_index_schema <- function(out, method, direction, n) {
   expect_type(out$n_grid, "integer")
   expect_true(is.na(out$grid) || out$grid %in% cier_cutoff_grids())
   expect_identical(is.na(out$grid), is.na(out$n_grid))
-  # No wrapper gates by default, so an ungated call carries no gate record at all. The
-  # gated form is pinned in test-gate.R, where a gate has actually run.
-  expect_null(out$gate)
   invisible(out)
 }

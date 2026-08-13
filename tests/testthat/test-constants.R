@@ -19,8 +19,7 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
   # `engine_unavailable` is the one status that is a property of the installation rather
   # than of the scores: a selector whose Suggests engine is missing declines like any
-  # other cause, and never errors. `gate_unavailable` is its counterpart one layer up --
-  # the gated path could not run a gate, so the compound rule resolved nothing.
+  # other cause, and never errors.
   expect_identical(cier_cutoff_statuses(),
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
                      "no_knee", "zero_scale", "no_finite_values",
@@ -30,7 +29,7 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "no_crossover", "no_calibration", "no_tail",
                      "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
                      "too_few_exceedances", "share_above_threshold", "fit_failed",
-                     "no_changepoint", "no_separation", "gate_unavailable",
+                     "no_changepoint", "no_separation",
                      "insufficient_support_resolution"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
@@ -38,7 +37,7 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   expect_false("alpha_unattainable" %in% cier_cutoff_statuses())
 })
 
-test_that("the eligibility vocabularies are pinned, and split by what they gate", {
+test_that("the eligibility vocabularies are pinned, and split by what they abstain", {
   expect_identical(cier_eligibility_rules(),
                    c("R-SUPPORT", "R-SCALE", "R-CALIB", "R-DIM"))
   expect_identical(cier_eligibility_statuses(),
@@ -50,8 +49,8 @@ test_that("the eligibility vocabularies are pinned, and split by what they gate"
   # +/-Inf cutoff instead, and R-DIM is a property of the design that cier_audit()
   # reports rather than a reason to refuse a threshold. Restating either of those two as
   # an abstention is the mistake the eligibility module exists to prevent.
-  gate_a_cut <- c("insufficient_support_resolution", "zero_scale")
-  expect_true(all(gate_a_cut %in% cier_cutoff_statuses()))
+  abstain_a_cut <- c("insufficient_support_resolution", "zero_scale")
+  expect_true(all(abstain_a_cut %in% cier_cutoff_statuses()))
   expect_false(any(c("alpha_unattainable", "singular_or_illconditioned") %in%
                      cier_cutoff_statuses()))
 })

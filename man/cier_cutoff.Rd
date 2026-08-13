@@ -11,7 +11,6 @@ cier_cutoff(
   grid = NULL,
   n_grid = NULL,
   tie = NULL,
-  gate = NULL,
   ...
 )
 }
@@ -57,15 +56,6 @@ budget puts the longest-string cut on the scale maximum (44), where 18 perfect
 straightliners sit exactly: \code{"inclusive"} flags all 18, \code{"strict"} flags nobody at
 all. \code{print()} and \code{summary()} report that tie mass beside the cutoff, so the choice
 is never silent.}
-
-\item{gate}{Whether the cutoff has to be licensed before it stands: \code{FALSE} / \code{NULL}
-(default) cuts unconditionally, \code{TRUE} runs \code{\link[=cier_gate]{cier_gate()}}'s default gates, and a
-\code{\link[=cier_gate]{cier_gate()}} spec chooses which run and on what terms. A gate that withholds its
-licence sends the cut to a percentile fallback, which the index records -- see
-\code{?cier_gate}. The index-bound rules (\code{"chisq"}, \code{"mc_null"}) cannot be gated, because
-their cutoff never inspects the score shape there is a licence to give; on
-\code{"conformal"} gating is an error permanently -- see \emph{What conformal guarantees}
-above.}
 
 \item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
 not accept is a typed error, never ignored.
@@ -404,17 +394,14 @@ about .023 at 5\% contamination and .003 at 20\%, measured. Conservative, but no
 the number you set: the guarantee is exact only on a calibration sample that is
 actually clean, and how clean yours is is not something the method can check.
 
-Two further things a careful reader should know. First, \code{"conformal"} at \code{alpha} and
+One further thing a careful reader should know: \code{"conformal"} at \code{alpha} and
 \code{"percentile"} at \code{share = alpha} are near-identical estimators on a continuous score:
 the two flag sets agree at Jaccard .75 at n = 200 and .90 at n = 1000, and converge on
 identity from there. What conformal buys is not a different cut but a \emph{defensible} one
 -- the rank correction and the strict comparator -- which is why it is the rule that
 still behaves on an \strong{integer-valued} index (longest string, a run count, whole
 seconds), where every other rule here either fits the quantisation lattice or lands its
-cut inside a tie block. Second, conformal never takes a shape gate, now or later:
-inspecting the scores being cut in order to license the cut conditions the decision on
-the very data whose coverage is guaranteed, and there is no exchangeability left after
-that. \code{gate = TRUE} on a conformal spec is a permanent error, not a missing feature.
+cut inside a tie block.
 
 \strong{\code{share} and \code{alpha} are different quantities.} \code{share} is a review budget: the
 cutoff is a quantile of \emph{these} scores, so it cuts that share of this sample whatever
@@ -656,7 +643,6 @@ with applications to the analysis of comparative genomic hybridization data.
 \seealso{
 Other orchestration:
 \code{\link[=cier_audit]{cier_audit()}},
-\code{\link[=cier_gate]{cier_gate()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }
 \concept{orchestration}

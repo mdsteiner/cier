@@ -11,23 +11,18 @@
 # where no cutoff was asked for; an abstaining resolver still records the strategy it
 # tried. The grid pair is additionally NA for every selector that walks no curve, and for
 # one that abstained before walking.
-# `gate` is NULL unless the spec asked for one, and otherwise carries what each gate said
-# and whether the threshold in hand is the selector's own or the percentile fallback it
-# was sent to. Nothing else records that: a gated fallback cut IS a percentile cut, and
-# `cutoff_method` alone cannot tell it from one that was asked for.
 new_cier_index <- function(value, flagged, method, cutoff, direction,
                            cutoff_method = NA_character_,
                            cutoff_rate = NA_real_, tie = NA_character_,
-                           grid = NA_character_, n_grid = NA_integer_,
-                           gate = NULL) {
+                           grid = NA_character_, n_grid = NA_integer_) {
   validate_new_cier_index(value, flagged, method, cutoff, direction,
-                          cutoff_method, cutoff_rate, tie, grid, n_grid, gate)
+                          cutoff_method, cutoff_rate, tie, grid, n_grid)
   flagged[is.na(value)] <- NA               # abstention: NA value => NA flag
   structure(
     list(value = value, flagged = flagged, method = method,
          cutoff = cutoff, direction = direction,
          cutoff_method = cutoff_method, cutoff_rate = cutoff_rate, tie = tie,
-         grid = grid, n_grid = as.integer(n_grid), gate = gate),
+         grid = grid, n_grid = as.integer(n_grid)),
     class = "cier_index"
   )
 }
@@ -39,8 +34,7 @@ validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
                                     cutoff_rate = NA_real_,
                                     tie = NA_character_,
                                     grid = NA_character_,
-                                    n_grid = NA_integer_,
-                                    gate = NULL) {
+                                    n_grid = NA_integer_) {
   ok <- all(c(
     is.numeric(value),
     is.logical(flagged),
@@ -56,8 +50,7 @@ validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
     is.numeric(n_grid) && length(n_grid) == 1L,
     # Both or neither: a point count with no grid method names no curve, and a method
     # with no count says a curve was walked without saying how much of it.
-    is.na(grid) == is.na(n_grid),
-    is_gate_record(gate)
+    is.na(grid) == is.na(n_grid)
   ))
   if (!ok) {
     cier_abort(
@@ -83,29 +76,6 @@ validate_new_cier_index <- function(value, flagged, method, cutoff, direction,
 is_na_or_label <- function(x, vocabulary) {
   (length(x) == 1L && is.na(x)) ||
     (rlang::is_string(x) && x %in% vocabulary)
-}
-
-# A gate record: absent (no gate was asked for), or every field gate_provenance() fills.
-# Each one is something print() dispatches on, so none may be missing or NA -- an outcome
-# with no `fallback_used` beside it leaves the one fact the record exists to carry
-# unreadable, and an NA outcome would build an index that print() then aborts on.
-is_gate_record <- function(gate) {
-  if (is.null(gate)) {
-    return(TRUE)
-  }
-  # Before any `$`, which errors outright on an atomic vector.
-  if (!is.list(gate)) {
-    return(FALSE)
-  }
-  fallback <- gate$fallback_used
-  all(c(
-    rlang::is_string(gate$outcome),
-    isTRUE(gate$outcome %in% cier_gate_outcomes()),
-    is.character(gate$stages),
-    length(gate$stages) > 0L,
-    is.logical(fallback) && length(fallback) == 1L,
-    !anyNA(fallback)
-  ))
 }
 
 # Respondents sitting exactly ON the cutoff -- the tie mass the comparator decides, and
@@ -286,65 +256,6 @@ cutoff_grid_phrase <- function(x) {
   )
 }
 
-# One gate's verdict in a word. A skipped or unrun gate says so rather than reporting a
-# verdict it never reached -- the same distinction `proceed = NA` carries in R/gate.R. A
-# refusal reached on the data itself is a bare "no"; one reached before the gate got that
-# far names the reason, since "no" and "could not look" are different findings.
-gate_verdict_word <- function(proceed, status) {
-  if (is.na(proceed)) {
-    if (identical(status, "skipped")) "skipped" else "not run"
-  } else if (proceed) {
-    "yes"
-  } else if (identical(status, "ok")) {
-    "no"
-  } else {
-    paste0("no (", status, ")")
-  }
-}
-
-# How the gated path ended, in one clause. The share is named on every fallback branch
-# because the number the index reports is a percentile and the call asked for something
-# else.
-gate_outcome_phrase <- function(gate) {
-  instead <- paste0("; cut the ", format(gate$fallback_share), " percentile instead")
-  switch(
-    gate$outcome,
-    ok = "the cut stands",
-    cut_flags_none = "not run -- the cutoff already flags nobody, and that is kept",
-    no_separable_mode = paste0("no separable careless mode", instead),
-    selector_abstained = paste0("the selector resolved no cutoff", instead),
-    gate_veto = paste0("the flagged tail is too small, or too close to the bulk",
-                       instead),
-    unstable = paste0("the cut did not reproduce under resampling", instead),
-    fallback_unresolved = paste0("no licence, and the ", format(gate$fallback_share),
-                                 " percentile fallback resolved no cutoff either"),
-    gate_unavailable = "a gate could not be run, so no cutoff was resolved",
-    # switch must stay exhaustive over cier_gate_outcomes(); fail loudly.
-    cier_abort(
-      "cier_error_state",
-      "No display phrase for gate outcome {.val {gate$outcome}}.",
-      data = list(arg = "outcome", observed = gate$outcome)
-    )
-  )
-}
-
-# What the gates made of this cut -- NULL when none was asked for. The `fallback_used`
-# half is the part that can be read off nothing else on the record: a gated fallback cut
-# IS a percentile cut, and `cutoff_method` alone cannot tell it from one you asked for.
-gate_phrase <- function(x) {
-  if (!is.list(x$gate)) {
-    return(NULL)
-  }
-  gate <- x$gate
-  # Driven off the record's own stage list rather than one branch per gate, so a gate
-  # added to cier_gate_stages() cannot go missing from print() by omission.
-  verdicts <- vapply(gate$stages, function(stage) {
-    paste(stage, gate_verdict_word(gate[[paste0(stage, "_proceed")]], gate[[stage]]))
-  }, character(1L))
-  sprintf("Gate: %s -- %s.", paste(verdicts, collapse = ", "),
-          gate_outcome_phrase(gate))
-}
-
 # The provenance clauses that qualify the cutoff -- its rate, the curve it was read off --
 # in the order print and summary both render them.
 cutoff_qualifiers <- function(x, d) {
@@ -467,10 +378,6 @@ print.cier_index <- function(x, ...) {
     if (!is.null(method_phrase)) {
       cli::cli_text("Cutoff method: {method_phrase}.")
     }
-    gate <- gate_phrase(x)                           # NULL when no gate was asked for
-    if (!is.null(gate)) {
-      cli::cli_text("{gate}")
-    }
     if (!is.null(cause)) {
       cli::cli_text("Flagged: -- of {n_scored} scored respondent{?s} ({cause}).")
     } else {
@@ -537,10 +444,6 @@ summary.cier_index <- function(object, ...) {
       }
     } else {
       cli::cli_text(paste0(cutoff_inline_phrase(x, paste0(mark, cutoff)), "."))
-    }
-    gate <- gate_phrase(x)                  # NULL when no gate was asked for
-    if (!is.null(gate)) {
-      cli::cli_text("{gate}")
     }
     cli::cli_text("Scored {n_scored} of {n} respondent{?s} ({n_abstain} abstained).")
     if (n_scored > 0L) {

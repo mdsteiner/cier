@@ -5,22 +5,25 @@
 #
 # ---- what an eligibility rule IS ---------------------------------------------
 #
-# A rule is a PRECONDITION ON THE DATA, and is neither an index, nor a cutoff, nor a gate.
-# A gate asks "is a separable careless mode present?" of a score the selector could
-# perfectly well cut; a rule asks whether the cut is DEFINED. Failing one is not evidence
-# about carelessness in either direction -- it is a statement about the design or the
-# scale, not about respondents.
+# A rule is a PRECONDITION ON THE DATA, and is neither an index nor a cutoff. A selector's
+# own abstention is a verdict reached by looking: it ran on scores whose support carries
+# its cut, and reports that this sample has no knee, no gap, no second component. A rule
+# asks the prior question -- whether the cut is DEFINED here at all -- and is answered from
+# the support and the scale before any selector runs. Failing one is not evidence about
+# carelessness in either direction: it is a statement about the design or the scale, not
+# about respondents.
 #
-# A rule kernel is PURE, exactly as a selector or gate kernel is: it validates nothing,
-# raises no condition, and returns
+# A rule kernel is PURE, exactly as a selector kernel is: it validates nothing, raises no
+# condition, and returns
 #
 #   list(rule, eligible, status, diagnostics)
 #
 #     eligible  TRUE   the cell is well defined
 #               FALSE  it is not, and `status` names why
 #               NA     the rule was NOT EVALUATED -- its input was not supplied (no
-#                      calibration sample, no item count). As with a gate's NA licence,
-#                      this is the absence of a verdict rather than a verdict of no.
+#                      calibration sample, no item count). The absence of a verdict
+#                      rather than a verdict of no -- the doctrine `value = NA` forces
+#                      `flagged = NA` by.
 #
 # ---- the four rules ----------------------------------------------------------
 #

@@ -151,7 +151,7 @@ mixture_crossover <- function(values, direction = cier_flag_directions()[[1L]],
   fit_values <- finite
   if (is.finite(max_n) && n_used > max_n) {
     # The kernel's only RNG use, and it goes through the shared draw so its seed
-    # discipline cannot drift from the BIC gate's. Nothing below the cap touches the RNG.
+    # discipline is stated in one place. Nothing below the cap touches the RNG.
     fit_values <- finite[capped_fit_draw(n_used, max_n, seed)]
     # Only reachable when more than `max_n` scores tie at one value: the column has two
     # components, the capped slice of it does not.
