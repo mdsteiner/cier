@@ -42,13 +42,13 @@
 #
 # ---- the substantive case ----------------------------------------------------
 #
-# On an integer-valued index the curvature and mixture selectors are ineligible BY DESIGN,
-# not by accident. With 8 distinct values the second difference of the sorted curve is
-# dominated by the quantisation lattice, so a "knee" is a tie-block artefact rather than a
-# break in the data; a two-component Gaussian mixture on a score with a handful of atoms
-# fits the atoms. Conformal survives there precisely because it is rank-based, and that is
-# a finding rather than a footnote. Measured across the study corpus: longest string takes
-# 8 to 45 distinct values where every continuous index takes 317 to 2477.
+# On an integer-valued index the shape selectors are ineligible BY DESIGN, not by accident.
+# With 8 distinct values the second difference of the sorted curve is dominated by the
+# quantisation lattice, so a "knee" is a tie-block artefact rather than a break in the
+# data, and the widest spacing is a multiple of the lattice step rather than a space the
+# careless left behind them. Conformal survives there precisely because it is rank-based,
+# and that is a finding rather than a footnote. Measured across the study corpus: longest
+# string takes 8 to 45 distinct values where every continuous index takes 317 to 2477.
 
 # rule -> the status a failure reports. Frozen, and deliberately reusing two statuses the
 # package already owns (see the header).
@@ -105,8 +105,8 @@ eligibility_verdict <- function(rule, eligible, diagnostics = list()) {
 # ---- the four rule kernels ---------------------------------------------------
 
 # R-SUPPORT. Whether the score's support is finely enough resolved for a rule that reads
-# the SHAPE of the distribution -- a curve's bend, a histogram's valley, a mixture's
-# crossover. The two clauses carry different content:
+# the SHAPE of the distribution -- a curve's bend, a spacing in the tail. The two clauses
+# carry different content:
 #
 #   >= 20 distinct values     the lattice must be finer than the shape being read (see the
 #                             header for what happens when it is not).
@@ -232,8 +232,8 @@ cell_eligibility_rules <- function(index = NULL, selector = NULL) {
 }
 
 # The same union over rules ALREADY read off the registries. Split out for cier_audit(),
-# which walks every cell of a 15 x 17 grid and would otherwise re-read (and re-validate)
-# both registries once per cell for two lookups that only vary by row.
+# which walks every cell of the index x selector grid and would otherwise re-read (and
+# re-validate) both registries once per cell for two lookups that only vary by row.
 #
 # intersect() both de-duplicates a rule the two sides share and restores the frozen order,
 # so a cell's verdicts are reported in one order whatever the registries say.
@@ -299,8 +299,9 @@ cell_verdict <- function(verdicts) {
 
 # Why a structurally ineligible cut gave up, in the same shape -- and off the same
 # `diagnostics` list -- as any selector's own abstention cause. Written once here rather
-# than ten times, because no selector should be spelling a rule it merely carries. Which
-# clause bound decides the counts, so print() renders the pair that actually failed.
+# than once per R-SUPPORT carrier, because no selector should be spelling a rule it merely
+# carries. Which clause bound decides the counts, so print() renders the pair that actually
+# failed.
 support_abstention_cause <- function(diagnostics) {
   coarse <- diagnostics$n_distinct < diagnostics$min_distinct
   list(
@@ -311,10 +312,10 @@ support_abstention_cause <- function(diagnostics) {
       "too few scores reach the upper decile"
     },
     hint = "This rule reads the SHAPE of the score distribution -- a curve's bend, a
-            histogram's valley, a mixture's crossover. On a support this coarse the shape
-            is the response lattice, so the cut would be a tie-block artefact rather than
-            a break in the data. Cut a rank-based rule instead (`conformal`, or a `share`
-            percentile), which is defined on any support.",
+            spacing in the tail. On a support this coarse the shape is the response
+            lattice, so the cut would be a tie-block artefact rather than a break in the
+            data. Cut a rank-based rule instead (`conformal`, or a `share` percentile),
+            which is defined on any support.",
     count = if (coarse) {
       list(n_used = diagnostics$n_distinct, n_required = diagnostics$min_distinct)
     } else {

@@ -203,8 +203,7 @@ saturation_pct <- function(n_flagged, n_scored) {
 # respondents. A true-majority low-quality panel should still be flagged; what the
 # diagnostic catches is the strongly bimodal sample where the cut lands at or below the
 # careful bulk. Shared by the selectors that place their own cut from the shape of the
-# scores -- the two knees and the mixture crossover -- since every one of them can land
-# there.
+# scores -- the two knees and the widest gap -- since every one of them can land there.
 #
 # The rate is counted through the SAME comparator apply_flag() will use -- a tie mass on
 # the cutoff is exactly what saturates it, so assuming `>=` would report a majority the
@@ -243,6 +242,28 @@ warn_saturated_cutoff <- function(cutoff, finite, direction, what, tie, call) {
 # apply_flag() produces flags, so the abstention doctrine lives in one place. The two
 # record helpers below turn a kernel result into the record the resolution layer reads;
 # has_engine() is the seam an engine-backed kernel asks before reaching for its engine.
+#
+# WHERE A KERNEL MUST ABSTAIN THOUGH THE PUBLISHED RULE RETURNS A NUMBER. A selector's
+# job is to answer "where is the cut", and an algorithm that always answers is not
+# thereby always right. Three cases decided this way, kept because the reasoning is
+# general and the next selector will meet it again:
+#
+#   * An iterative fit that exhausts its iteration budget has landed wherever the last
+#     sweep left it. That cutoff is a function of the budget rather than of the sample,
+#     so it is an abstention even where the study-side original substitutes the last
+#     iterate.
+#   * A rule looking for a boundary between two fitted components must abstain when
+#     there is no boundary -- one component containing the other rather than sitting
+#     beside it. Substituting something nearby (an inter-mean midpoint) reports a
+#     quantity that is not the one the rule is defined as, and hides the finding: these
+#     scores hold no separable careless group.
+#   * A rule that PRESUPPOSES two classes and always finds a boundary between them
+#     answers "if these scores are two groups, the boundary is here" -- never "these
+#     scores are two groups". On a clean unimodal sample such a rule cuts near the
+#     middle and flags roughly half, and it is right to, because the question it was
+#     asked has an answer there. What it cannot do is carry the second question, and no
+#     amount of downstream reporting repairs a rule whose output does not mean what its
+#     reader takes it to mean.
 
 # The record an abstaining selector returns. `cutoff = NA` forces every flag to NA, and
 # the grid pair is empty because a selector that resolved nothing walked no curve it can
@@ -256,16 +277,6 @@ abstain_record <- function() {
 kernel_record <- function(result) {
   list(cutoff = result$cutoff, grid = result$diagnostics$grid,
        n_grid = result$diagnostics$n_grid)
-}
-
-# The index positions a kernel that caps its fit sample fits on: a seeded simple random
-# subsample of `max_n` of the `n_used` finite scores, sorted. Named once rather than
-# written into the kernel that caps, because the part that must not drift is the RNG
-# discipline -- with_local_seed() leaves the caller's `.Random.seed` byte-identical, and
-# `seed = NULL` passes through to the ambient stream. A caller keeps its own guard for a
-# slice that comes out constant: the abstention is the caller's, the draw is not.
-capped_fit_draw <- function(n_used, max_n, seed) {
-  with_local_seed(seed, function() sort(sample.int(n_used, as.integer(max_n))))
 }
 
 # Whether a selector's Suggests engine is installed. One named seam rather than a bare
@@ -307,7 +318,7 @@ warn_selector_abstention <- function(what, cause, status, call) {
 #
 # It wraps here rather than inside each kernel because a kernel is the PUBLISHED ALGORITHM,
 # and declining to run it on data it is perfectly well defined for is cier's policy, not
-# Rosner's or Otsu's -- the kernels are what the oracles pin, and they should keep saying
+# Satopaa's or Dixon's -- the kernels are what the oracles pin, and they should keep saying
 # what the paper says. spec_cutoff() is also the only place a SELECTOR meets an INDEX,
 # which is what an eligibility rule is about: R/eligibility.R's rules describe cells.
 #
@@ -484,10 +495,10 @@ resolve_cutoff_record <- function(values = NULL, direction = "upper",
   }
   # A level the caller did not name falls back to the SELECTOR's own, read off the registry
   # rather than from a literal in this signature: one shared default cannot be right for
-  # percentile (0.05), chisq (0.001), gpd (0.01) and locfdr (0.2) at once, and a signature
-  # default silently overrides the registry row that is supposed to be the single source of
-  # truth. NA (a rate-free selector, or a spec carrying none) stays NA, which every
-  # resolver reads through is_unset() as "use my own default".
+  # percentile (0.05) and chisq (0.001) at once, and a signature default silently overrides
+  # the registry row that is supposed to be the single source of truth. NA (a rate-free
+  # selector, or a spec carrying none) stays NA, which every resolver reads through
+  # is_unset() as "use my own default".
   rate <- .cier_cutoff_specs$default_rate[[match(method, .cier_cutoff_specs$method)]]
   as_cutoff_record(
     resolver(list(values = values, direction = direction, share = share %||% rate,

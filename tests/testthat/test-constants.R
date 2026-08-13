@@ -5,9 +5,7 @@ test_that("cutoff-method vocabulary is the selector registry, in its order", {
   # the registry describes, so cier_cutoff() and resolve_cutoff() dispatch off one list.
   expect_identical(cier_cutoff_methods(),
                    c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle",
-                     "mad", "adjbox", "mixture", "conformal", "triangle", "otsu",
-                     "max_gap", "gesd", "gpd", "pelt", "locfdr", "median_relative",
-                     "literal"))
+                     "mad", "adjbox", "conformal", "max_gap", "literal"))
   expect_identical(cier_cutoff_methods(), cier_cutoff_specs()$method)
 })
 
@@ -25,11 +23,7 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
                      "no_knee", "zero_scale", "no_finite_values",
                      "nonpositive_median", "too_few_items", "too_few_complete",
                      "too_few_varying", "degenerate_null", "no_null",
-                     "engine_unavailable", "constant_subsample", "not_converged",
-                     "no_crossover", "no_calibration", "no_tail",
-                     "non_finite_variance", "no_gap", "tied_gap", "no_outlier",
-                     "too_few_exceedances", "share_above_threshold", "fit_failed",
-                     "no_changepoint", "no_separation",
+                     "engine_unavailable", "no_calibration", "no_gap", "tied_gap",
                      "insufficient_support_resolution"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining
@@ -53,14 +47,6 @@ test_that("the eligibility vocabularies are pinned, and split by what they absta
   expect_true(all(abstain_a_cut %in% cier_cutoff_statuses()))
   expect_false(any(c("alpha_unattainable", "singular_or_illconditioned") %in%
                      cier_cutoff_statuses()))
-})
-
-test_that("the PELT penalty vocabulary offers only self-valued criteria", {
-  # Element [1] is the default. Every entry fixes its own penalty value; "Manual" and
-  # "Asymptotic" need one supplied and "CROPS" returns a range rather than a
-  # segmentation, so none of the three is a rule cier could dispatch.
-  expect_identical(cier_cutoff_penalties(),
-                   c("MBIC", "SIC", "BIC", "AIC", "Hannan-Quinn"))
 })
 
 test_that("the curve-shape vocabulary defaults to the right-skewed C/IER shape", {

@@ -46,7 +46,7 @@ index warns. An all-\code{NA} row abstains (\code{value} and \code{flagged} are 
 \strong{This score is a run length, so it takes few distinct values} -- 8 to 45 across
 published datasets, where a continuous C/IER index takes hundreds. A cutoff rule that
 reads the \emph{shape} of the score distribution has nothing to read on a support that
-coarse, so \code{\link[=cier_cutoff]{cier_cutoff()}}\code{("kneedle")}, \code{("mixture")}, \code{("chord")} and their siblings
+coarse, so \code{\link[=cier_cutoff]{cier_cutoff()}}\code{("kneedle")}, \code{("chord")}, \code{("max_gap")} and their siblings
 often abstain here -- by design rather than by accident, and depending on the sample:
 on \code{bfi_careless} the score takes 15 distinct values over the first 120 respondents and
 25 over all 394, and only the second clears the rule. Cutting by rank always works:

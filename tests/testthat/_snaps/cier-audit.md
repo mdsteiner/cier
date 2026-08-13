@@ -36,8 +36,8 @@
         Score each same-format block in its own call to keep every index on the
           format it was validated for.
       
-      Cutoff rules (index x selector): 152 cells over 11 indices.
-        15 eligible, 15 ruled out, 122 undecided.
+      Cutoff rules (index x selector): 71 cells over 11 indices.
+        11 eligible, 8 ruled out, 52 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 120 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -79,8 +79,8 @@
         cier_page_time             no -- needs page times (page_seconds = NULL)
         cier_attention             no -- needs attention checks (checks = NULL)
       
-      Cutoff rules (index x selector): 167 cells over 12 indices.
-        19 eligible, 0 ruled out, 148 undecided.
+      Cutoff rules (index x selector): 79 cells over 12 indices.
+        15 eligible, 0 ruled out, 64 undecided.
         Undecided: two of the four structural rules read the scores, and nothing has
           been scored yet. Score with `cutoff = "none"` and pass the values back as
           `scores`, or read `$design` off a cier_screen().
@@ -116,8 +116,8 @@
         cier_page_time             no -- needs page times (page_seconds = NULL)
         cier_attention             no -- needs attention checks (checks = NULL)
       
-      Cutoff rules (index x selector): 167 cells over 12 indices.
-        17 eligible, 15 ruled out, 135 undecided.
+      Cutoff rules (index x selector): 79 cells over 12 indices.
+        13 eligible, 8 ruled out, 58 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 30 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -168,8 +168,8 @@
         Fix the `items` frame before screening: an index blocked by metadata raises a
           typed error rather than being skipped.
       
-      Cutoff rules (index x selector): 110 cells over 8 indices.
-        10 eligible, 15 ruled out, 85 undecided.
+      Cutoff rules (index x selector): 51 cells over 8 indices.
+        7 eligible, 8 ruled out, 36 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 30 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by

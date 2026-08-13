@@ -5,8 +5,7 @@
 # order. The registry validates this list against itself, so the two cannot drift.
 cier_cutoff_methods <- function() {
   c("percentile", "fixed", "chisq", "mc_null", "chord", "kneedle", "mad", "adjbox",
-    "mixture", "conformal", "triangle", "otsu", "max_gap", "gesd", "gpd", "pelt",
-    "locfdr", "median_relative", "literal")
+    "conformal", "max_gap", "literal")
 }
 
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
@@ -34,6 +33,11 @@ cier_cutoff_rate_args <- function() {
 # selector's Suggests engine is absent (never an error -- an uninstalled package is a
 # reason not to evaluate anyone, not a reason to stop).
 #
+# `no_finite_values` and `nonpositive_median` belong to no registry row: they are
+# resolve_median_cutoff()'s, and that resolver serves cier_total_time()'s `frac_median`
+# argument directly rather than through the selector registry. A status is listed here
+# because some resolver can raise it, not because some selector declares it.
+#
 # Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
 # +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
 # non-abstaining "flags nobody" outcome indistinguishable from the abstentions.
@@ -41,10 +45,8 @@ cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "no_null",
-    "engine_unavailable", "constant_subsample", "not_converged", "no_crossover",
-    "no_calibration", "no_tail", "non_finite_variance", "no_gap", "tied_gap",
-    "no_outlier", "too_few_exceedances", "share_above_threshold", "fit_failed",
-    "no_changepoint", "no_separation", "insufficient_support_resolution")
+    "engine_unavailable", "no_calibration", "no_gap", "tied_gap",
+    "insufficient_support_resolution")
 }
 
 # The four frozen structural rules that decide whether an (index x selector) cell is well
@@ -95,14 +97,6 @@ cier_design_causes <- function() {
   c("ok", "payload", "backend_limit", "metadata")
 }
 
-# The penalties the PELT segmentation may be run under -- the information criteria that
-# need no penalty VALUE from the caller, so cier never has to invent one. "SIC" and "BIC"
-# are two names for the same 2 log(n) penalty. Element [1] is the default: MBIC
-# (Zhang & Siegmund 2007) over-segments least on a long sorted curve.
-cier_cutoff_penalties <- function() {
-  c("MBIC", "SIC", "BIC", "AIC", "Hannan-Quinn")
-}
-
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
 # vector the two are which END the knee is sought at: the convex reading reflects the
 # curve through the centre of the unit square and lands the knee near the top (measured
@@ -151,11 +145,13 @@ cier_flag_ties <- function() {
 # Cutoff provenance recorded on each cier_index: how the cutoff in hand was cut, in the
 # vocabulary print / summary render. One label per selector (cier_cutoff_specs()
 # validates that), except "fixed", which splits by what its level meant -- a fraction of
-# the item count or a literal count. `NA` = no provenance (score-only mode).
+# the item count or a literal count, and "median_relative", which is no selector at all:
+# cier_total_time()'s `frac_median` resolves its own cutoff and records it under this
+# label. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "chord", "kneedle", "mad", "adjbox", "mixture", "conformal",
-    "triangle", "otsu", "max_gap", "gesd", "gpd", "pelt", "locfdr", "literal")
+    "median_relative", "chord", "kneedle", "mad", "adjbox", "conformal",
+    "max_gap", "literal")
 }
 
 # How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;

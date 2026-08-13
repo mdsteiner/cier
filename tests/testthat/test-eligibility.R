@@ -223,16 +223,12 @@ test_that("a cell's rules are the union of the index's and the selector's", {
   # matrix is the product of the two.
   expect_identical(cell_eligibility_rules(selector = "kneedle"), "R-SUPPORT")
   expect_identical(cell_eligibility_rules(selector = "mad"), "R-SCALE")
-  expect_identical(cell_eligibility_rules(selector = "locfdr"),
-                   c("R-SUPPORT", "R-SCALE"))
   expect_identical(cell_eligibility_rules(selector = "conformal"), "R-CALIB")
   expect_identical(cell_eligibility_rules(selector = "percentile"), character(0))
   expect_identical(cell_eligibility_rules(index = "cier_mahalanobis"), "R-DIM")
   expect_identical(cell_eligibility_rules(index = "cier_irv"), character(0))
-  expect_identical(
-    cell_eligibility_rules(index = "cier_mahalanobis", selector = "locfdr"),
-    c("R-SUPPORT", "R-SCALE", "R-DIM")
-  )
+  # Every selector now carries at most one rule, so a two-rule cell is always an index
+  # rule meeting a selector rule -- which is what the Mahalanobis crosses below are.
   # Frozen order, whatever order the registries name them in, and no rule twice.
   expect_identical(cell_eligibility_rules(index = "cier_mahalanobis",
                                           selector = "kneedle"),
@@ -359,11 +355,11 @@ test_that("study plan §D4's eligibility matrix is what the module produces", {
     }
   }
   # The headline, stated once rather than left implicit in the marks above: on the SAME
-  # scores the curvature and mixture selectors are ineligible and the rank-based one is
-  # not. That contrast is the finding, so it is asserted rather than derived.
+  # scores the shape selectors are ineligible and the rank-based one is not. That
+  # contrast is the finding, so it is asserted rather than derived.
   expect_identical(status_of("cier_longstring", "kneedle"),
                    "insufficient_support_resolution")
-  expect_identical(status_of("cier_longstring", "mixture"),
+  expect_identical(status_of("cier_longstring", "max_gap"),
                    "insufficient_support_resolution")
   expect_identical(status_of("cier_longstring", "chord"),
                    "insufficient_support_resolution")

@@ -110,7 +110,7 @@ ref_cell_status <- function(rules, values = NULL, n = NULL, k = NULL,
 
 # ---- study plan §D4's eligibility matrix, transcribed -----------------------
 #
-# The deliverable itself: the six confirmatory selectors against the index rows the plan
+# The deliverable itself: the confirmatory selectors against the index rows the plan
 # names, with its own marks. What each mark means, in the plan's words:
 #
 #   "check"    eligible
@@ -118,18 +118,23 @@ ref_cell_status <- function(rules, values = NULL, n = NULL, k = NULL,
 #              data (the plan writes the binding rule beside the mark)
 #   "cross"    ineligible BY DESIGN: no data of this kind can make the cell well defined
 #
-# `longstring_max x kneedle` and `longstring_max x mixture` are the two crosses, and they
-# are the study's headline. `longstring_max x conformal` is the check beside them -- the
-# only rank-based member of the panel survives exactly where the shape methods die.
+# `longstring_max x kneedle` is the cross, and it is the study's headline;
+# `longstring_max x conformal` is the check beside it -- the only rank-based member of
+# the panel survives exactly where the shape methods die.
+#
+# The plan marked a mixture-crossover column too, and it is not transcribed here: the
+# package ships no mixture selector, so the cell it marked does not exist to be checked.
+# That is a narrowing of the transcription to the selectors in the package, not a
+# disagreement with the source -- every mark below is the plan's, unchanged.
 REF_D4_MATRIX <- rbind(
   c(index = "continuous", kneedle = "check", mad = "check", adjbox = "check",
-    mixture = "check", conformal = "check"),
+    conformal = "check"),
   c(index = "cier_psychsyn", kneedle = "warn", mad = "warn", adjbox = "warn",
-    mixture = "warn", conformal = "warn"),
+    conformal = "warn"),
   c(index = "cier_longstring", kneedle = "cross", mad = "warn", adjbox = "warn",
-    mixture = "cross", conformal = "check"),
+    conformal = "check"),
   c(index = "cier_mahalanobis", kneedle = "warn", mad = "warn", adjbox = "warn",
-    mixture = "warn", conformal = "warn")
+    conformal = "warn")
 )
 
 # The indices the plan's "continuous" row stands for, in cier's names. `rpr` is the

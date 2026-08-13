@@ -123,7 +123,7 @@ cier_lazr <- function(responses, share = NULL, cutoff = NULL,
   chord_row <- if (use_chord) cier_cutoff_spec_row("chord")
   grids <- if (use_chord) {
     # No `params`: chord takes no hyperparameters, so nothing can raise its grid floor.
-    cutoff_spec_grid(chord_row, grid, n_grid, list(), call)
+    cutoff_spec_grid(chord_row, grid, n_grid, call)
   } else {
     no_grid()
   }

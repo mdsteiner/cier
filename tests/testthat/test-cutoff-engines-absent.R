@@ -19,23 +19,12 @@
 # engine-backed selector fails the coverage check below until it is listed.
 engine_traps <- function() {
   list(
-    robustbase = list(mc = function(...) stop("engine touched")),
-    evd = list(fpot = function(...) stop("engine touched")),
-    changepoint = list(cpt.mean = function(...) stop("engine touched"),
-                       cpts = function(...) stop("engine touched")),
-    locfdr = list(locfdr = function(...) stop("engine touched"))
+    robustbase = list(mc = function(...) stop("engine touched"))
   )
 }
 
 engine_fixtures <- function() {
-  withr::with_seed(20260808L, {
-    list(
-      adjbox = as.numeric(1:200),
-      gpd = stats::rexp(400L, rate = 2),
-      pelt = c(stats::rnorm(300L), stats::rnorm(30L, 4)),
-      locfdr = c(stats::rnorm(400L), stats::rnorm(60L, 4))
-    )
-  })
+  list(adjbox = as.numeric(1:200))
 }
 
 # Replace every engine binding with a trap, for the duration of the caller's frame.
@@ -99,13 +88,7 @@ test_that("the degenerate-data abstentions still run first, and under their own 
   local_engines_trapped()
   cases <- list(
     list(method = "adjbox", values = as.numeric(1:4), status = "too_few_scores"),
-    list(method = "adjbox", values = rep(3, 20L), status = "constant_scores"),
-    list(method = "gpd", values = as.numeric(1:20), status = "too_few_scores"),
-    list(method = "gpd", values = rep(3, 200L), status = "constant_scores"),
-    list(method = "pelt", values = as.numeric(1:9), status = "too_few_scores"),
-    list(method = "pelt", values = rep(3, 40L), status = "constant_scores"),
-    list(method = "locfdr", values = as.numeric(1:20), status = "too_few_scores"),
-    list(method = "locfdr", values = rep(3, 400L), status = "constant_scores")
+    list(method = "adjbox", values = rep(3, 20L), status = "constant_scores")
   )
   for (case in cases) {
     w <- tryCatch(
@@ -128,8 +111,8 @@ test_that("the registry declares an engine exactly where a selector can abstain 
   # The invariant the registry validates, from the other side: an abstention with no
   # engine could never fire.
   bad <- specs
-  bad$abstains[bad$method == "otsu"] <-
-    paste0(bad$abstains[bad$method == "otsu"], ";engine_unavailable")
+  bad$abstains[bad$method == "max_gap"] <-
+    paste0(bad$abstains[bad$method == "max_gap"], ";engine_unavailable")
   expect_error(validate_cier_cutoff_specs(bad), class = "cier_error_state")
 })
 
@@ -146,12 +129,12 @@ test_that("a screen survives an installation with none of the engines", {
   local_engines_trapped()
   screen <- suppressWarnings(
     cier_screen(resp, items, methods = c("cier_lazr", "cier_longstring"), seed = 1,
-                cutoff = cier_cutoff("pelt"))
+                cutoff = cier_cutoff("adjbox"))
   )
   expect_s3_class(screen, "cier_screen")
   for (index in screen$indices) {
     expect_identical(index$cutoff, NA_real_)
-    expect_identical(index$cutoff_method, "pelt")   # the strategy it TRIED is kept
+    expect_identical(index$cutoff_method, "adjbox") # the strategy it TRIED is kept
     expect_true(all(is.na(index$flagged)))
     expect_false(is_score_only(index))
   }

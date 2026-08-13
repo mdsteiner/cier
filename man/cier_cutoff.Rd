@@ -16,23 +16,20 @@ cier_cutoff(
 }
 \arguments{
 \item{method}{Cutoff method: one of \code{"percentile"}, \code{"chisq"}, \code{"mc_null"},
-\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"}, \code{"conformal"},
-\code{"triangle"}, \code{"otsu"}, \code{"max_gap"}, \code{"gesd"}, \code{"gpd"}, \code{"pelt"}, \code{"locfdr"},
-\code{"median_relative"} (see the table under \emph{Details}).}
+\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"conformal"}, \code{"max_gap"}
+(see the table under \emph{Details}).}
 
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
-Accepted by \code{"percentile"} (\code{0.05} by default) and \code{"gpd"} (\code{0.01}), which cuts the
-same kind of budget through a fitted tail instead of an order statistic.}
+Accepted by \code{"percentile"} (\code{0.05} by default), and by no other method: it is the
+only rule here that cuts a budget rather than reading a level or a shape.}
 
 \item{alpha}{Calibrated level for a reference distribution, a number in \verb{(0, 1)}.
-Accepted by \code{"chisq"} (\code{0.001} by default), \code{"mc_null"} (\code{0.05}), \code{"conformal"}
-(\code{0.05}), \code{"gesd"} (\code{0.05}) and \code{"locfdr"} (\code{0.2} -- a local false-discovery rate,
-which bounds the careful share of the \emph{flagged} set rather than a false-positive
-rate; see the bullet under \emph{Details}).}
+Accepted by \code{"chisq"} (\code{0.001} by default), \code{"mc_null"} (\code{0.05}) and \code{"conformal"}
+(\code{0.05}).}
 
 \item{grid}{Which sorted score curve a curve rule walks: \code{"all"} every finite score
 (default), \code{"unique"} the distinct scores, \code{"thin"} \code{n_grid} evenly spaced ranks.
-Accepted by \code{"chord"}, \code{"kneedle"}, \code{"triangle"}, \code{"max_gap"} and \code{"pelt"}; on any
+Accepted by \code{"chord"}, \code{"kneedle"} and \code{"max_gap"}; on any
 other method it is a typed error, since there is no curve to grid.}
 
 \item{n_grid}{Points to thin to, a whole number. Meaningful only with
@@ -40,9 +37,8 @@ other method it is a typed error, since there is no curve to grid.}
 error rather than a knob that does nothing. Thinning a curve with fewer than \code{n_grid}
 scores keeps all of them, and the realised point count -- not the request -- is what
 the index records. The floor is the rule's own, not a shared number: 3 for \code{"chord"},
-4 for \code{"kneedle"} and \code{"max_gap"}, 8 for \code{"triangle"}, and for \code{"pelt"} twice
-\code{minseglen} (10 at its default) -- below it the rule could only ever abstain, so the
-spec is refused rather than built.}
+4 for \code{"kneedle"} and \code{"max_gap"} -- below it the rule could only ever abstain, so
+the spec is refused rather than built.}
 
 \item{tie}{How a respondent sitting exactly \emph{on} the cutoff is treated:
 \code{"inclusive"} flags them (\code{>=} / \code{<=}), \code{"strict"} does not (\code{>} / \code{<}). \code{NULL}
@@ -60,8 +56,6 @@ is never silent.}
 \item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
 not accept is a typed error, never ignored.
 \itemize{
-\item \code{"median_relative"} takes \code{frac}, the multiplier on the sample median (a number in
-\verb{(0, 1]}, \code{0.5} by default).
 \item \code{"kneedle"} takes \code{S}, the sensitivity (a non-negative number, \code{1} by default --
 the drop a candidate knee must take, in grid steps, before it counts, so a larger
 \code{S} skips candidates a smaller one accepts); \code{spar}, the smoothing bandwidth
@@ -78,20 +72,6 @@ number, \code{3.5} by default; a negative one would put an upper fence \emph{bel
 median, and \code{0} puts it exactly on the median, which flags half the sample).
 \item \code{"adjbox"} takes \code{k}, the whisker multiplier (a non-negative number, \code{1.5} by
 default -- the standard whisker; \code{3} is the conventional "extreme" fence).
-\item \code{"mixture"} takes \code{pi_low}, the weight the EM \emph{starts} the low (careful) component
-at (a number in \verb{(0, 1)}, \code{0.8} by default). It is a starting point rather than a
-contamination prior the cutoff inherits, and where the scores hold two separable
-components it moves the crossover not at all -- but on a bulk with nothing to
-separate it moves how often the rule declines (measured over 200 clean normal
-samples of n = 1000: no crossover found in 73\% of them at \code{pi_low = 0.5} and 62\% at
-\code{0.99}), which is why it is an argument and not a constant. It also takes
-\code{max_iter}, the sweeps allowed before the fit counts as not having converged
-(\code{1000}), and \code{rel_tol}, the relative log-likelihood change it converges at
-(\code{1e-10}). \code{max_n} and \code{seed} fit a random subsample of at most \code{max_n} scores and
-apply the resulting cutoff to all of them; there is no cap by default, and setting
-one is a declared sensitivity variant rather than a speed-up -- the crossover sits
-in the dense middle of the scores, so refitting it on a subsample moves it across
-many respondents.
 \item \code{"conformal"} takes \code{calib}, and cannot be built without it: the same index's
 scores on a \strong{separate}, presumed-clean sample (a numeric vector; \code{NA}s are
 dropped). Score that sample with \code{cutoff = "none"} and pass its \verb{$value}. It must be
@@ -101,36 +81,9 @@ is why one spec cuts one index. With fewer than \code{1 / alpha - 1} finite cali
 scores no order statistic carries a tail as small as \code{alpha}; the cutoff is then
 \code{Inf} (or \code{-Inf} on a lower-tail index) and flags nobody, which is the honest answer
 rather than an abstention, and cier warns and says how many scores the level needs.
-\item \code{"triangle"} takes \code{nbins}, the number of equal-width histogram bins (a whole number
-of at least 3). \code{NULL} by default, which takes Sturges' count with a floor of eight
-and a cap at the number of scores counted. It is the rule's resolution, and it moves
-the cut -- see the bullet above.
 \item \code{"max_gap"} takes \code{region}, the fraction of the sorted scores searched from the
 suspicious end (a number in \verb{(0, 1]}, \code{0.5} by default; \code{1} searches the whole
 distribution for the globally widest spacing).
-\item \code{"gesd"} takes \code{max_out}, the most respondents the test is allowed to flag (a
-positive whole number). \code{NULL} by default, which is a tenth of the sample -- a
-budget, not a level, and worth setting on purpose.
-\item \code{"gpd"} takes \code{u_prob}, the quantile the tail model is fitted above (a number in
-\verb{(0, 1)}, \code{0.90} by default). It is the rule's load-bearing choice, not a tuning
-detail: everything estimated is conditional on it, and it has to be picked before
-the estimate that would tell you where to pick it. The rule declines when fewer
-than fifteen scores lie past it, and when \code{share} is at least as wide as the tail
-it leaves.
-\item \code{"pelt"} takes \code{penalty}, the information criterion the segmentation pays per
-changepoint -- \code{"MBIC"} (default), \code{"SIC"}, \code{"BIC"} (the same penalty as \code{"SIC"}),
-\code{"AIC"} or \code{"Hannan-Quinn"}. Only criteria that fix their own penalty value are
-offered, since cier has no principled value to supply for the rest. It also takes
-\code{minseglen}, the fewest scores a run may contain (a positive whole number, \code{5} by
-default); a \code{minseglen} of one lets a single score be its own segment, which
-over-segments badly.
-\item \code{"locfdr"} takes \code{min_n}, the fewest scores it will attempt an empirical null on (a
-positive whole number, \code{200} by default). Efron's null is read off the shape of many
-simultaneous scores and there is no bulk to read at small n, so the floor is real --
-but 200 is a judgement about when the estimate becomes trustworthy rather than a
-property of the mathematics, which is why you can lower it. Below it the rule
-declines without trying; lower it and the fit becomes the thing to distrust, with a
-failed fit reported as its own abstention.
 }}
 }
 \value{
@@ -157,16 +110,8 @@ scores bend.\tabular{lll}{
    \code{"kneedle"} \tab the first knee of that curve clearing a margin \tab Satopaa et al. (2011) \cr
    \code{"mad"} \tab \code{z} robust standard deviations from the median \tab Iglewicz & Hoaglin (1993) \cr
    \code{"adjbox"} \tab a boxplot whisker lengthened by the sample's skew \tab Hubert & Vandervieren (2008) \cr
-   \code{"mixture"} \tab where two fitted normal components cross \tab McLachlan & Peel (2000) \cr
    \code{"conformal"} \tab an \code{alpha} order statistic of a clean reference sample \tab Vovk et al. (2005) \cr
-   \code{"triangle"} \tab the histogram bin furthest below the peak-to-tail chord \tab Zack et al. (1977) \cr
-   \code{"otsu"} \tab the split that maximises the variance between two classes \tab Otsu (1979) \cr
    \code{"max_gap"} \tab the midpoint of the widest spacing in the tail \tab Dixon (1950) \cr
-   \code{"gesd"} \tab the innermost extreme a repeated outlier test still rejects \tab Rosner (1983) \cr
-   \code{"gpd"} \tab the level a fitted extreme-value tail exceeds at \code{share} \tab Coles (2001) \cr
-   \code{"pelt"} \tab the last mean shift in the sorted scores \tab Killick et al. (2012) \cr
-   \code{"locfdr"} \tab the innermost score whose local false-discovery rate hits \code{alpha} \tab Efron (2004) \cr
-   \code{"median_relative"} \tab \code{frac} x the sample median \tab Leiner (2019) \cr
 }
 
 
@@ -207,14 +152,6 @@ narrow cut, or none: a fence that widens with the tail fires rarely on an index 
 has one, and at \code{k = 1.5} on the bundled \code{bfi_careless} battery it flags nobody at
 all on six of the eight indices that resolve (8.4\% on longstring, 0.3\% on
 Mahalanobis distance).
-\item \code{"mixture"} -- when the question is whether the scores hold a separable careless
-subpopulation at all. It fits two normals by EM and cuts where their posteriors
-cross; when the two do not separate -- one fitted component swallowing the other, or
-the fit not settling within \code{max_iter} -- there is no crossover and no cutoff, which
-is the informative answer on a clean sample. When it does resolve, expect a wide cut:
-the crossover sits inside the bulk rather than out in the tail, and on the bundled
-\code{bfi_careless} battery it flags between 12\% and 78\% of respondents depending on the
-index. cier warns when a cutoff flags a majority.
 \item \code{"conformal"} -- when you have a second, presumed-clean sample and want the flag rule
 to carry a stated error rate rather than a review budget. You pass that sample's
 scores as \code{calib}; the cutoff is one of their order statistics, chosen with a
@@ -222,115 +159,26 @@ finite-sample rank correction so that a respondent exchangeable with the clean s
 is flagged with probability at most \code{alpha}. It never inspects the scores it cuts, so
 it is the one rule here whose flag rate is not a property of the sample under review.
 Needs no engine. See \emph{What conformal guarantees} below before relying on the number.
-\item \code{"triangle"} -- the value-domain reading of \code{"chord"}: it bins the scores into a
-histogram and cuts at the bin furthest below the straight line joining the busiest bin
-to the far end of the tail. It presupposes one dominant careful peak with a descending
-suspicious tail, and given one it always cuts -- on a flat histogram the busiest bin is
-arbitrary and so is the cut. Short of degenerate input, the only thing it declines on
-is a peak sitting at the end of the distribution, which leaves no tail to bend.
-\code{nbins} is the resolution it reads at and is the
-rule's one real knob: on the bundled \code{bfi_careless} Laz.R scores the default (Sturges,
-ten bins here) cuts 9.1\% of respondents, 20 bins cuts 12.7\% and 80 bins 13.2\%. Over 500
-clean samples of n = 1000 it flagged 5.2\% of a normal bulk and 3.8\% of a lognormal one:
-it does not return nobody.
-\item \code{"otsu"} -- the single split that best separates the scores into two classes, in the
-sense of maximising the variance between them. Its presupposition is bimodality and it
-does not check it: the rule returns the best boundary whether or not there are two
-groups to divide. On 500 clean normal samples of n = 1000 it cut in the middle and
-flagged 49.9\% of respondents, every time (7.4\% on a lognormal bulk, where the skew
-gives it something to separate). Read a resolved Otsu cutoff as "if these scores are
-two groups, the boundary is here", never as evidence that they are -- and expect a wide
-cut: on the bundled \code{bfi_careless} battery it flags 6.3\% on longstring but 39.3\% on
-IRV and 33.4\% on Ht. It evaluates its criterion exactly, on the distinct scores and
-their counts, so there is no grid to choose.
 \item \code{"max_gap"} -- the midpoint of the widest spacing between adjacent sorted scores,
 searched over the top \code{region} (half the sample by default). The picture it fits is a
 careless group that has come away from the bulk and left a clear space behind it, and
 on \code{bfi_careless} that is what it finds: the 18 perfect straightliners sit ten
-longest-string points above everyone else and the cut goes there. It is the most
-conservative rule here on a clean sample (0.2\% of a normal bulk over 500 samples of
-n = 1000). It is well defined only on a score with enough resolution for one spacing to
+longest-string points above everyone else and the cut goes there. It cuts narrowly on
+a clean sample -- 0.2\% of a normal bulk over 500 samples of n = 1000, between
+\code{"mad"}'s 0.03\% and \code{"adjbox"}'s 0.47\% on the same construction. It is well defined
+only on a score with enough resolution for one spacing to
 stand out: on a discrete index every spacing is a multiple of the lattice step, so the
 widest is routinely a many-way tie and which of the tied breaks gets cut at is an
 accident of ordering. cier resolves only when the widest spacing is unique and declines
 otherwise, rather than returning that accident as a threshold.
-\item \code{"gesd"} -- Rosner's test peels the most extreme scores off one at a time and keeps the
-largest number of them whose studentised deviates all clear a t-based critical value.
-\code{alpha} is a real level: on 500 clean normal samples of n = 1000 the rule declined 468
-times and flagged 0.1\% of respondents overall. Weigh three things against that. The
-peel stops after \code{max_out} candidates whatever the data says -- \strong{a review budget in
-disguise}, defaulting to a tenth of the sample. On the \code{bfi_careless} longest-string
-scores that default cap (39) is reached exactly, so the rule reports 39 outliers; raise
-it and the test itself stops at 47. The calibrated answer was truncated by an
-uncalibrated cap, so set \code{max_out} deliberately. The critical values are also
-normal-theory: on a lognormal bulk holding no careless respondents at all the same rule
-flagged 4.0\% and never declined, reading skew as outliers. And the result is delivered
-as a threshold rather than as a list of respondents, so a tie block resting on the cut
-is flagged whole and the realised count can exceed \code{max_out}.
-\item \code{"gpd"} -- the extreme-value reading: fit a generalised Pareto distribution to the
-scores past a high quantile and cut at the level that fitted tail exceeds with
-probability \code{share}. \strong{It needs a threshold in order to fit the tail that is supposed
-to give you a threshold.} \code{u_prob} is chosen before anything is estimated, and it is
-chosen from exactly the knowledge -- where the careless tail starts -- that the
-exercise is meant to supply; every number the rule reports is conditional on it. On
-the bundled \code{bfi_careless} Laz.R scores, \code{u_prob = 0.90} cuts 4.6\% of respondents and
-\code{0.75} puts the cut above the score maximum, flagging nobody. Nothing downstream
-repairs that, which is why cier ships the rule as a demonstration of the tail-model
-reading rather than as a recommendation. Its \code{share} is a review budget and not an
-error rate: the tail is fitted to the \emph{observed} scores, careless respondents
-included, so the level is a model-smoothed estimate of this sample's \code{1 - share}
-quantile -- over 200 clean samples of n = 1000 it flagged 0.99\% of a normal bulk and
-1.02\% of a lognormal one, which is the budget it was asked for and nothing more. It
-declines when \code{share} is at least as wide as the modelled tail (roughly \code{1 - u_prob}),
-since the cut would land where no tail was fitted. One more thing to watch: the fit is
-unstable when the suspicious tail runs into a hard boundary, which is the ordinary case
-on a \strong{lower-tail index bounded at zero} (a variability score, a completion time). The
-fitted shape then heads toward -1, where the likelihood has no interior maximum and the
-estimate is whatever the optimiser stopped at -- on one exponential sample two
-optimisers of the same likelihood returned levels differing by a factor of 2.6. Read
-the reported \code{shape} before trusting a lower-tail fit. Needs the \strong{evd} package;
-without it the rule abstains rather than failing.
-\item \code{"pelt"} -- segment the sorted scores into runs of constant mean and cut at the last
-shift. On a \emph{sorted} vector this is a knee detector with extra steps: sorting has
-already thrown away every ordering a changepoint model was written for, and what is
-left is the same monotone curve \code{"chord"}, \code{"kneedle"} and \code{"triangle"} read. On the
-bundled Laz.R scores the four cut 15.7\%, 15.5\%, 9.1\% and 7.4\% of respondents -- one
-question asked four ways, not four lines of evidence. What the segmentation adds is a
-penalised model-selection criterion in place of a geometric rule, so it may answer
-"one run, no shift"; what it costs is that the answer now depends on the penalty too.
-Read a resolved cut as where the sorted curve bends, never as evidence that two groups
-exist: a sorted i.i.d. sample has a genuinely rising mean along its length, and over
-200 clean samples of n = 1000 the rule declined in none of them, flagging 8.1\% of a
-normal bulk (0.7\% of a lognormal one). cier standardises the curve before segmenting,
-because the engine's cost is written against a unit variance and the raw rule is
-otherwise a function of the index's units -- see \emph{A changepoint cut has to be
-standardised} below. Needs the \strong{changepoint} package.
-\item \code{"locfdr"} -- Efron's empirical-null local false-discovery rate: rescale the scores
-robustly, estimate the null density from the bulk of them rather than assuming one,
-and cut at the innermost score whose local fdr reaches \code{alpha}. Like \code{"mixture"} and
-\code{"gesd"} it is allowed to report that there is no separable careless group, and that
-is the informative answer on a clean sample: over 200 normal samples of n = 1000 it
-declined in 172 and flagged 0.02\% of respondents overall. \strong{What \code{alpha} controls is
-not a false-positive rate.} The local fdr at a score is the posterior probability
-that a respondent scoring there is a \emph{careful} one, so \code{alpha = 0.2} asks that at most
-about a fifth of the respondents you flag be careful -- a statement about the flagged
-set, not about the careful population, and on a heavily contaminated sample the rule
-can flag a great many people while keeping its fdr. Its critical weakness is the one
-\code{"gesd"} has: the null it estimates is near-normal, so skew reads as signal. On a
-lognormal bulk holding no careless respondents at all it declined only 23 times in 200
-and flagged 14.2\%. The empirical null is a large-N method, so the rule declines below
-\code{min_n} (200 by default) without trying -- a judgement about when the estimate becomes
-trustworthy rather than a property of the mathematics, which is why it is an argument
-you can lower. Needs the \strong{locfdr} package.
-\item \code{"median_relative"} -- a lower-tail index, above all completion time: "faster than
-half the typical respondent". Robust to up to half the sample responding
-carelessly. A fraction of the median only orders scores on a positive scale, so it
-abstains on a signed score whose sample median is zero or below -- use a \code{share}
-tail there.
 }
 
-\strong{A curve rule is under-specified without a grid.} \code{"chord"}, \code{"kneedle"},
-\code{"triangle"}, \code{"max_gap"} and \code{"pelt"} all read the shape of the sorted scores, and
+A median-relative rule ("faster than half the typical respondent") is not among them:
+it is spelled by \code{\link[=cier_total_time]{cier_total_time()}}'s own \code{frac_median} argument, since completion
+time is the only score in the package it is defined for.
+
+\strong{A curve rule is under-specified without a grid.} \code{"chord"}, \code{"kneedle"} and
+\code{"max_gap"} all read the shape of the sorted scores, and
 \emph{which} scores they read is
 a choice: every finite score (\code{grid = "all"}, the default), the distinct scores
 (\code{"unique"}), or \code{n_grid} evenly spaced ranks (\code{"thin"} -- roughly what you would get by
@@ -341,39 +189,19 @@ knee cuts between 5.9\% and 13.5\% of respondents, and the Kneedle rule between 
 recommendation, one passing all the scores and one passing a plotting grid, can differ by
 an order of magnitude. cier therefore records the grid it actually walked on every index
 it cuts this way; you can read it back with \code{print()} or \code{summary()}. The grid means the
-same thing for all five, but it bites differently: for \code{"triangle"} it decides which
-scores the histogram counts (so \code{"unique"} histograms the \emph{support} rather than the
-sample), for \code{"max_gap"} whether the spacings measured are the sample's or the
-support's, and for \code{"pelt"} whether the runs segmented are the sample's or the
-support's.
+same thing for all three, but it bites differently: for the two knees it decides how
+finely the curve they bend is drawn, and for \code{"max_gap"} whether the spacings measured
+are the sample's or the support's.
 
-\strong{A changepoint cut has to be standardised, and cier standardises it.} The normal cost
-\code{"pelt"}'s engine minimises is a residual sum of squares against a \emph{unit} variance, so
-on raw scores the penalty is being compared with a quantity carrying the index's own
-units, and the segmentation becomes a function of those units. Measured on the bundled
-data: the Laz.R scores segment into one run as they stand and into seventeen when
-multiplied by 100, and one set of completion times gives 51 changepoints in seconds and
-7 in minutes. cier therefore divides the walked curve by its own standard deviation
-before segmenting and reads the cut back off the unstandardised curve, so the rule is
-scale-equivariant and the cutoff is still an observed score. Two consequences worth
-knowing. The scale is the sample standard deviation, which a careless tail inflates, so
-the rule errs toward finding fewer shifts rather than more. And \code{penalty = "MBIC"} --
-the default, and the least prone to over-segmenting a long curve -- adds a
-segment-length term that breaks the inequality the pruned search relies on, so under it
-the search is a heuristic rather than the exact minimiser: against an unpruned exact
-segmentation it landed above the optimum on 2 of 20 samples of n = 220, where \code{"SIC"} /
-\code{"BIC"} matched it 20 times out of 20.
-
-\strong{\code{"chord"} and \code{"triangle"} are one idea read in two domains.} Both cut where a curve
-bends furthest from the straight line joining its ends. \code{"chord"} reads the sorted-score
-curve, with respondents on the x axis; \code{"triangle"} reads the binned histogram, with the
-score itself on the x axis. So running both is a sensitivity check on the choice of
-domain, not two independent lines of evidence -- and it is not a small one. On the
-bundled \code{bfi_careless} data they flag 15.7\% and 9.1\% of respondents respectively on
-Laz.R (Jaccard .58) and 22.6\% and 6.6\% on Mahalanobis distance (Jaccard .29); over 300
-right-skewed samples of n = 1000 the median Jaccard between the two flag sets is .56.
-When they agree, what you have learned is that the domain choice did not matter on that
-sample.
+\strong{\code{"chord"} and \code{"kneedle"} are not duplicates, and the difference is the point.}
+Given a curve it can read, \code{"chord"} takes a global argmax, so it always finds a knee --
+it has no way to answer \emph{there is no break here}. \code{"kneedle"} walks the candidates in
+order against a margin and can answer exactly that. Running both is what makes "how
+often does a shape rule decline to cut on clean data?" answerable at all, with
+\code{"chord"}'s rate pinned at zero as the contrast. Neither is exempt from the abstentions
+every selector has: too few finite scores, scores that are all equal, a grid that leaves
+too few points, or a support too coarse for a shape rule (below) still leave both with
+no cutoff and every flag \code{NA}.
 
 \strong{\code{"mad"} and \code{"adjbox"} are not one rule with a knob moved.} Each ships at its own
 paper's default (\code{z = 3.5}, \code{k = 1.5}); the two were never calibrated against each
@@ -411,11 +239,10 @@ your sample flagged is free to differ from it. Each method takes one or the othe
 never both, and supplying the wrong one is an error rather than a silent rename.
 
 \strong{Which methods an index accepts.} A method that reads only the score vector
-(\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"mixture"}, \code{"triangle"},
-\code{"otsu"}, \code{"max_gap"}, \code{"gesd"}, \code{"gpd"}, \code{"pelt"}, \code{"locfdr"},
-\code{"median_relative"}) works on any index whose flag
+(\code{"percentile"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"max_gap"})
+works on any index whose flag
 direction it is defined for -- \code{"chord"} and \code{"kneedle"} cut an upper tail,
-\code{"median_relative"} a lower one, and the rest either. \code{"conformal"} also cuts
+and the rest either. \code{"conformal"} also cuts
 either tail of any index, but \strong{one index per spec}: its \code{calib} scores are on that
 index's scale, so a conformal spec is a typed error as \code{\link[=cier_screen]{cier_screen()}}'s battery-wide
 \code{cutoff} and belongs on a single index (directly, or through \code{control}). \code{"chisq"}
@@ -424,8 +251,8 @@ response block), so they are accepted only by the indices that own them. Anythin
 is a typed error naming what the index can cut with.
 
 \strong{A rule that reads a shape needs a score with a shape to read.} \code{"chord"},
-\code{"kneedle"}, \code{"mixture"}, \code{"triangle"}, \code{"otsu"}, \code{"max_gap"}, \code{"gesd"}, \code{"gpd"},
-\code{"pelt"} and \code{"locfdr"} all cut where the \emph{distribution} of the scores bends, splits or
+\code{"kneedle"} and \code{"max_gap"}
+all cut where the \emph{distribution} of the scores bends, splits or
 thins out. That question has no answer on a score that takes only a handful of values:
 the bend is the response lattice rather than a break between careful and careless
 respondents. So these methods require at least \strong{20 distinct scores} and at least
@@ -441,7 +268,7 @@ datasets where every continuous C/IER index takes hundreds. On the bundled
 25 over all 394 (so a knee resolves), while \code{"conformal"} and a \code{share} percentile cut
 either without complaint -- both place the cutoff by \emph{rank}, which is defined on any
 support. Two further rules are checked the same way and reported under the same names:
-\code{"mad"}, \code{"adjbox"} and \code{"locfdr"} need a non-zero median absolute deviation
+\code{"mad"} and \code{"adjbox"} need a non-zero median absolute deviation
 (\code{zero_scale}), and \code{"conformal"} needs a calibration sample large enough for the \code{alpha}
 asked of it (see \emph{What conformal guarantees} above).
 
@@ -478,51 +305,9 @@ if (requireNamespace("robustbase", quietly = TRUE)) {
   cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("adjbox"))
 }
 
-# Two components, or none: the mixture rule cuts where a fitted careful and a
-# fitted careless component cross, and resolves no cutoff at all when the two
-# do not separate.
-cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("mixture"))
-
-# The same bend read in the value domain instead of the rank domain. It is the
-# chord rule's sibling, not a second opinion on it -- and on these scores the
-# domain choice alone moves the cut from 15.7\% of respondents to 9.1\%.
-cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("triangle"))
-
-# Otsu always finds a boundary, whether or not there are two groups to divide.
-# On IRV it puts one through the middle of the bulk and flags 39\% of the sample.
-cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("otsu"))
-
 # The widest spacing in the upper half of the sorted scores: the 18 perfect
 # straightliners sit ten longest-string points clear of everyone else.
 cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("max_gap"))
-
-# GESD's alpha is a level, but max_out is a budget wearing its clothes. The
-# default cap -- a tenth of the sample, 39 here -- is reached exactly, so 39 is
-# the cap talking; lifted, the test itself stops at 47.
-cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("gesd"))
-cier_longstring(bfi_careless[, 1:44],
-                cutoff = cier_cutoff("gesd", max_out = 100))
-
-# An extreme-value tail fitted above the 90th percentile, cut where that tail
-# is exceeded 1\% of the time. Moving the threshold moves everything: at
-# u_prob = 0.75 the same rule puts the cut above the score maximum and flags
-# nobody, which is the circularity in one line.
-if (requireNamespace("evd", quietly = TRUE)) {
-  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("gpd"))
-  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("gpd", u_prob = 0.75))
-}
-
-# The sorted-curve bend again, scored by a penalised segmentation instead of a
-# geometric rule -- 7.4\% here where the chord knee cuts 15.7\%.
-if (requireNamespace("changepoint", quietly = TRUE)) {
-  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("pelt"))
-}
-
-# An empirical null estimated from the scores themselves. On a sample with no
-# separable careless group it resolves no cutoff at all, which is the answer.
-if (requireNamespace("locfdr", quietly = TRUE)) {
-  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("locfdr"))
-}
 
 # Ties at the cutoff: a 2.5\% budget puts the longest-string cut on the scale
 # maximum, where 18 perfect straightliners sit. "strict" flags none of them.
@@ -556,10 +341,6 @@ items <- data.frame(
 )
 cier_screen(bfi_careless[, 1:44], items, seed = 1,
             cutoff = cier_cutoff("percentile", share = 0.10))
-
-# Flag respondents faster than half the sample median.
-secs <- c(420, 412, 505, 388, 470, 401, 440, 415, 380, 460, 95, 47, 88, 110)
-cier_total_time(secs, cutoff = cier_cutoff("median_relative", frac = 0.5))
 }
 \references{
 Biemann, T., Koch-Bayram, I. F., Meier-Barthold, M., & Aguinis, H. (2025).
@@ -567,22 +348,8 @@ Using Markov chains to detect careless responding in survey research.
 \emph{Organizational Research Methods}, 28(4), 543-568.
 \doi{10.1177/10944281251334778}
 
-Balkema, A. A., & de Haan, L. (1974). Residual life time at great age. \emph{The
-Annals of Probability}, 2(5), 792-804. \doi{10.1214/aop/1176996548}
-
-Coles, S. (2001). \emph{An Introduction to Statistical Modeling of Extreme Values}.
-Springer. \doi{10.1007/978-1-4471-3675-0}
-
 Dixon, W. J. (1950). Analysis of extreme values. \emph{The Annals of Mathematical
 Statistics}, 21(4), 488-506. \doi{10.1214/aoms/1177729747}
-
-Efron, B. (2004). Large-scale simultaneous hypothesis testing: The choice of a
-null hypothesis. \emph{Journal of the American Statistical Association}, 99(465),
-96-104. \doi{10.1198/016214504000000089}
-
-Greszki, R., Meyer, M., & Schoen, H. (2015). Exploring the effects of removing
-"too fast" responses and respondents from web surveys. \emph{Public Opinion
-Quarterly}, 79(2), 471-503.
 
 Hubert, M., & Vandervieren, E. (2008). An adjusted boxplot for skewed
 distributions. \emph{Computational Statistics & Data Analysis}, 52(12), 5186-5201.
@@ -591,35 +358,13 @@ distributions. \emph{Computational Statistics & Data Analysis}, 52(12), 5186-520
 Iglewicz, B., & Hoaglin, D. C. (1993). \emph{How to Detect and Handle Outliers}.
 ASQC Quality Press.
 
-Killick, R., Fearnhead, P., & Eckley, I. A. (2012). Optimal detection of
-changepoints with a linear computational cost. \emph{Journal of the American
-Statistical Association}, 107(500), 1590-1598.
-\doi{10.1080/01621459.2012.737745}
-
 Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
 Distribution-free predictive inference for regression. \emph{Journal of the American
 Statistical Association}, 113(523), 1094-1111. \doi{10.1080/01621459.2017.1307116}
 
-Leiner, D. J. (2019). Too fast, too straight, too weird: Non-reactive
-indicators for meaningless data in internet surveys. \emph{Survey Research Methods},
-13(3), 229-248.
-
-McLachlan, G. J., & Peel, D. (2000). \emph{Finite Mixture Models}. Wiley.
-\doi{10.1002/0471721182}
-
 Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 respondents in web-based questionnaires: Which method to use? \emph{Journal of
 Research in Personality}, 63, 1-11. \doi{10.1016/j.jrp.2016.04.010}
-
-Otsu, N. (1979). A threshold selection method from gray-level histograms.
-\emph{IEEE Transactions on Systems, Man, and Cybernetics}, 9(1), 62-66.
-\doi{10.1109/TSMC.1979.4310076}
-
-Pickands, J. (1975). Statistical inference using extreme order statistics.
-\emph{The Annals of Statistics}, 3(1), 119-131. \doi{10.1214/aos/1176343003}
-
-Rosner, B. (1983). Percentage points for a generalized ESD many-outlier
-procedure. \emph{Technometrics}, 25(2), 165-172. \doi{10.1080/00401706.1983.10487848}
 
 Satopaa, V., Albrecht, J., Irwin, D., & Raghavan, B. (2011). Finding a "kneedle"
 in a haystack: Detecting knee points in system behavior. \emph{2011 31st International
@@ -631,14 +376,6 @@ Tabachnick, B. G., & Fidell, L. S. (2014). \emph{Using Multivariate Statistics}
 
 Vovk, V., Gammerman, A., & Shafer, G. (2005). \emph{Algorithmic Learning in a Random
 World}. Springer. \doi{10.1007/b106715}
-
-Zack, G. W., Rogers, W. E., & Latt, S. A. (1977). Automatic measurement of sister
-chromatid exchange frequency. \emph{Journal of Histochemistry & Cytochemistry}, 25(7),
-741-753. \doi{10.1177/25.7.70454}
-
-Zhang, N. R., & Siegmund, D. O. (2007). A modified Bayes information criterion
-with applications to the analysis of comparative genomic hybridization data.
-\emph{Biometrics}, 63(1), 22-32. \doi{10.1111/j.1541-0420.2006.00662.x}
 }
 \seealso{
 Other orchestration:

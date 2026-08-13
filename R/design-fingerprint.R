@@ -372,8 +372,8 @@ design_skip_reason <- function(design, method) {
 # cutoff defined for the other tail, or bound to another index, is not a cell that exists.
 design_cells <- function(verdicts) {
   # Both registries are read ONCE here rather than once per cell: they validate themselves
-  # on every access, and a 15 x 17 grid would otherwise pay for 255 validations to look up
-  # two rows apiece.
+  # on every access, so a per-cell lookup would pay one validation of each registry per
+  # (index x selector) pair to read two rows.
   specs <- cier_method_specs()
   cutoffs <- cier_cutoff_specs()
   selector_rules <- lapply(stats::setNames(cutoffs$eligibility, cutoffs$method),

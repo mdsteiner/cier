@@ -33,10 +33,7 @@ Imports:
     utils
 Suggests:
     careless,
-    changepoint,
-    evd,
     knitr,
-    locfdr,
     mokken (>= 3.1.2),
     PerFit (>= 1.4.7),
     psych,

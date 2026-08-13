@@ -20,8 +20,8 @@
 # `eligibility` names which of the four frozen structural rules (cier_eligibility_rules())
 # a selector's cut is subject to, and R/eligibility.R enforces them from this column --
 # so a rule binds a selector here or nowhere. A selector carries R-SUPPORT when its cut
-# reads the SHAPE of the score distribution in the value domain (a curve's bend, a
-# histogram's valley, a mixture's crossover, a spacing, a tail fit), R-SCALE when it is
+# reads the SHAPE of the score distribution in the value domain (a curve's bend, a spacing
+# in the tail, an extreme far enough out to be studentised as one), R-SCALE when it is
 # built in a robust scale, R-CALIB when it reads an order statistic of a calibration
 # sample. The rank-domain rules carry none: a percentile and a conformal quantile are
 # defined on any support, which is exactly why conformal survives on an integer-valued
@@ -39,16 +39,8 @@
     "kneedle",
     "mad",
     "adjbox",
-    "mixture",
     "conformal",
-    "triangle",
-    "otsu",
     "max_gap",
-    "gesd",
-    "gpd",
-    "pelt",
-    "locfdr",
-    "median_relative",
     "literal"
   ),
   default_rate = c(
@@ -60,16 +52,8 @@
     NA_real_,
     NA_real_,
     NA_real_,
-    NA_real_,
     0.05,
     NA_real_,
-    NA_real_,
-    NA_real_,
-    0.05,
-    0.01,
-    NA_real_,
-    0.2,
-    0.5,
     NA_real_
   ),
   rate_arg = c(
@@ -81,27 +65,16 @@
     NA_character_,
     NA_character_,
     NA_character_,
-    NA_character_,
     "alpha",
     NA_character_,
-    NA_character_,
-    NA_character_,
-    "alpha",
-    "share",
-    NA_character_,
-    "alpha",
-    "frac",
     NA_character_
   ),
   # Extra hyperparameters beyond the level, semicolon-joined -- the names cier_cutoff()
   # accepts through `...` and check_cutoff_params() then validates. `mad`'s `z` and
   # `adjbox`'s `k` are here rather than in `rate_arg` because a robust fence's width is
-  # neither a review budget nor a calibrated level; `gesd`'s `max_out` is here for the
-  # opposite reason -- it caps how many respondents the test may flag, which IS a review
-  # budget, and putting it under `alpha` beside the level it does not control would be
-  # exactly the confusion the rate arguments exist to prevent. `gpd`'s `u_prob` is a
-  # probability but not a level either: it says which part of the sample the tail model is
-  # fitted to, and every quantity the rule reports is conditional on it.
+  # neither a review budget nor a calibrated level, and `max_gap`'s `region` says which
+  # part of the sorted scores is searched rather than how much of it is cut. A knob that
+  # IS a budget or a level belongs under `rate_arg`, beside the meaning it carries.
   params = c(
     "",
     "",
@@ -111,16 +84,8 @@
     "S;spar;curve",
     "z",
     "k",
-    "pi_low;max_iter;rel_tol;seed;max_n",
     "calib",
-    "nbins",
-    "",
     "region",
-    "max_out",
-    "u_prob",
-    "penalty;minseglen",
-    "min_n",
-    "",
     ""
   ),
   # Hyperparameters with no default, so a spec cannot be built without them. Only
@@ -135,15 +100,7 @@
     "",
     "",
     "",
-    "",
     "calib",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
     "",
     ""
   ),
@@ -156,15 +113,7 @@
     "values",
     "values",
     "values",
-    "values",
     "values_calib",
-    "values",
-    "values",
-    "values",
-    "values",
-    "values",
-    "values",
-    "values",
     "values",
     "none"
   ),
@@ -181,14 +130,6 @@
     NA_character_,
     NA_character_,
     NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    "lower",
     NA_character_
   ),
   # The comparator the selector's own validity DEPENDS on, and which a spec therefore
@@ -205,15 +146,7 @@
     NA_character_,
     NA_character_,
     NA_character_,
-    NA_character_,
     "strict",
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
     NA_character_,
     NA_character_
   ),
@@ -230,25 +163,15 @@
     FALSE,
     FALSE,
     FALSE,
-    FALSE,
     TRUE,
-    FALSE,
-    TRUE,
-    FALSE,
-    FALSE,
-    TRUE,
-    FALSE,
-    FALSE,
     FALSE
   ),
   # Fewest grid points the selector can read a curve off, and so the floor `n_grid` is
   # validated against. Three for chord -- with two the chord IS the curve; four for
   # kneedle, whose smoothing spline needs four distinct x, and for max_gap, which needs a
-  # spacing to stand out from its neighbours; eight for triangle, whose histogram needs a
-  # peak, an interior and a tail end; ten for pelt, two segments at its default
-  # `minseglen` of five. Without it per selector, a spec could ask for a grid smaller than
-  # its own selector can use, which is a knob that can only ever abstain. NA where no
-  # curve is walked.
+  # spacing to stand out from its neighbours. Without it per selector, a spec could ask
+  # for a grid smaller than its own selector can use, which is a knob that can only ever
+  # abstain. NA where no curve is walked.
   min_grid = c(
     NA_integer_,
     NA_integer_,
@@ -259,33 +182,17 @@
     NA_integer_,
     NA_integer_,
     NA_integer_,
-    NA_integer_,
-    8L,
-    NA_integer_,
     4L,
-    NA_integer_,
-    NA_integer_,
-    10L,
-    NA_integer_,
-    NA_integer_,
     NA_integer_
   ),
-  # Whether the selector can draw random numbers. `mixture` draws only when `max_n` caps
-  # the fit sample, which it does not by default; the column says what the selector CAN
-  # do, and print() reports the draw only for a spec that asks for one.
+  # Whether the selector can draw random numbers. Only the Monte-Carlo null does, and it
+  # draws from the owning index's stream; the column stays because it is what print()
+  # reads to decide whether to announce a draw at all.
   seeded = c(
     FALSE,
     FALSE,
     FALSE,
     TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
     FALSE,
     FALSE,
     FALSE,
@@ -298,6 +205,10 @@
   # engine abstains `engine_unavailable` when it is missing rather than erroring, and its
   # degenerate-data abstentions run first -- so an installation without the engine still
   # resolves everything that never needed it.
+  #
+  # `robustbase` is the only one left, and adjbox's medcouple is the ONLY reason it is a
+  # dependency at all: no other selector reaches for it, and no index does either. Drop
+  # adjbox and robustbase goes with it.
   engine = c(
     NA_character_,
     NA_character_,
@@ -308,14 +219,6 @@
     NA_character_,
     "robustbase",
     NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    NA_character_,
-    "evd",
-    "changepoint",
-    "locfdr",
     NA_character_,
     NA_character_
   ),
@@ -337,20 +240,8 @@
     "R-SUPPORT",
     "R-SCALE",
     "R-SCALE",
-    "R-SUPPORT",
     "R-CALIB",
     "R-SUPPORT",
-    "R-SUPPORT",
-    "R-SUPPORT",
-    # gesd, NOT R-SCALE: that rule tests the MAD, and GESD studentises by the standard
-    # deviation. A score with more than half its mass tied has a zero MAD and a perfectly
-    # good sd -- bfi_careless longstring is exactly that, and gesd resolves on it.
-    "R-SUPPORT",
-    "R-SUPPORT",
-    "R-SUPPORT",
-    # locfdr rescales by the MAD before the null is estimated, so it carries R-SCALE too.
-    "R-SUPPORT;R-SCALE",
-    "",
     ""
   ),
   # `insufficient_support_resolution` appears on every R-SUPPORT row because that rule is
@@ -372,24 +263,9 @@
            "insufficient_support_resolution"),
     "too_few_scores;zero_scale",
     "too_few_scores;constant_scores;zero_scale;engine_unavailable",
-    paste0("too_few_scores;constant_scores;constant_subsample;not_converged;",
-           "no_crossover;insufficient_support_resolution"),
     "no_calibration",
-    paste0("too_few_scores;constant_scores;too_few_grid_points;no_tail;",
-           "insufficient_support_resolution"),
-    "too_few_scores;constant_scores;non_finite_variance;insufficient_support_resolution",
     paste0("too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap;",
            "insufficient_support_resolution"),
-    "too_few_scores;constant_scores;no_outlier;insufficient_support_resolution",
-    paste0("too_few_scores;constant_scores;too_few_exceedances;",
-           "share_above_threshold;fit_failed;engine_unavailable;",
-           "insufficient_support_resolution"),
-    paste0("too_few_scores;constant_scores;too_few_grid_points;",
-           "non_finite_variance;no_changepoint;engine_unavailable;",
-           "insufficient_support_resolution"),
-    paste0("too_few_scores;constant_scores;zero_scale;fit_failed;",
-           "no_separation;engine_unavailable;insufficient_support_resolution"),
-    "no_finite_values;nonpositive_median",
     ""
   ),
   provenance = c(
@@ -401,16 +277,8 @@
     "kneedle",
     "mad",
     "adjbox",
-    "mixture",
     "conformal",
-    "triangle",
-    "otsu",
     "max_gap",
-    "gesd",
-    "gpd",
-    "pelt",
-    "locfdr",
-    "median_relative",
     "literal"
   ),
   # Whether cier_cutoff() will build a spec for it. `fixed` and `literal` are already
@@ -420,14 +288,6 @@
   user_selectable = c(
     TRUE,
     FALSE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
     TRUE,
     TRUE,
     TRUE,
@@ -470,47 +330,15 @@
   adjbox          = function(a) {
     resolve_adjbox_cutoff(a$values, a$direction, k = a$params$k, call = a$call)
   },
-  mixture         = function(a) {
-    resolve_mixture_cutoff(a$values, a$direction, pi_low = a$params$pi_low,
-                           max_iter = a$params$max_iter, rel_tol = a$params$rel_tol,
-                           seed = a$params$seed, max_n = a$params$max_n,
-                           tie = a$tie, call = a$call)
-  },
   conformal       = function(a) {
     resolve_conformal_cutoff(a$values, a$direction, alpha = a$alpha,
                              calib = a$params$calib, call = a$call)
-  },
-  triangle        = function(a) {
-    resolve_triangle_cutoff(a$values, a$direction, nbins = a$params$nbins,
-                            grid = a$grid, n_grid = a$n_grid, tie = a$tie,
-                            call = a$call)
-  },
-  otsu            = function(a) {
-    resolve_otsu_cutoff(a$values, a$direction, tie = a$tie, call = a$call)
   },
   max_gap         = function(a) {
     resolve_max_gap_cutoff(a$values, a$direction, region = a$params$region,
                            grid = a$grid, n_grid = a$n_grid, tie = a$tie,
                            call = a$call)
   },
-  gesd            = function(a) {
-    resolve_gesd_cutoff(a$values, a$direction, alpha = a$alpha,
-                        max_out = a$params$max_out, tie = a$tie, call = a$call)
-  },
-  gpd             = function(a) {
-    resolve_gpd_cutoff(a$values, a$direction, share = a$share,
-                       u_prob = a$params$u_prob, tie = a$tie, call = a$call)
-  },
-  pelt            = function(a) {
-    resolve_pelt_cutoff(a$values, a$direction, penalty = a$params$penalty,
-                        minseglen = a$params$minseglen, grid = a$grid,
-                        n_grid = a$n_grid, tie = a$tie, call = a$call)
-  },
-  locfdr          = function(a) {
-    resolve_locfdr_cutoff(a$values, a$direction, alpha = a$alpha,
-                          min_n = a$params$min_n, tie = a$tie, call = a$call)
-  },
-  median_relative = function(a) resolve_median_cutoff(a$values, a$frac, call = a$call),
   literal         = function(a) as.numeric(a$value)
 )
 

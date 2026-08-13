@@ -400,8 +400,7 @@ test_that("scores decide the cells, and the longest string is the case that show
     cells <- design$cells
     cells$eligible[cells$index == "cier_longstring" & cells$selector == selector]
   }
-  shape <- c("chord", "kneedle", "mixture", "triangle", "otsu", "max_gap", "gesd",
-             "gpd", "pelt", "locfdr")
+  shape <- c("chord", "kneedle", "max_gap")
   for (selector in shape) {
     expect_false(pick(small, selector), info = selector)
     expect_true(pick(full, selector), info = selector)
@@ -424,10 +423,10 @@ test_that("an audit-ineligible cell is a cut the cutoff layer withdraws", {
   # the registry: a cell the audit calls ineligible is one the wrapper declines to cut.
   #
   # The STATUS need not match the cell's. A selector's own abstention is more specific and
-  # is better advice, so it wins where it fires first -- gpd finds too few exceedances,
-  # locfdr too few scores -- and only a selector that would otherwise have resolved reports
-  # the rule. What must hold everywhere is the withdrawal itself, and that the status is
-  # one the selector declares.
+  # is better advice, so it wins where it fires first -- a curve selector finds too few
+  # grid points, a robust fence a zero scale -- and only a selector that would otherwise
+  # have resolved reports the rule. What must hold everywhere is the withdrawal itself,
+  # and that the status is one the selector declares.
   responses <- audit_responses(1:120)
   design <- cier_audit(responses, audit_items(),
                        scores = list(cier_longstring = kernel_longstring(responses)))
@@ -453,9 +452,11 @@ test_that("an audit-ineligible cell is a cut the cutoff layer withdraws", {
     expect_true(status %in% split_registry_field(row$abstains), info = selector)
     seen <- c(seen, status)
   }
-  # And the rule is demonstrably what withdrew most of them, not an incidental agreement
-  # with ten selectors that would have declined anyway.
-  expect_gt(sum(seen == "insufficient_support_resolution"), 5L)
+  # And the rule is demonstrably what withdrew them, not an incidental agreement with
+  # selectors that would have declined anyway. Asserted as a share of what was refused
+  # rather than as a count, so cutting a selector cannot silently weaken it.
+  expect_gt(length(seen), 0L)
+  expect_gt(sum(seen == "insufficient_support_resolution"), length(seen) / 2)
 })
 
 test_that("R-DIM rules out every Mahalanobis cell and still lets the index cut", {

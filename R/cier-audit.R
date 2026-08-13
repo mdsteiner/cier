@@ -152,7 +152,7 @@ design_check_scores <- function(scores, n, call) {
 #' To decide them, score once and hand the values back: `scores` accepts a
 #' [cier_screen()] run with `cutoff = "none"`, or a named list of score vectors. This is
 #' where the longest string earns its reputation -- on the bundled `bfi_careless` data it
-#' takes 25 distinct values, so the ten shape rules can cut it, but over the first 120
+#' takes 25 distinct values, so the three shape rules can cut it, but over the first 120
 #' respondents only 15, and every one of them declines while `"conformal"` and a `share`
 #' percentile cut it unchanged. [cier_screen()] does this for you and leaves the finished
 #' design on `$design`.
@@ -430,7 +430,8 @@ design_cell_reason <- function(status, index_row, fp) {
 }
 
 # Which rules could cut which index. Refusals are grouped per index and status, since one
-# coarse score refuses ten selectors for one reason and ten lines would say it ten times.
+# coarse score refuses every shape rule for the same reason and a line apiece would say it
+# once per selector.
 design_cell_lines <- function(x) {
   cells <- x$cells
   if (nrow(cells) == 0L) {

@@ -650,10 +650,11 @@ test_that("a grid that leaves under three points abstains rather than flagging e
 })
 
 # ---- median-relative: the fraction is only a fraction on a positive scale ----
-# `frac_median` reached only completion time before the cutoff spec, and cier_total_time
-# forces its values strictly positive, so the guard below is inert there. A spec puts the
-# same rule on any lower-tail index, including the signed consistency scores -- where a
-# negative median INVERTS it.
+# resolve_median_cutoff() serves cier_total_time()'s `frac_median` and nothing else, and
+# that wrapper forces its values strictly positive -- so the guard below is unreachable
+# through the only caller, and this kernel test is the only place it is exercised. It is
+# kept because the guard is what stops the resolver being reused on a signed score, where
+# a negative median INVERTS the rule.
 
 test_that("median-relative abstains at a non-positive median (the rule inverts)", {
   # Measured on a negated person-total vector: at a median of -0.43, frac = 0.5 flagged
@@ -674,35 +675,6 @@ test_that("median-relative abstains at a non-positive median (the rule inverts)"
   expect_identical(resolve_median_cutoff(c(100, 200, 300, 400), 0.5), 125)
 })
 
-test_that("a median-relative spec abstains rather than inverting, end to end", {
-  # 20 straightliners (IRV 0) among 35 respondents puts the sample median at exactly 0,
-  # where every `frac` gives the same cutoff. The index still scores; the cutoff does
-  # not resolve, so every flag is NA -- never a FALSE that would read as "evaluated
-  # everyone, flagged nobody".
-  flat <- rbind(matrix(3, nrow = 20L, ncol = 10L),
-                matrix(rep_len(1:5, 150L), nrow = 15L))
-  out <- suppressWarnings(
-    cier_irv(flat, cutoff = cier_cutoff("median_relative", frac = 0.5))
-  )
-  expect_identical(stats::median(out$value), 0)
-  expect_true(is.na(out$cutoff))
-  expect_true(all(is.na(out$flagged)))
-  # The strategy it tried is still recorded, so cier_screen() reports it as unresolved
-  # rather than as score-only.
-  expect_identical(out$cutoff_method, "median_relative")
-  expect_identical(out$cutoff_rate, 0.5)
-  expect_false(is_score_only(out))
-
-  # Positive control: the same rule on the same index resolves once the median is
-  # positive, so the abstention above is the guard and not the spec path failing.
-  varied <- withr::with_seed(4L, matrix(sample.int(5L, 300L, replace = TRUE),
-                                        nrow = 30L))
-  ok <- cier_irv(varied, cutoff = cier_cutoff("median_relative", frac = 0.5))
-  expect_gt(stats::median(ok$value), 0)            # the fixture's precondition
-  expect_false(is.na(ok$cutoff))
-  expect_identical(ok$cutoff, 0.5 * stats::median(ok$value))
-})
-
 # ---- the abstention prose reaches the user intact ---------------------------
 
 test_that("no abstention message carries a stray line-continuation backslash", {
@@ -712,22 +684,20 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   # hint in the package did until it was found here. cli collapses the newline and the
   # indentation on its own, so the continuations are simply gone; this keeps them gone.
   causes <- list(kneedle = kneedle_abstention_cause, mad = mad_abstention_cause,
-                 adjbox = adjbox_abstention_cause, mixture = mixture_abstention_cause,
+                 adjbox = adjbox_abstention_cause,
                  conformal = conformal_abstention_cause,
-                 triangle = triangle_abstention_cause, otsu = otsu_abstention_cause,
-                 max_gap = max_gap_abstention_cause, gesd = gesd_abstention_cause,
-                 gpd = gpd_abstention_cause, pelt = pelt_abstention_cause,
-                 locfdr = locfdr_abstention_cause)
+                 max_gap = max_gap_abstention_cause)
   # Extend the fixture, not the loop: the selectors that warn inline build their message in
-  # the resolver and have no cause function -- percentile, chord and median_relative in
-  # R/cutoff.R, and mc_null at the person-fit bridge that owns it.
+  # the resolver and have no cause function -- percentile and chord in R/cutoff.R, and
+  # mc_null at the person-fit bridge that owns it.
   specs <- cier_cutoff_specs()
-  inline <- c("percentile", "chord", "median_relative", "mc_null")
+  inline <- c("percentile", "chord", "mc_null")
   with_causes <- specs$method[nzchar(specs$abstains) & specs$user_selectable &
                                 !specs$method %in% inline]
   expect_setequal(with_causes, names(causes))
-  # The eligibility module owns one status across ten selectors, so it is checked once
-  # here rather than looked for in ten cause functions that (correctly) do not spell it.
+  # The eligibility module owns one status across every R-SUPPORT carrier, so it is checked
+  # once here rather than looked for in the cause functions that (correctly) do not spell
+  # it.
   expect_false(grepl("\\",
                      support_abstention_cause(
                        support_resolution(as.numeric(1:8))$diagnostics
@@ -735,9 +705,8 @@ test_that("no abstention message carries a stray line-continuation backslash", {
                      fixed = TRUE))
   module_owned <- "insufficient_support_resolution"
   # One diagnostics list carrying every key any cause function reads.
-  diagnostics <- list(n_used = 40L, n_exc = 12L, min_n = 200L, minseglen = 5L,
-                      grid = "unique", n_grid = 3L, alpha = 0.05, m_calib = 10L,
-                      m_required = 99L)
+  diagnostics <- list(n_used = 40L, grid = "unique", n_grid = 3L, alpha = 0.05,
+                      m_calib = 10L, m_required = 99L)
   for (method in names(causes)) {
     statuses <- split_registry_field(specs$abstains[specs$method == method])
     for (status in setdiff(statuses, module_owned)) {

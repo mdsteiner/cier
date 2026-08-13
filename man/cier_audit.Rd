@@ -134,7 +134,7 @@ scale exists to build a fence in. Neither has anything to read before the indice
 To decide them, score once and hand the values back: \code{scores} accepts a
 \code{\link[=cier_screen]{cier_screen()}} run with \code{cutoff = "none"}, or a named list of score vectors. This is
 where the longest string earns its reputation -- on the bundled \code{bfi_careless} data it
-takes 25 distinct values, so the ten shape rules can cut it, but over the first 120
+takes 25 distinct values, so the three shape rules can cut it, but over the first 120
 respondents only 15, and every one of them declines while \code{"conformal"} and a \code{share}
 percentile cut it unchanged. \code{\link[=cier_screen]{cier_screen()}} does this for you and leaves the finished
 design on \verb{$design}.

@@ -25,7 +25,7 @@ spec_items <- function() {
 test_that("the registry validates, and its schema matches the resolver table", {
   specs <- cier_cutoff_specs()
   expect_s3_class(specs, "data.frame")
-  expect_identical(nrow(specs), 19L)
+  expect_identical(nrow(specs), 11L)
   expect_identical(specs$method, cier_cutoff_methods())
   # Exactly the calibration-input selector has no value-only resolver: a resolver on a
   # selector that needs the response block would run on the wrong inputs, and a selector
@@ -119,61 +119,10 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_identical(status_of(resolve_mad_cutoff(c(rep(3, 30L), 1, 2, 9, 10))),
                    "zero_scale")
   expect_setequal(declared("mad"), c("too_few_scores", "zero_scale"))
-  # mixture is pure base R, so it is checked BEFORE the engine skip below -- a skip placed
-  # above it would silently drop five statuses on a machine without robustbase.
-  set.seed(23L)
-  expect_identical(status_of(resolve_mixture_cutoff(as.numeric(1:9))),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_mixture_cutoff(rep(3, 40L))), "constant_scores")
-  expect_identical(
-    status_of(resolve_mixture_cutoff(c(rep(2, 900L), 1, 3, 4, 5, 6, 7, 8, 9, 10, 11),
-                                     max_n = 50L, seed = 1L)),
-    "constant_subsample"
-  )
-  expect_identical(
-    status_of(resolve_mixture_cutoff(c(stats::rnorm(200L), stats::rnorm(60L, 5)),
-                                     max_iter = 2L)),
-    "not_converged"
-  )
-  # Bounded: an unbounded search would hang the suite rather than fail it if the RNG
-  # stream ever shifted so that no draw reaches the state.
-  bulk <- NULL
-  for (i in seq_len(50L)) {
-    candidate <- stats::rnorm(600L)
-    if (identical(mixture_crossover(candidate)$status, "no_crossover")) {
-      bulk <- candidate
-      break
-    }
-  }
-  expect_false(is.null(bulk))
-  expect_identical(status_of(resolve_mixture_cutoff(bulk)), "no_crossover")
-  expect_setequal(declared("mixture"),
-                  c("too_few_scores", "constant_scores", "constant_subsample",
-                    "not_converged", "no_crossover",
-                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_conformal_cutoff(as.numeric(1:20), "upper",
                                                       0.05, numeric(0))),
                    "no_calibration")
   expect_setequal(declared("conformal"), "no_calibration")
-  expect_identical(status_of(resolve_triangle_cutoff(as.numeric(1:7))),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_triangle_cutoff(rep(3, 40L))), "constant_scores")
-  expect_identical(status_of(resolve_triangle_cutoff(rep(c(1, 2, 3), each = 20L),
-                                                     grid = "unique")),
-                   "too_few_grid_points")
-  expect_identical(status_of(resolve_triangle_cutoff(c(1, 2, 3, rep(10, 30L)))),
-                   "no_tail")
-  expect_setequal(declared("triangle"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_tail",
-                    "insufficient_support_resolution"))
-  expect_identical(status_of(resolve_otsu_cutoff(c(4))), "too_few_scores")
-  expect_identical(status_of(resolve_otsu_cutoff(rep(7, 40L))), "constant_scores")
-  expect_identical(status_of(resolve_otsu_cutoff(c(rep(-1e200, 10L), rep(1e200, 10L)))),
-                   "non_finite_variance")
-  expect_setequal(declared("otsu"),
-                  c("too_few_scores", "constant_scores", "non_finite_variance",
-                    "insufficient_support_resolution"))
   expect_identical(status_of(resolve_max_gap_cutoff(c(1, 2, 3))), "too_few_scores")
   expect_identical(status_of(resolve_max_gap_cutoff(rep(3, 40L))), "constant_scores")
   expect_identical(status_of(resolve_max_gap_cutoff(rep(c(1, 2, 3), each = 20L),
@@ -186,19 +135,11 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                   c("too_few_scores", "constant_scores", "too_few_grid_points",
                     "no_gap", "tied_gap",
                     "insufficient_support_resolution"))
-  expect_identical(status_of(resolve_gesd_cutoff(as.numeric(1:14))), "too_few_scores")
-  expect_identical(status_of(resolve_gesd_cutoff(rep(3, 40L))), "constant_scores")
-  set.seed(2L)
-  expect_identical(status_of(resolve_gesd_cutoff(stats::rnorm(200L))), "no_outlier")
-  expect_setequal(declared("gesd"),
-                  c("too_few_scores", "constant_scores", "no_outlier",
-                    "insufficient_support_resolution"))
-  expect_identical(status_of(resolve_median_cutoff(rep(NA_real_, 5L), 0.5)),
-                   "no_finite_values")
-  expect_identical(status_of(resolve_median_cutoff(c(-1, -0.5, -0.2), 0.5)),
-                   "nonpositive_median")
-  expect_setequal(declared("median_relative"),
-                  c("no_finite_values", "nonpositive_median"))
+  # resolve_median_cutoff() is no selector: it serves cier_total_time()'s `frac_median`
+  # directly, so it has no registry row to check its statuses against. They are in the
+  # vocabulary all the same, and test-cutoff.R exercises both.
+  expect_true(all(c("no_finite_values", "nonpositive_median") %in%
+                    cier_cutoff_statuses()))
   # The person-fit null's four causes, through the two wrappers that own it.
   items <- spec_items()
   flat_items <- data.frame(max = 5L)[rep(1L, 12L), , drop = FALSE]
@@ -212,9 +153,9 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
                       items[1, , drop = FALSE], method = "mc_null", seed = 1))
   ))
   expect_true(all(mc %in% declared("mc_null")), info = paste(mc, collapse = ", "))
-  # The engine-backed selectors go LAST -- a skip placed earlier would take every selector
-  # below it down with it on a machine without that engine. `engine_unavailable` is
-  # exercised for all four together in test-cutoff-engines-absent.R.
+  # The engine-backed selector goes LAST -- a skip placed earlier would take every selector
+  # below it down with it on a machine without robustbase, which is now the only engine any
+  # selector needs. `engine_unavailable` is exercised in test-cutoff-engines-absent.R.
   absent <- function(expr) {
     local_mocked_bindings(has_engine = function(pkg) FALSE)
     status_of(expr)
@@ -230,69 +171,6 @@ test_that("each selector's declared abstention statuses are the ones it emits", 
   expect_setequal(declared("adjbox"),
                   c("too_few_scores", "constant_scores", "zero_scale",
                     "engine_unavailable"))
-  set.seed(31L)
-  skip_if_not_installed("evd")
-  expect_identical(status_of(resolve_gpd_cutoff(stats::rnorm(20L))), "too_few_scores")
-  expect_identical(status_of(resolve_gpd_cutoff(rep(3, 200L))), "constant_scores")
-  expect_identical(
-    status_of(resolve_gpd_cutoff(c(rep(0, 60L), rep(1, 100L), 2:11))),
-    "too_few_exceedances"
-  )
-  expect_identical(status_of(resolve_gpd_cutoff(stats::rnorm(500L), share = 0.15)),
-                   "share_above_threshold")
-  expect_identical(
-    local({
-      local_mocked_bindings(fpot = function(...) stop("no"), .package = "evd")
-      status_of(resolve_gpd_cutoff(stats::rexp(300L)))
-    }),
-    "fit_failed"
-  )
-  expect_identical(absent(resolve_gpd_cutoff(stats::rexp(300L))), "engine_unavailable")
-  expect_setequal(declared("gpd"),
-                  c("too_few_scores", "constant_scores", "too_few_exceedances",
-                    "share_above_threshold", "fit_failed", "engine_unavailable",
-                    "insufficient_support_resolution"))
-  skip_if_not_installed("changepoint")
-  expect_identical(status_of(resolve_pelt_cutoff(as.numeric(1:9))), "too_few_scores")
-  expect_identical(status_of(resolve_pelt_cutoff(rep(3, 40L))), "constant_scores")
-  expect_identical(status_of(resolve_pelt_cutoff(rep(c(1, 2, 3), each = 20L),
-                                                 grid = "unique")),
-                   "too_few_grid_points")
-  expect_identical(status_of(resolve_pelt_cutoff(c(rep(-1e200, 10L), rep(1e200, 10L)))),
-                   "non_finite_variance")
-  expect_identical(status_of(resolve_pelt_cutoff(as.numeric(1:12))),
-                   "no_changepoint")
-  expect_identical(absent(resolve_pelt_cutoff(stats::rnorm(300L))),
-                   "engine_unavailable")
-  expect_setequal(declared("pelt"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "non_finite_variance", "no_changepoint", "engine_unavailable",
-                    "insufficient_support_resolution"))
-  skip_if_not_installed("locfdr")
-  expect_identical(status_of(resolve_locfdr_cutoff(stats::rnorm(199L))),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_locfdr_cutoff(rep(3, 400L))), "constant_scores")
-  expect_identical(
-    status_of(resolve_locfdr_cutoff(c(rep(5, 300L), stats::rnorm(150L, 20)))),
-    "zero_scale"
-  )
-  expect_identical(
-    status_of(resolve_locfdr_cutoff(stats::qnorm(stats::ppoints(600L)))),
-    "no_separation"
-  )
-  expect_identical(
-    local({
-      local_mocked_bindings(locfdr = function(...) stop("no"), .package = "locfdr")
-      status_of(resolve_locfdr_cutoff(c(stats::rnorm(400L), stats::rnorm(60L, 4))))
-    }),
-    "fit_failed"
-  )
-  expect_identical(absent(resolve_locfdr_cutoff(stats::rnorm(400L))),
-                   "engine_unavailable")
-  expect_setequal(declared("locfdr"),
-                  c("too_few_scores", "constant_scores", "zero_scale", "fit_failed",
-                    "no_separation", "engine_unavailable",
-                    "insufficient_support_resolution"))
 })
 
 # ---- cier_cutoff(): construction and validation -----------------------------
@@ -306,7 +184,6 @@ test_that("cier_cutoff builds a spec carrying the registry's default level", {
   expect_identical(s$tie, NA_character_)
   expect_identical(cier_cutoff("chisq")$rate, 0.001)
   expect_identical(cier_cutoff("mc_null")$rate, 0.05)
-  expect_identical(cier_cutoff("median_relative")$rate, 0.5)
   # A rule that reads the shape of the scores carries no level at all.
   expect_true(is.na(cier_cutoff("chord")$rate))
 })
@@ -318,7 +195,6 @@ test_that("a level under the wrong name is a typed error, never a silent rename"
   expect_error(cier_cutoff("percentile", alpha = 0.05), class = "cier_error_input")
   expect_error(cier_cutoff("chisq", share = 0.05), class = "cier_error_input")
   expect_error(cier_cutoff("mc_null", share = 0.05), class = "cier_error_input")
-  expect_error(cier_cutoff("median_relative", share = 0.5), class = "cier_error_input")
   expect_error(cier_cutoff("chord", share = 0.05), class = "cier_error_input")
   err <- expect_error(cier_cutoff("percentile", frac = 0.5),
                       class = "cier_error_input")
@@ -329,9 +205,6 @@ test_that("a level outside its own range is rejected on the selector's own scale
   expect_error(cier_cutoff("percentile", share = 1.5), class = "cier_error_input")
   expect_error(cier_cutoff("percentile", share = 0), class = "cier_error_input")
   expect_error(cier_cutoff("chisq", alpha = 1), class = "cier_error_input")
-  # `frac` is a multiplier in (0, 1], so 1 is legal where 1 is not legal for a share.
-  expect_identical(cier_cutoff("median_relative", frac = 1)$rate, 1)
-  expect_error(cier_cutoff("median_relative", frac = 2), class = "cier_error_input")
 })
 
 test_that("an unsupported knob is a typed error rather than a silent no-op", {
@@ -470,12 +343,6 @@ test_that("a spec reaches the same cutoff as the argument spelling the same rule
          a = function() cier_ht(resp, items, method = "mc_null", seed = 7),
          b = function() {
            cier_ht(resp, items, seed = 7, cutoff = cier_cutoff("mc_null"))
-         }),
-    list(id = "median_relative",
-         a = function() cier_total_time(secs, frac_median = 0.4),
-         b = function() {
-           cier_total_time(secs, cutoff = cier_cutoff("median_relative",
-                                                      frac = 0.4))
          })
   )
   for (p in pairs) {
@@ -536,8 +403,7 @@ test_that("every grid-supporting selector records grid x tie in its provenance",
   specs <- cier_cutoff_specs()
   curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
   # Extend the fixture, not the loop: a curve selector added without provenance fails.
-  expect_identical(curve_methods, c("chord", "kneedle", "triangle", "max_gap", "pelt"))
-  skip_if_not_installed("changepoint")
+  expect_identical(curve_methods, c("chord", "kneedle", "max_gap"))
   # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
   # enough for the three grids to differ and repeat enough to put a mass on the cut.
   grids <- list(list(grid = "all"), list(grid = "unique"),
@@ -621,9 +487,6 @@ test_that("a spec for the wrong tail or the wrong index is a typed error", {
                       class = "cier_error_input")
   expect_identical(cier_condition_data(err)$arg, "cutoff")
   expect_identical(cier_condition_data(err)$observed, "chord")
-  # median_relative cuts a lower tail; longstring flags the upper one.
-  expect_error(cier_longstring(resp, cutoff = cier_cutoff("median_relative")),
-               class = "cier_error_input")
   # An index-bound rule cannot be borrowed by an index that cannot supply its input.
   expect_error(cier_mahalanobis(resp, cutoff = cier_cutoff("mc_null")),
                class = "cier_error_input")
