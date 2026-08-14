@@ -19,6 +19,13 @@
 #' locally, restoring the caller's RNG state, and assuming the same [RNGkind()]). PR is
 #' deterministic and ignores `seed` and `n_resamples`.
 #'
+#' The same `n_resamples` splits are used for every respondent, so a score depends only
+#' on that respondent's own answers -- not on where their row sits in `responses`, and
+#' not on who else is in the sample. Reordering the rows, or scoring the same people
+#' again alongside others, leaves each score unchanged. The resampling error is then
+#' shared across respondents rather than independent, which is what makes the ranking a
+#' cutoff cuts stable.
+#'
 #' **Reverse-keying.** Reverse-keyed items (`items$reverse_keyed`) are reverse-scored
 #' with `(min + max) - x` before the half-means, so the index sees trait-aligned
 #' responses. `min` defaults to `1`; declare `items$min` for a 0-based or bipolar scale.

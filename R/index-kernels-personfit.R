@@ -187,7 +187,7 @@ kernel_gnormed <- function(responses, ncat, mins, call) {
 # pattern follows the sample's item ordering, and a null that draws each item independently
 # concentrates far too tightly around the centre (its tail quantile then lands mid-
 # distribution and flags roughly three times the nominal rate). Drawing from a fitted latent
-# structure restores that spread. See dev/calibrate-personfit.R for the measured grid.
+# structure restores that spread.
 
 # Fit an underlying-normal graded model to the zero-based block `z`: per-item-step
 # thresholds from the observed category marginals, and a latent correlation structure
@@ -266,6 +266,19 @@ personfit_factor_structure <- function(r, n) {
   if (any(over)) {
     loadings[over, ] <- loadings[over, , drop = FALSE] * sqrt(0.99 / h[over])
     h[over] <- 0.99
+  }
+  # An eigenvector is fixed only up to sign, and LAPACK's choice can flip when the input
+  # changes in its last bits -- which reordering the rows alone does, since cor() sums over
+  # them. A flipped column draws the same distribution but reverses the REALISED draw at a
+  # fixed seed, so the null, and every cutoff read off it, would move with the row order.
+  # Pin each column to a positive largest-magnitude element (ties by lowest index). Last,
+  # after the row rescale above: that rescale is sign-preserving, so it cannot undo the
+  # choice, but it can move which element is the largest -- and pinning the value actually
+  # returned is what makes the sign a property callers can check.
+  if (k > 0L) {
+    lead <- apply(abs(loadings), 2L, which.max)
+    flip <- loadings[cbind(lead, seq_len(k))] < 0
+    loadings[, flip] <- -loadings[, flip, drop = FALSE]
   }
   list(loadings = loadings, uniqueness = sqrt(1 - h))
 }

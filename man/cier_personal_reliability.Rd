@@ -79,6 +79,13 @@ different scores per call; pass an integer \code{seed} for a reproducible run (a
 locally, restoring the caller's RNG state, and assuming the same \code{\link[=RNGkind]{RNGkind()}}). PR is
 deterministic and ignores \code{seed} and \code{n_resamples}.
 
+The same \code{n_resamples} splits are used for every respondent, so a score depends only
+on that respondent's own answers -- not on where their row sits in \code{responses}, and
+not on who else is in the sample. Reordering the rows, or scoring the same people
+again alongside others, leaves each score unchanged. The resampling error is then
+shared across respondents rather than independent, which is what makes the ranking a
+cutoff cuts stable.
+
 \strong{Reverse-keying.} Reverse-keyed items (\code{items$reverse_keyed}) are reverse-scored
 with \code{(min + max) - x} before the half-means, so the index sees trait-aligned
 responses. \code{min} defaults to \code{1}; declare \code{items$min} for a 0-based or bipolar scale.

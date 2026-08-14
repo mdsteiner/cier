@@ -26,10 +26,10 @@
       Evidence per respondent:
         Rule: any -- flagged at >= 1 of the votes able to evaluate them.
         Votes able to evaluate: 4 of 6 for every respondent.
-        71 flagged, 229 cleared, 0 partial evidence (not evaluable).
+        70 flagged, 230 cleared, 0 partial evidence (not evaluable).
       
       Cross-index agreement (observed vs no-alignment baseline; 4 of 6 votes could evaluate anyone):
-        flagged by >= 1 vote: 71 / 300 (23.7%); baseline 23.9%
+        flagged by >= 1 vote: 70 / 300 (23.3%); baseline 23.6%
         flagged by >= 2 votes: 5 / 300 (1.7%); baseline 1.7%
         flagged by >= 3 votes: 1 / 300 (0.3%); baseline <0.1%
         flagged by >= 4 votes: 0 / 300 (0.0%); baseline 0.0%
@@ -113,12 +113,12 @@
       Evidence per respondent:
         Rule: any -- flagged at >= 1 of the votes able to evaluate them.
         Votes able to evaluate: 6 of 8 for every respondent.
-        197 flagged, 103 cleared, 0 partial evidence (not evaluable).
+        196 flagged, 104 cleared, 0 partial evidence (not evaluable).
       
       Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes could evaluate anyone):
-        flagged by >= 1 vote: 197 / 300 (65.7%); baseline 64.9%
-        flagged by >= 2 votes: 65 / 300 (21.7%); baseline 22.0%
-        flagged by >= 3 votes: 10 / 300 (3.3%); baseline 3.8%
+        flagged by >= 1 vote: 196 / 300 (65.3%); baseline 64.7%
+        flagged by >= 2 votes: 65 / 300 (21.7%); baseline 21.9%
+        flagged by >= 3 votes: 10 / 300 (3.3%); baseline 3.7%
         flagged by >= 4 votes: 1 / 300 (0.3%); baseline 0.3%
         flagged by >= 5 votes: 0 / 300 (0.0%); baseline <0.1%
         flagged by >= 6 votes: 0 / 300 (0.0%); baseline 0.0%

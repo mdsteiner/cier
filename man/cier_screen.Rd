@@ -86,9 +86,10 @@ convention, not a calibrated level. Supplying it under \code{rule = "any"} is a 
 error rather than a silent no-op.}
 
 \item{seed}{Optional integer seeding the battery's random members (resampled personal
-reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
-\code{.Random.seed} is left as it was; a \code{control} seed on an individual index wins.
-\code{NULL} (default) draws from the ambient stream.}
+reliability, the person-fit Monte-Carlo nulls). Each gets its own substream derived
+from \code{seed} and its method id, so no member's result depends on which other indices
+ran. Applied locally, so the caller's \code{.Random.seed} is left as it was; a \code{control}
+seed on an individual index wins. \code{NULL} (default) draws from the ambient stream.}
 
 \item{vote_group}{Optional named character vector mapping method ids to vote-group
 labels, overriding the package defaults (see \emph{The combiner} above) so you can
@@ -199,6 +200,12 @@ One \code{seed} covers the whole battery (a \code{control} seed on an individual
 wins), and the caller's random stream is restored afterwards, so a screen never
 disturbs the surrounding script. An ambient \code{set.seed()} before the call works too;
 \code{seed} is the version you can read off the call.
+
+Each random member draws from its own substream, derived from \code{seed} and that
+index's name, so its scores and cutoff do not depend on which \emph{other} indices you
+asked for: narrowing \code{methods} leaves every surviving index exactly where it was.
+Sweeping the battery is therefore comparable across runs. An ambient \code{set.seed()}
+gives no such guarantee -- it puts the members on one stream, in run order.
 
 \strong{Scores without cutoffs.} \code{cutoff = "none"} runs every selected index for its
 \verb{$value} and resolves no cutoff at all: \verb{$flagged} is \code{NA} throughout (nobody was

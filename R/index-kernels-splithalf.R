@@ -266,19 +266,27 @@ kernel_personal_reliability <- make_split_half_kernel(split_half_indices)
 
 # Resampled Personal Reliability (RPR) kernel (Goldammer et al. 2024): per respondent, the
 # mean (na.rm = TRUE; NA when every iteration abstains) over `n_resamples` iterations of the
-# PR statistic, each drawing a fresh uniform within-scale split (not the shared even-odd / PR
-# split). The whole iteration -- draws, half-means, across-scale correlation -- is vectorised
+# PR statistic, each on a fresh uniform within-scale split (not the deterministic even-odd /
+# PR split). The whole iteration -- half-means, across-scale correlation -- is vectorised
 # across respondents.
 #
-# Uniform split via rank-of-uniforms: per scale of `len` items, one n x len matrix of U(0, 1)
-# draws is ranked per row (matrixStats::rowRanks) and the ceil(len / 2) smallest-draw
-# positions form that respondent's first half. Ranking i.i.d. uniforms makes every size-ceil
-# subset equally likely, so the split is uniform -- identical to a random permutation's first
-# half -- while replacing n * n_resamples * scales sample.int() calls with one
-# runif()/rowRanks() per scale per iteration (the dominant speedup).
+# Uniform split via rank-of-uniforms: per scale of `len` items, one runif(len) is ranked and
+# the ceil(len / 2) smallest-draw positions form the first half. Ranking i.i.d. uniforms
+# makes every size-ceil subset equally likely, so the split is uniform -- identical to a
+# random permutation's first half.
 #
-# Reproducibility: the draw order (iteration -> scale, one runif(n * len) per >= 2-item scale)
-# is fixed, and the seed is applied locally via with_local_seed() -- the caller's global RNG
+# ONE SPLIT SET PER CALL, SHARED BY EVERY RESPONDENT. Drawing a split per respondent makes a
+# respondent's split -- and so their score -- a function of where their row sits and of how
+# many other rows exist, because one stream is consumed in row order however the draws are
+# laid out: byte-identical respondents would score differently, and appending one respondent
+# would move everyone else's score. Sharing the splits makes the split set a function of
+# (seed, block widths, n_resamples) alone. The per-person estimate is unbiased either way --
+# each respondent still averages the PR statistic over `n_resamples` uniform splits -- but
+# the resampling error is now common across respondents rather than independent, which
+# stabilises the ranking the cutoff layer consumes.
+#
+# Reproducibility: the draw order (iteration -> scale, one runif(len) per >= 2-item scale) is
+# fixed, and the seed is applied locally via with_local_seed() -- the caller's global RNG
 # state is restored on exit -- so a seeded call reproduces without disturbing the caller's
 # stream; a NULL seed draws from the ambient stream.
 kernel_rpr <- function(responses, blocks, n_resamples, seed) {
@@ -307,14 +315,11 @@ kernel_rpr <- function(responses, blocks, n_resamples, seed) {
       second_means <- matrix(NA_real_, n, n_blocks)
       for (k in scorable) {
         bk <- blk[[k]]
-        # Random first-half membership: the ceil(len/2) smallest-uniform positions
-        # per respondent.
-        ranks <- matrixStats::rowRanks(
-          matrix(stats::runif(n * bk$len), n, bk$len), ties.method = "first"
-        )
-        in_first <- ranks <= bk$half
-        f_sum <- rowSums(bk$filled * in_first)
-        f_cnt <- rowSums(bk$present & in_first)
+        # Random first-half membership: the ceil(len/2) smallest-uniform positions,
+        # one split for the whole sample.
+        in_first <- rank(stats::runif(bk$len), ties.method = "first") <= bk$half
+        f_sum <- rowSums(bk$filled[, in_first, drop = FALSE])
+        f_cnt <- rowSums(bk$present[, in_first, drop = FALSE])
         f_mean <- f_sum / f_cnt
         f_mean[f_cnt == 0L] <- NA_real_
         s_cnt <- bk$tot_cnt - f_cnt

@@ -98,6 +98,12 @@ new_cier_screen <- function(indices, design, flags, status, vote_group, votes,
 #' disturbs the surrounding script. An ambient `set.seed()` before the call works too;
 #' `seed` is the version you can read off the call.
 #'
+#' Each random member draws from its own substream, derived from `seed` and that
+#' index's name, so its scores and cutoff do not depend on which *other* indices you
+#' asked for: narrowing `methods` leaves every surviving index exactly where it was.
+#' Sweeping the battery is therefore comparable across runs. An ambient `set.seed()`
+#' gives no such guarantee -- it puts the members on one stream, in run order.
+#'
 #' **Scores without cutoffs.** `cutoff = "none"` runs every selected index for its
 #' `$value` and resolves no cutoff at all: `$flagged` is `NA` throughout (nobody was
 #' evaluated -- not `FALSE`), the printed table reads `-- / n (scores only)`, and there
@@ -283,9 +289,10 @@ new_cier_screen <- function(indices, design, flags, status, vote_group, votes,
 #'   convention, not a calibrated level. Supplying it under `rule = "any"` is a typed
 #'   error rather than a silent no-op.
 #' @param seed Optional integer seeding the battery's random members (resampled personal
-#'   reliability, the person-fit Monte-Carlo nulls). Applied locally, so the caller's
-#'   `.Random.seed` is left as it was; a `control` seed on an individual index wins.
-#'   `NULL` (default) draws from the ambient stream.
+#'   reliability, the person-fit Monte-Carlo nulls). Each gets its own substream derived
+#'   from `seed` and its method id, so no member's result depends on which other indices
+#'   ran. Applied locally, so the caller's `.Random.seed` is left as it was; a `control`
+#'   seed on an individual index wins. `NULL` (default) draws from the ambient stream.
 #' @param vote_group Optional named character vector mapping method ids to vote-group
 #'   labels, overriding the package defaults (see *The combiner* above) so you can
 #'   justify your own grouping -- e.g.
@@ -386,14 +393,17 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   # per-index cutoff knob.
   control <- screen_apply_share(control, selected, share, call)
   control <- screen_apply_cutoff(control, selected, cutoff, call)
+  # Each random member on its own substream, so which OTHER indices were requested cannot
+  # move its result (see splice_stream_seeds).
+  control <- splice_stream_seeds(control, selected, seed)
   # Emit the unkeyed warning once here (per-index repeats muffled) when any
   # keying-sensitive index runs.
   if (any(selected %in% cier_methods_requiring_items())) {
     inform_if_unkeyed(items, ncol(responses))
   }
-  # One local seed covers every stochastic member (RPR resampling, the person-fit
-  # Monte-Carlo nulls) and restores the caller's stream. A per-index `control` seed
-  # re-seeds inside that index, so it still wins.
+  # The battery seed still wraps the run: it restores the caller's stream, and covers any
+  # stochastic path that takes no `seed` of its own. The seeded members re-seed inside
+  # themselves from their spliced substream.
   ran <- with_local_seed(seed, function() {
     screen_run_indices(selected, design, responses, items, payloads, control, call)
   })

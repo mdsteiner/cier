@@ -877,7 +877,7 @@ utils::write.csv(tab, file.path("inst", "extdata", "published-results.csv"),
 table(tab$status)
 #> 
 #>        abstains           close         differs         matches   not_evaluated 
-#>              16              45              33              96               2 
+#>              16              47              33              94               2 
 #> not_implemented 
 #>              72
 ```
@@ -918,7 +918,7 @@ exactly at zero can move between runs.
 
 |Index      | Paper (partial)| cier (partial)| Paper (full)| cier (full)|Verdict (partial / full) |
 |:----------|---------------:|--------------:|------------:|-----------:|:------------------------|
-|RPR        |            0.86|          0.856|         0.88|       0.886|matches / close          |
+|RPR        |            0.86|          0.854|         0.88|       0.885|close / matches          |
 |Time       |            0.68|          0.680|         0.87|       0.872|matches                  |
 |r_pbis     |            0.78|          0.776|         0.85|       0.852|matches                  |
 |Synonyms   |            0.81|               |         0.83|            |abstains                 |
@@ -943,7 +943,7 @@ exactly at zero can move between runs.
 |r_pbis     |            0.76|          0.759|         0.86|       0.858|matches                  |
 |Time       |            0.52|          0.524|         0.85|       0.852|matches                  |
 |Ht         |            0.76|          0.771|         0.84|       0.840|close / matches          |
-|RPR        |            0.77|          0.768|         0.84|       0.837|matches                  |
+|RPR        |            0.77|          0.777|         0.84|       0.838|close / matches          |
 |Antonyms   |            0.73|               |         0.82|            |abstains                 |
 |Synonyms   |            0.76|               |         0.82|            |abstains                 |
 |INDCHI     |            0.74|               |         0.78|            |not implemented          |
@@ -962,7 +962,7 @@ exactly at zero can move between runs.
 
 |Index                        | Paper (partial)| cier (partial)| Paper (full)| cier (full)|Verdict (partial / full) |
 |:----------------------------|---------------:|--------------:|------------:|-----------:|:------------------------|
-|RPR                          |            0.88|          0.882|         0.94|       0.939|matches                  |
+|RPR                          |            0.88|          0.887|         0.94|       0.940|close / matches          |
 |Synonyms                     |            0.89|          0.734|         0.94|       0.849|differs                  |
 |Synonyms (careful-reference) |            0.89|          0.888|         0.94|       0.934|matches / close          |
 |r_pbis                       |            0.70|          0.697|         0.91|       0.900|matches / close          |
@@ -989,7 +989,7 @@ exactly at zero can move between runs.
 |r_pbis                       |            0.77|          0.761|         0.94|       0.930|close                    |
 |Synonyms                     |            0.85|          0.583|         0.94|       0.782|differs                  |
 |Synonyms (careful-reference) |            0.85|          0.836|         0.94|       0.939|close / matches          |
-|RPR                          |            0.84|          0.843|         0.93|       0.938|matches / close          |
+|RPR                          |            0.84|          0.845|         0.93|       0.940|matches / close          |
 |Time                         |            0.69|          0.693|         0.91|       0.913|matches                  |
 |Antonyms                     |            0.80|               |         0.90|            |abstains                 |
 |Antonyms (careful-reference) |            0.80|          0.820|         0.90|       0.931|close / differs          |
@@ -1010,7 +1010,7 @@ exactly at zero can move between runs.
 
 |Index                        | Paper (partial)| cier (partial)| Paper (full)| cier (full)|Verdict (partial / full) |
 |:----------------------------|---------------:|--------------:|------------:|-----------:|:------------------------|
-|RPR                          |            0.85|          0.841|         0.93|       0.933|close / matches          |
+|RPR                          |            0.85|          0.846|         0.93|       0.933|matches                  |
 |Antonyms                     |            0.82|               |         0.90|            |abstains                 |
 |Antonyms (careful-reference) |            0.82|          0.859|         0.90|       0.933|differs                  |
 |Synonyms                     |            0.86|          0.761|         0.90|       0.840|differs                  |
@@ -1034,7 +1034,7 @@ exactly at zero can move between runs.
 
 |Index                        | Paper (partial)| cier (partial)| Paper (full)| cier (full)|Verdict (partial / full) |
 |:----------------------------|---------------:|--------------:|------------:|-----------:|:------------------------|
-|RPR                          |            0.81|          0.802|         0.93|       0.935|close                    |
+|RPR                          |            0.81|          0.805|         0.93|       0.931|close / matches          |
 |Time                         |            0.68|          0.680|         0.92|       0.916|matches                  |
 |r_pbis                       |            0.70|          0.695|         0.91|       0.909|matches                  |
 |Antonyms                     |            0.74|               |         0.90|            |abstains                 |
@@ -1104,13 +1104,13 @@ cells.
 |Index  |Statistic | Paper|  cier|  Delta|Verdict       |
 |:------|:---------|-----:|-----:|------:|:-------------|
 |PR     |AUC       | 0.650| 0.651|  0.001|matches       |
-|RPR25  |AUC       | 0.687| 0.689|  0.002|matches       |
-|RPR50  |AUC       | 0.693| 0.688| -0.005|matches       |
-|RPR100 |AUC       | 0.684| 0.689|  0.005|close         |
+|RPR25  |AUC       | 0.687| 0.674| -0.013|close         |
+|RPR50  |AUC       | 0.693| 0.687| -0.006|matches       |
+|RPR100 |AUC       | 0.684| 0.691|  0.007|close         |
 |PR     |SEN95     |      |      |       |not evaluated |
-|RPR25  |SEN95     | 0.092| 0.139|  0.047|differs       |
-|RPR50  |SEN95     | 0.113| 0.109| -0.004|matches       |
-|RPR100 |SEN95     | 0.105| 0.113|  0.008|close         |
+|RPR25  |SEN95     | 0.092| 0.105|  0.013|close         |
+|RPR50  |SEN95     | 0.113| 0.122|  0.009|close         |
+|RPR100 |SEN95     | 0.105| 0.139|  0.034|differs       |
 
 
 **Real-data example, 16 facets**
@@ -1120,13 +1120,13 @@ cells.
 |Index  |Statistic | Paper|  cier|  Delta|Verdict |
 |:------|:---------|-----:|-----:|------:|:-------|
 |PR     |AUC       | 0.933| 0.934|  0.001|matches |
-|RPR25  |AUC       | 0.955| 0.956|  0.001|matches |
-|RPR50  |AUC       | 0.956| 0.958|  0.002|matches |
-|RPR100 |AUC       | 0.959| 0.958| -0.001|matches |
+|RPR25  |AUC       | 0.955| 0.958|  0.003|matches |
+|RPR50  |AUC       | 0.956| 0.959|  0.003|matches |
+|RPR100 |AUC       | 0.959| 0.959|  0.000|matches |
 |PR     |SEN95     | 0.744| 0.782|  0.038|differs |
-|RPR25  |SEN95     | 0.815| 0.815|  0.000|matches |
-|RPR50  |SEN95     | 0.786| 0.815|  0.029|close   |
-|RPR100 |SEN95     | 0.828| 0.807| -0.021|close   |
+|RPR25  |SEN95     | 0.815| 0.819|  0.004|close   |
+|RPR50  |SEN95     | 0.786| 0.819|  0.033|differs |
+|RPR100 |SEN95     | 0.828| 0.824| -0.004|close   |
 
 
 **Real-data example, 23 facets**
@@ -1136,13 +1136,13 @@ cells.
 |Index  |Statistic | Paper|  cier|  Delta|Verdict |
 |:------|:---------|-----:|-----:|------:|:-------|
 |PR     |AUC       | 0.942| 0.943|  0.001|matches |
-|RPR25  |AUC       | 0.963| 0.965|  0.002|matches |
-|RPR50  |AUC       | 0.965| 0.965|  0.000|matches |
-|RPR100 |AUC       | 0.964| 0.964|  0.000|matches |
+|RPR25  |AUC       | 0.963| 0.962| -0.001|matches |
+|RPR50  |AUC       | 0.965| 0.963| -0.002|matches |
+|RPR100 |AUC       | 0.964| 0.963| -0.001|matches |
 |PR     |SEN95     | 0.749| 0.744| -0.005|close   |
-|RPR25  |SEN95     | 0.845| 0.887|  0.042|differs |
-|RPR50  |SEN95     | 0.887| 0.874| -0.013|close   |
-|RPR100 |SEN95     | 0.870| 0.887|  0.017|close   |
+|RPR25  |SEN95     | 0.845| 0.866|  0.021|close   |
+|RPR50  |SEN95     | 0.887| 0.870| -0.017|close   |
+|RPR100 |SEN95     | 0.870| 0.874|  0.004|matches |
 
 The AUCs reproduce the paper's Table 9 to three decimals (conventional PR is
 the even-odd consistency; cier's value correlates -1.0000 with the authors'
