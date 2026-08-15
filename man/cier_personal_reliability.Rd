@@ -28,6 +28,11 @@ A respondent abstains when fewer than two scale blocks are scorable, or when the
 half-mean vectors have no across-scale variance; under RPR, only when every iteration
 abstains. With exactly two scorable blocks the correlation is \code{+1} or \code{-1} by
 construction, returned with a typed warning.
+
+\strong{Survey resolution only.} The half-mean vectors are correlated \emph{across} a person's
+scales, so inside one scale there is nothing to correlate. \code{\link[=cier_score]{cier_score()}}'s
+\code{by = "scale"} leaves this index out and logs the refusal rather than substituting a
+survey-level score for a within-scale one.
 }
 \section{Control arguments}{
 

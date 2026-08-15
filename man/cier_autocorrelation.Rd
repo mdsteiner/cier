@@ -24,6 +24,14 @@ The columns are read as an ordered sequence on a common response scale, so score
 same-format block separately on a mixed-format survey. Fewer than four items leaves no
 valid lag -- the shortest one drops an item and a correlation needs three points -- so
 the whole sample abstains there with that reason.
+
+\strong{Survey resolution only.} \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} leaves this index out
+rather than scoring it inside each scale, because a within-scale lag is only meaningful
+where that scale's items were \emph{presented} contiguously. On a blocked instrument they
+were; on a rotating one the scale changes at nearly every presented step, so a lag-1
+pair inside a scale is not a lag-1 pair on screen. Which of the two your questionnaire
+is, is a property of your data rather than of the index, so cier takes the safe reading
+and the refusal is logged rather than quietly replaced by a survey-level score.
 }
 \section{Control arguments}{
 

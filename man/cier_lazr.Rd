@@ -20,6 +20,15 @@ with fewer than two valid transitions abstains, since a lone transition gives th
 uninformative \code{1}. Recode numeric missing codes (\code{99}, \code{-9}) to \code{NA} first, or they
 score as anchors. Biemann et al. recommend at least 20 items, and one common response
 scale throughout.
+
+\strong{Survey resolution only.} \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} leaves this index out
+rather than scoring it inside each scale, because a within-scale transition is only
+meaningful where that scale's items were \emph{presented} contiguously. On a blocked
+instrument they were; on a rotating one the scale changes at nearly every presented
+step, so consecutive same-scale items are almost never consecutive on screen and the
+transitions counted are ones nobody made. Which of the two your questionnaire is, is a
+property of your data rather than of the index, so cier takes the safe reading and the
+refusal is logged rather than quietly replaced by a survey-level score.
 }
 \section{What this catches}{
 

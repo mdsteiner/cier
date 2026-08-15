@@ -7,6 +7,14 @@
 # R/eligibility.R's predicates and the skip reasons are read back by the scoring verb
 # through design_skip_reason(), so the report cannot disagree with the scoring layer about
 # what ran or with the cutoff layer about what could cut it.
+#
+# THE CELLS ARE KEYED BY (index, scale, selector), NOT BY (index, selector). A scoring unit
+# is the whole instrument or one item scale, and the structural rules are answered on the
+# unit's OWN item count and the unit's OWN scores. Inheriting the survey's answer is a
+# silently wrong verdict rather than a conservative one: R-DIM over a hundred items at
+# n = 121 wants n >= 500 and refuses every Mahalanobis cell, where each five-item facet of
+# the same instrument wants 25 and clears. The cutoff record is keyed the same way, so a
+# cell and the cut it predicts stay in one grain.
 
 # ---- the items frame ---------------------------------------------------------
 
@@ -353,24 +361,59 @@ design_indices <- function(design, items, payloads) {
 # the per-index evidence, off ONE set of verdicts per index, so a battery-wide report costs
 # fifteen predicate evaluations rather than one per cell.
 
-# Every rule's verdict for every computable index. All four rules are evaluated whether or
-# not an index declares them; a cell then selects the ones it does, BY RULE NAME, so the
-# verdicts a cell reads are the ones the cut would have consulted.
-design_verdicts <- function(indices, scores, n, k) {
+# The (index x scoring unit) pairs the structural rules are evaluated at: the survey unit
+# for every computable index, plus -- where a scale map exists -- one per scale for the
+# indices whose registered resolution reaches inside a scale.
+#
+# R-DIM IS WHY THIS IS NOT ONE GRAIN. It is a property of n and the unit's OWN k, and
+# inheriting the survey's answer refuses every Mahalanobis cell on designs where most of
+# them are fine: on a finely-grained programme the survey rule wants n >= 470 at n = 121,
+# where each five-item facet wants 25. R-SUPPORT and R-SCALE follow for the same reason --
+# they read the unit's own score vector, and a scale's scores are not the survey's.
+design_unit_frame <- function(indices, scales, k) {
   computable <- indices$index[indices$computable]
-  verdicts <- lapply(computable, function(index) {
-    eligibility_verdicts(cier_eligibility_rules(), values = scores[[index]],
-                         n = n, k = k)
+  survey <- data.frame(index = computable, scale = NA_character_, k = k,
+                       stringsAsFactors = FALSE)
+  specs <- cier_method_specs()
+  fine <- intersect(computable, specs$method[specs$resolution == "scale"])
+  if (is.null(scales) || length(scales) == 0L || length(fine) == 0L) {
+    return(survey)
+  }
+  rbind(survey, data.frame(
+    index = rep(fine, each = length(scales)),
+    scale = rep(names(scales), times = length(fine)),
+    k = rep(unname(lengths(scales)), times = length(fine)),
+    stringsAsFactors = FALSE
+  ))
+}
+
+# Every rule's verdict for every (index, unit) pair. All four rules are evaluated whether
+# or not an index declares them; a cell then selects the ones it does, BY RULE NAME, so
+# the verdicts a cell reads are the ones the cut would have consulted. Scores are looked up
+# under the same key a score column names itself with, so a scale's scores cannot be read
+# against another scale's cell.
+design_verdicts <- function(indices, scores, n, k, scales = NULL) {
+  units <- design_unit_frame(indices, scales, k)
+  verdicts <- lapply(seq_len(nrow(units)), function(i) {
+    eligibility_verdicts(
+      cier_eligibility_rules(),
+      values = scores[[score_column_key(units$index[[i]], units$scale[[i]])]],
+      n = n, k = units$k[[i]]
+    )
   })
-  stats::setNames(verdicts, computable)
+  list(units = units, verdicts = verdicts)
 }
 
 # The R-SUPPORT / R-SCALE evidence, per index, in the columns a reader wants to sort on.
-# Left NA for an index with no scores yet and for one that cannot be scored at all.
-design_score_columns <- function(indices, verdicts) {
+# Left NA for an index with no scores yet and for one that cannot be scored at all. Read
+# off the SURVEY unit: the frame is one row per index, so a per-scale figure has nowhere to
+# go in it and belongs on `$cells`, which is keyed by unit.
+design_score_columns <- function(indices, decided) {
+  at <- which(is.na(decided$units$scale))
+  by_index <- stats::setNames(decided$verdicts[at], decided$units$index[at])
   pull <- function(rule, key, na) {
     vapply(indices$index, function(index) {
-      diagnostics <- verdicts[[index]][[rule]]$diagnostics
+      diagnostics <- by_index[[index]][[rule]]$diagnostics
       if (is.null(diagnostics[[key]])) na else diagnostics[[key]]
     }, na, USE.NAMES = FALSE)
   }
@@ -421,11 +464,16 @@ design_check_page_order <- function(payloads, order, call) {
 
 # ---- the cells ---------------------------------------------------------------
 
-# Every (index x selector) cell this design has, and the eligibility module's verdict on
-# it. Only computable indices appear -- an index that cannot be scored has no scores for a
-# selector to cut -- and only the selectors that index can be cut with at all, since a
-# cutoff defined for the other tail, or bound to another index, is not a cell that exists.
-design_cells <- function(verdicts) {
+# Every (index x scale x selector) cell this design has, and the eligibility module's
+# verdict on it. Only computable indices appear -- an index that cannot be scored has no
+# scores for a selector to cut -- and only the selectors that index can be cut with at all,
+# since a cutoff defined for the other tail, or bound to another index, is not a cell that
+# exists.
+#
+# `scale` is NA on the survey unit. It is a column rather than a separate table because
+# the cutoff record is keyed by (method, selector, scale) too: a cell and the cut it
+# predicts have to be in one grain, or the eligibility table describes a cut nobody made.
+design_cells <- function(decided) {
   # Both registries are read ONCE here rather than once per cell: they validate themselves
   # on every access, so a per-cell lookup would pay one validation of each registry per
   # (index x selector) pair to read two rows.
@@ -433,15 +481,17 @@ design_cells <- function(verdicts) {
   cutoffs <- cier_cutoff_specs()
   selector_rules <- lapply(stats::setNames(cutoffs$eligibility, cutoffs$method),
                            split_registry_field)
-  rows <- lapply(names(verdicts), function(index) {
+  units <- decided$units
+  rows <- lapply(seq_len(nrow(units)), function(u) {
+    index <- units$index[[u]]
     spec <- specs[match(index, specs$method), , drop = FALSE]
     index_rules <- split_registry_field(spec$eligibility)
     selectors <- index_cutoff_methods(spec)
     cells <- lapply(selectors, function(selector) {
       rules <- cell_rules(index_rules, selector_rules[[selector]])
-      cell_verdict(verdicts[[index]][rules])
+      cell_verdict(decided$verdicts[[u]][rules])
     })
-    data.frame(index = index, selector = selectors,
+    data.frame(index = index, scale = units$scale[[u]], selector = selectors,
                eligible = vapply(cells, function(cell) cell$eligible, logical(1L)),
                status = vapply(cells, function(cell) cell$status, character(1L)),
                rule = vapply(cells, function(cell) cell$rule, character(1L)),
@@ -452,11 +502,11 @@ design_cells <- function(verdicts) {
   if (length(rows) == 0L) design_cells_empty() else do.call(rbind, rows)
 }
 
-# The zero-row cells prototype: the schema a prepared object carries when no cell exists,
-# and the one a battery holds while its own cells are still waiting on the scores.
+# The zero-row cells prototype: the schema a prepared object carries when no cell exists.
 design_cells_empty <- function() {
-  data.frame(index = character(0L), selector = character(0L), eligible = logical(0L),
-             status = character(0L), rule = character(0L), stringsAsFactors = FALSE)
+  data.frame(index = character(0L), scale = character(0L), selector = character(0L),
+             eligible = logical(0L), status = character(0L), rule = character(0L),
+             stringsAsFactors = FALSE)
 }
 
 # One prepared data set: the two entry points share it, so a battery's `$design` and a bare
@@ -491,8 +541,8 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
   if (!decide_cells) {
     return(new_cier_data(parts, indices, design_cells_empty(), budgets))
   }
-  verdicts <- design_verdicts(indices, scores, design$n, design$k)
-  new_cier_data(parts, design_score_columns(indices, verdicts), design_cells(verdicts),
+  decided <- design_verdicts(indices, scores, design$n, design$k, scales)
+  new_cier_data(parts, design_score_columns(indices, decided), design_cells(decided),
                 budgets)
 }
 
@@ -501,9 +551,9 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
 # a partial battery resolves the part it ran. The data half and the computability table are
 # untouched -- neither depends on a score.
 design_resolve <- function(x, scores) {
-  verdicts <- design_verdicts(x$indices, scores, x$design$n, x$design$k)
-  x$indices <- design_score_columns(x$indices, verdicts)
-  x$cells <- design_cells(verdicts)
+  decided <- design_verdicts(x$indices, scores, x$design$n, x$design$k, x$scales)
+  x$indices <- design_score_columns(x$indices, decided)
+  x$cells <- design_cells(decided)
   x
 }
 

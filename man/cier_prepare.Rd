@@ -42,9 +42,12 @@ length) or builds an order from \code{rule}: \code{"columns"}, \code{"blocked"},
 permuted inside, and an optional \code{seed}. Declaring anything alongside an \code{order} column
 is a contradiction, and a typed error.}
 
-\item{scores}{Optional per-index scores, which decide the cells the structural rules
-read the scores for (see \emph{Details}): a named list of numeric vectors keyed by method
-id, each one value per respondent. \code{NULL} (default) leaves those cells undecided.}
+\item{scores}{Optional scores, which decide the cells the structural rules read the
+scores for (see \emph{Details}). Either a \code{cier_scores} from \code{\link[=cier_score]{cier_score()}} -- which is
+what decides the per-scale cells, since its columns already name their unit -- or a
+named list of numeric vectors keyed by method id, one value per respondent, which can
+only speak for the whole-instrument unit. \code{NULL} (default) leaves those cells
+undecided.}
 
 \item{seconds, page_seconds, items_per_page}{Optional payloads for the timing indices.
 Supplying one makes its index computable in the report; each is validated as its index
@@ -59,7 +62,7 @@ supplied), \code{scales} (column indices per item scale, or \code{NULL}), \code{
 about the administration order), \code{fingerprint} (what
 identifies these inputs), \code{design} (the design's properties), \code{indices}
 (\code{data.frame(index, computable, cause, reason, order_sensitive, lattice, note, n_scored, n_distinct, n_upper, mad)}), \code{cells}
-(\code{data.frame(index, selector, eligible, status, rule)}) and \code{budgets}
+(\code{data.frame(index, scale, selector, eligible, status, rule)}) and \code{budgets}
 (\code{data.frame(share, n_required, resolvable)}). \code{print()} reads it in prose.
 }
 \description{
@@ -220,9 +223,17 @@ mixed-lattice exposure, or a two-scale design whose consistency correlation can 
 -1 or 1. \code{n_scored}, \code{n_distinct}, \code{n_upper} and \code{mad} are the evidence behind the
 structural rules below and are \code{NA} until scores exist.
 
-\strong{\verb{$cells}: which cutoff rule could cut which index.} One row per (index, selector)
-pair that exists for this design -- a rule defined for the other tail, or bound to
-another index, is not a cell. \code{eligible} is three-valued:
+\strong{\verb{$cells}: which cutoff rule could cut which index, on which scoring unit.} One row
+per (index, scale, selector) that exists for this design -- a rule defined for the other
+tail, or bound to another index, is not a cell. \code{scale} is \code{NA} on the whole-instrument
+unit and carries a label on the per-scale ones, which exist for the indices
+\code{\link[=cier_score]{cier_score()}} can take \code{by = "scale"}. That is not bookkeeping: R-DIM is a property of
+\emph{n} and the unit's \strong{own} item count, so a survey verdict inherited by a scale would
+refuse every \link{cier_mahalanobis} cell on a design where most of them are fine -- a
+100-item survey at \emph{n} = 121 wants \emph{n} >= 500 where each of its five-item facets wants
+25. R-SUPPORT and R-SCALE likewise read the unit's own score vector.
+
+\code{eligible} is three-valued:
 \itemize{
 \item \code{TRUE} -- every structural rule the cell carries was checked and holds.
 \item \code{FALSE} -- one failed; \code{status} and \code{rule} name it. Before anything is scored the only

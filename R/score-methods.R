@@ -21,6 +21,13 @@
 # parameter default resolves on; `ncol(d$responses)` is the presented width, which is
 # wider wherever unscored items held slots.
 #
+# A SCORER NEVER LEARNS WHICH UNIT IT IS ON, and must not. At `by = "scale"` it is handed
+# that scale's columns, that scale's `items` rows and that scale's `$k`, so an item floor,
+# a parameter default and a response-lattice verdict all resolve on the block being scored
+# rather than on the instrument it came from. Making the unit visible here would invite a
+# floor that binds at one resolution and not the other, which is a different statistic
+# under one name.
+#
 # Keying stays inside the scorer that keys, not in the routing, because the same
 # validator owns both: `items` is read for `scale` / `ncat` / `min` / `max` and for the
 # range contract in one pass, and splitting the reflection away from the validation that
@@ -53,6 +60,15 @@ as_score_result <- function(out) {
 #' few distinct values** -- 8 to 45 across published data sets, where a continuous index
 #' takes hundreds. A cutoff rule that reads the *shape* of the score distribution has
 #' little to read on a support that coarse.
+#'
+#' **Survey resolution only.** [cier_score()]'s `by = "scale"` leaves this index out
+#' rather than scoring it inside each scale, because a within-scale run is only meaningful
+#' where that scale's items were *presented* contiguously. On a blocked instrument the
+#' within-scale run is the presented run; on a rotating one the scale changes at nearly
+#' every presented step, so two same-scale items are almost never adjacent on screen and a
+#' within-scale run is a run nobody experienced. Which of the two your questionnaire is,
+#' is a property of your data rather than of the index, so cier takes the safe reading and
+#' the refusal is logged rather than quietly replaced by a survey-level score.
 #'
 #' @section What this catches:
 #' Straightlining -- locking on one option for a long stretch.
@@ -98,6 +114,15 @@ score_longstring <- function(d) {
 #' uninformative `1`. Recode numeric missing codes (`99`, `-9`) to `NA` first, or they
 #' score as anchors. Biemann et al. recommend at least 20 items, and one common response
 #' scale throughout.
+#'
+#' **Survey resolution only.** [cier_score()]'s `by = "scale"` leaves this index out
+#' rather than scoring it inside each scale, because a within-scale transition is only
+#' meaningful where that scale's items were *presented* contiguously. On a blocked
+#' instrument they were; on a rotating one the scale changes at nearly every presented
+#' step, so consecutive same-scale items are almost never consecutive on screen and the
+#' transitions counted are ones nobody made. Which of the two your questionnaire is, is a
+#' property of your data rather than of the index, so cier takes the safe reading and the
+#' refusal is logged rather than quietly replaced by a survey-level score.
 #'
 #' @section What this catches:
 #' Predictable, repetitive responding of every kind -- straightlining, locking,
@@ -146,6 +171,14 @@ score_lazr <- function(d) {
 #' same-format block separately on a mixed-format survey. Fewer than four items leaves no
 #' valid lag -- the shortest one drops an item and a correlation needs three points -- so
 #' the whole sample abstains there with that reason.
+#'
+#' **Survey resolution only.** [cier_score()]'s `by = "scale"` leaves this index out
+#' rather than scoring it inside each scale, because a within-scale lag is only meaningful
+#' where that scale's items were *presented* contiguously. On a blocked instrument they
+#' were; on a rotating one the scale changes at nearly every presented step, so a lag-1
+#' pair inside a scale is not a lag-1 pair on screen. Which of the two your questionnaire
+#' is, is a property of your data rather than of the index, so cier takes the safe reading
+#' and the refusal is logged rather than quietly replaced by a survey-level score.
 #'
 #' @section Control arguments:
 #' Set these through [cier_score()]'s `control`.
@@ -282,6 +315,11 @@ score_irv <- function(d) {
 #' correlation is `+1` or `-1` by construction, a degenerate binary score returned with a
 #' typed warning; three or more multi-item scales are recommended.
 #'
+#' **Survey resolution only.** The halves are correlated *across* a person's scales, so
+#' inside one scale there is nothing to correlate. [cier_score()]'s `by = "scale"` leaves
+#' this index out and logs the refusal rather than substituting a survey-level score for a
+#' within-scale one.
+#'
 #' @section What this catches:
 #' Random, alternating, and opposite-pattern responding whose within-scale halves diverge.
 #'
@@ -337,6 +375,11 @@ score_even_odd <- function(d) {
 #' half-mean vectors have no across-scale variance; under RPR, only when every iteration
 #' abstains. With exactly two scorable blocks the correlation is `+1` or `-1` by
 #' construction, returned with a typed warning.
+#'
+#' **Survey resolution only.** The half-mean vectors are correlated *across* a person's
+#' scales, so inside one scale there is nothing to correlate. [cier_score()]'s
+#' `by = "scale"` leaves this index out and logs the refusal rather than substituting a
+#' survey-level score for a within-scale one.
 #'
 #' @section Control arguments:
 #' Set these through [cier_score()]'s `control`.
@@ -538,11 +581,32 @@ score_pairing <- function(d, critical_r, reference, pairing) {
 #' over-flags partial rows under inter-item correlation. The index warns when any scored
 #' row carries a mean-imputed item; re-run on complete cases as a sensitivity check.
 #'
-#' **Read it with its sample size.** \eqn{D^2} obeys \eqn{D^2_i \le (n-1)^2/n}, so against
-#' an expectation of \eqn{J(n-1)/n} its usable range on a 50-item survey is only about
-#' 2, 5 and 10 times the expectation at *n* = 100, 250 and 500. The compression is an
-#' artefact of small *n*, not a property of the index. Computing it per scale rather than
-#' per survey buys back most of the range.
+#' **Read it with its sample size, which is why the sample size is reported beside it.**
+#' \eqn{D^2} obeys \eqn{D^2_i \le (n-1)^2/n} whatever the data, because the centroid it is
+#' measured from includes the respondent being measured. Against an expectation of
+#' \eqn{J(n-1)/n} that leaves a usable range of only \eqn{(n-1)/J} -- about 2, 5 and 10
+#' times the expectation at *n* = 100, 250 and 500 on a 50-item survey. So every column
+#' this index produces carries its realised `n`, `n_items`, `max_observed`,
+#' `max_possible`, `expected` and `usable_range` in `$diagnostics`, and `print()` renders
+#' them. The compression is an artefact of small *n*, not a property of the index, and
+#' must be reported with its *n*.
+#'
+#' **Computing it per scale is what buys the range back**, because the same *n* then meets
+#' a much smaller *J*: at *J* = 20 the same three sample sizes give roughly 5, 12.5 and 25
+#' times the expectation. [cier_score()]'s `by = "scale"` recomputes the whole thing --
+#' the centroid, the covariance, the \eqn{n > J + 1} floor and the ratio above -- on each
+#' scale's own items, never inheriting the survey's. Where `items` declares no `scale`
+#' column there is nothing to recompute on, so a survey-level abstention is final there.
+#'
+#' **The floor is *n* > *J* + 1, and the two ways it fails are different.** The sample
+#' covariance has rank `min(n - 1, J)`, so at *n* at or below *J* it is singular and every
+#' respondent abstains with that reason -- a clean abstention, not an error, which is what
+#' a 458-item instrument administered to 342 people gets. At *n* = *J* + 1 exactly it
+#' inverts, and every respondent then sits on the \eqn{(n-1)^2/n} ceiling to within
+#' floating-point noise: a score that exists and separates nobody. Nothing abstains there,
+#' because nothing has failed -- the number that gives it away is the `usable_range` in
+#' `$diagnostics`, which is exactly 1 when *n* = *J* + 1. That is what the range is
+#' reported for.
 #'
 #' An all-`NA` respondent abstains. Where no distance is computable for anyone -- fewer
 #' than two respondents carry data, a singular covariance, or a pairwise covariance made
@@ -570,6 +634,23 @@ score_pairing <- function(d, critical_r, reference, pairing) {
 #' @seealso [cier_score()], which computes it
 NULL
 
+# What a D^2 has to be read against, carried beside every value the index produces.
+# Classical MD obeys D^2 <= (n-1)^2/n whatever the data, because the centroid it is
+# measured from includes the respondent being measured; against an expectation of
+# J(n-1)/n that leaves a usable range of only (n-1)/J. The compression is a property of
+# the SAMPLE SIZE rather than of the index, so the realised n/J and the realised maximum
+# travel with the score instead of being turned into a caveat on it -- and their ratio is
+# the whole argument for taking the distance per scale, where the same n meets a much
+# smaller J.
+mahalanobis_range <- function(value, n_items, n) {
+  scored <- value[!is.na(value)]
+  list(n_items = n_items, n = n,
+       max_observed = if (length(scored) == 0L) NA_real_ else max(scored),
+       max_possible = (n - 1)^2 / n,
+       expected = n_items * (n - 1) / n,
+       usable_range = (n - 1) / n_items)
+}
+
 score_mahalanobis <- function(d) {
   res <- kernel_mahalanobis(d$responses)
   reason <- NULL
@@ -589,7 +670,8 @@ score_mahalanobis <- function(d) {
   }
   warn_partial_rows(res$value, d$responses, call = d$call)
   list(value = res$value, reason = reason,
-       diagnostics = list(n_items = ncol(d$responses)))
+       diagnostics = mahalanobis_range(res$value, ncol(d$responses),
+                                       nrow(d$responses)))
 }
 
 # Why Mahalanobis could answer for nobody, in the words of the failure that stopped it.
@@ -803,6 +885,14 @@ certified_rows <- function(steps, value) {
 #' endorsed -- that ordering is what a respondent's pattern is scaled against. Where every
 #' item is endorsed about equally, Ht sits near zero for everyone and separates nobody.
 #'
+#' **Fewer than three items abstains**, and that floor is why: the coefficient is a ratio
+#' over item *pairs*, so two items leave exactly one pair and the ratio carries no
+#' scalability content -- while the arithmetic still returns a number, on a block where
+#' every other index has already withdrawn. That matters at `by = "scale"`, where two-item
+#' scales are common and a lone Ht value would be read as evidence rather than as the
+#' artefact it is. The realised item count travels with every column, in
+#' `$methods$n_items`.
+#'
 #' Computed on complete cases, so any missing cell excludes a respondent. A fully-answered
 #' zero-variance row is structurally unscalable and abstains, which is the complement of
 #' [cier_gnormed], where the same row is certified. If fewer than two respondents are
@@ -836,6 +926,18 @@ NULL
 score_ht <- function(d) {
   items <- check_items_ht(d$items, d$k, call = d$call,
                           response_names = colnames(d$responses))
+  # Person scalability is a ratio over item PAIRS, so two items leave exactly one pair and
+  # the ratio has no scalability content left in it -- yet the arithmetic still returns a
+  # number where every other index on a two-item block abstains. On a short scale that
+  # number would be the only one on the record, which reads as evidence rather than as the
+  # artefact it is. The floor is a property of the index, so it binds at every resolution.
+  if (d$k < 3L) {
+    return(list(
+      value = rep(NA_real_, d$n),
+      reason = sprintf(paste("fewer than three items (%d); person scalability is a ratio",
+                             "over item pairs and two items leave one"), d$k)
+    ))
+  }
   # forward_range = FALSE: the kernel zero-bases globally and tolerates heterogeneous
   # category counts, so only a reverse item's declared range is a contract.
   keyed <- apply_split_half_keying(d$responses, items, call = d$call,

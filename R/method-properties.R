@@ -6,14 +6,22 @@
 # their payload arrives. There is no default-battery column, because the package ships no
 # default screening policy -- naming a preferred subset here would be one.
 #
-# `resolution` is the FINEST scoring unit a method supports. "survey" means the whole
-# instrument and nothing narrower: the split-half pair correlates halves ACROSS a person's
-# subscales, so a within-scale call has nothing to correlate, and a within-scale run of
-# the sequence family is only meaningful where the scale's items were PRESENTED
-# contiguously -- on a rotating instrument two same-scale items are almost never adjacent
-# on screen, so the run would be one nobody experienced. That is a property of the data
-# rather than of the method, which a column cannot express, so the column takes the safe
-# reading. The timing methods read no response columns at all.
+# `resolution` is the FINEST scoring unit a method supports, and it is the column
+# cier_score(by = ) and cier_prepare()'s eligibility cells both read: a method registered
+# "survey" is left out of a within-scale call with a logged refusal, and gets no per-scale
+# eligibility row. "survey" means the whole instrument and nothing narrower. The
+# split-half pair correlates halves ACROSS a person's subscales, so a within-scale call
+# has nothing to correlate; a within-scale run of the sequence family is only meaningful
+# where the scale's items were PRESENTED contiguously -- on a rotating instrument two
+# same-scale items are almost never adjacent on screen, so the run would be one nobody
+# experienced, which is a property of the data rather than of the method and which a fixed
+# column cannot express, so the column takes the safe reading; and the timing methods read
+# no response columns at all.
+#
+# WHICH of those three a survey-only method is refused FOR is derived from the other
+# columns rather than stored a fourth time (method_resolution_reason): the timing family
+# is the one taking a timing payload, the sequence family the order-sensitive one, and the
+# split-half pair the one cier_methods_requiring_scales() names.
 #
 # `vote_group` fuses indices that measure one construct so it casts one vote. Measured
 # phi between flag vectors, on bfi_careless / cier_simulate(prevalence = 0.2):

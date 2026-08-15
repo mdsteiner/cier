@@ -12,8 +12,8 @@
 \item{...}{Ignored.}
 }
 \value{
-A data frame with \code{respondent}, \code{method}, \code{scale}, \code{value}, \code{abstained},
-\code{certified} and \code{reason} columns.
+A data frame with \code{respondent}, \code{method}, \code{scale}, \code{n_items}, \code{value},
+\code{abstained}, \code{certified} and \code{reason} columns.
 }
 \description{
 Coerce scores to a data frame
@@ -26,5 +26,7 @@ numeric matrix is \code{x$value}.
 \code{abstained} is \code{is.na(value)}, and every abstention carries a \code{reason}. \code{certified}
 marks the respondents an index answered for on a row that carried nothing for it to
 read -- an answer, not an abstention, and usually the index's best possible value (see
-\link{cier_gnormed}).
+\link{cier_gnormed}). \code{scale} is \code{NA} at survey resolution and \code{n_items} is the number of
+items the score was actually taken over, which is what makes a two-item scale's value
+readable beside a forty-item one's.
 }

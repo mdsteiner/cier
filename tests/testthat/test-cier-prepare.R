@@ -59,7 +59,7 @@ test_that("cier_prepare returns a cier_data with the pinned schema", {
       "n_scored", "n_distinct", "n_upper", "mad")
   )
   expect_identical(names(prepared$cells),
-                   c("index", "selector", "eligible", "status", "rule"))
+                   c("index", "scale", "selector", "eligible", "status", "rule"))
   expect_identical(names(prepared$budgets), c("share", "n_required", "resolvable"))
   # Every index appears exactly once, in registry order, and every vocabulary holds.
   expect_identical(prepared$indices$index, cier_method_specs()$method)
@@ -533,6 +533,36 @@ test_that("a cell needing the scores is undecided, never eligible, before they e
   expect_true(all(is.na(cells$eligible[scoreless])))
   expect_true(all(cells$eligible[is.na(cells$rule)]))
   expect_identical(unique(cells$status[is.na(cells$eligible)]), "not_evaluated")
+})
+
+test_that("a whole score record decides the cells at the unit it was scored on", {
+  # A named list is keyed by method id and can only speak for the whole instrument. The
+  # record's own column names are the unit keys, so handing one back is the only way the
+  # per-scale cells become decidable -- and a drift between the two spellings would leave
+  # every one of them `not_evaluated` on a call that supplied the scores.
+  responses <- prep_responses(1:200)
+  items <- prep_items()
+  scored <- suppressWarnings(suppressMessages(
+    cier_score(responses, items, by = "scale", methods = c("cier_irv", "cier_mahalanobis"))
+  ))
+  prepared <- cier_prepare(responses, items, scores = scored)
+  cells <- prepared$cells
+  per_scale <- cells[!is.na(cells$scale) & cells$index == "cier_irv", , drop = FALSE]
+  expect_gt(nrow(per_scale), 0L)
+  expect_false(any(per_scale$status == "not_evaluated" & per_scale$rule != "R-CALIB"))
+  # The survey unit's score-reading cells stay undecided: the record was scored per scale
+  # and carries no survey-level column to decide them with.
+  survey <- cells[is.na(cells$scale) & cells$index == "cier_irv", , drop = FALSE]
+  expect_true(all(is.na(survey$eligible[survey$rule %in% c("R-SUPPORT", "R-SCALE")])))
+
+  # A record from a different sample, and one naming a method this build does not know,
+  # are both typed errors rather than a silent no-op.
+  expect_error(cier_prepare(prep_responses(1:120), items, scores = scored),
+               class = "cier_error_input")
+  renamed <- scored
+  renamed$methods$method <- sub("^cier_", "", renamed$methods$method)
+  expect_error(cier_prepare(responses, items, scores = renamed),
+               class = "cier_error_input")
 })
 
 test_that("scores decide the cells, and the longest string is the case that shows it", {

@@ -8,7 +8,7 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules (index x selector): 79 cells over 12 indices.
+      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
         13 eligible, 8 ruled out, 58 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
@@ -21,6 +21,14 @@
         Undecided: `conformal`, permanently. Its rule asks whether YOUR calibration
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
+      
+      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
+        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+        answered on the scale's own item count and the scale's own scores rather than
+        the survey's.
+        cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
+          on 4 of the 4 item scales, each judged on its own item count. That is what
+          `cier_score(by = "scale")` recovers.
       
       Review budgets at n = 40:
         share = 0.01 cuts nothing at this n: 0.01 needs 100 finite scores.
@@ -60,7 +68,7 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules (index x selector): 79 cells over 12 indices.
+      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
         13 eligible, 8 ruled out, 58 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
@@ -73,6 +81,14 @@
         Undecided: `conformal`, permanently. Its rule asks whether YOUR calibration
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
+      
+      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
+        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+        answered on the scale's own item count and the scale's own scores rather than
+        the survey's.
+        cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
+          on 4 of the 4 item scales, each judged on its own item count. That is what
+          `cier_score(by = "scale")` recovers.
       
       Review budgets at n = 40:
         share = 0.01 cuts nothing at this n: 0.01 needs 100 finite scores.
@@ -127,7 +143,7 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules (index x selector): 58 cells over 9 indices.
+      Cutoff rules over the whole instrument (index x selector): 58 cells over 9 indices.
         10 eligible, 8 ruled out, 40 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
@@ -140,6 +156,14 @@
         Undecided: `conformal`, permanently. Its rule asks whether YOUR calibration
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
+      
+      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
+        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+        answered on the scale's own item count and the scale's own scores rather than
+        the survey's.
+        cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
+          on 4 of the 4 item scales, each judged on its own item count. That is what
+          `cier_score(by = "scale")` recovers.
       
       Review budgets at n = 40:
         share = 0.01 cuts nothing at this n: 0.01 needs 100 finite scores.

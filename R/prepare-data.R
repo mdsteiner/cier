@@ -51,6 +51,17 @@ prepare_keyed <- function(responses, items, frame) {
 # labels first appear. NULL where `items` declares no usable `scale` column -- a battery
 # whose scales are unstated is not a battery of one scale.
 #
+# THAT `NULL` IS LOAD-BEARING and must stay one: it is what makes `cier_score(by =
+# "scale")` a typed refusal rather than a silent answer. Archived instruments routinely
+# ship bare unlabelled item columns, and a map invented here -- one undifferentiated
+# "scale" over every column -- would pool hundreds of unrelated items and return a number
+# for each of them under the name of a scale score.
+#
+# WHICH LEVEL of a caller's hierarchy the labels name -- construct, scale or facet -- is
+# the caller's decision and is not inspected. Real instruments carry all three and they
+# differ by a factor of three in item count, so guessing would be worse than reading; the
+# help page says so, and there is deliberately no second grouping column.
+#
 # The grouping itself is scale_block_indices(), the one the split-half family scores its
 # blocks from, so the map a scorer reads off a prepared object and the blocks an index
 # builds for itself cannot drift apart. Only the "is this column usable at all" guards are

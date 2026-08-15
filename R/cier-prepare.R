@@ -13,13 +13,15 @@ new_cier_data <- function(parts, indices, cells, budgets) {
             class = "cier_data")
 }
 
-# The per-index scores a caller handed in, normalised to a named list. An empty list is an
-# answer -- nothing to decide the cells with -- rather than a malformed argument, so a
-# caller assembling scores from a battery that scored nothing gets a report instead of an
-# error.
+# The scores a caller handed in, normalised to a list keyed the way the eligibility units
+# are keyed. An empty list is an answer -- nothing to decide the cells with -- rather than
+# a malformed argument, so a caller who scored nothing gets a report instead of an error.
 design_check_scores <- function(scores, n, call) {
   if (is.null(scores)) {
     return(list())
+  }
+  if (inherits(scores, "cier_scores")) {
+    return(design_scores_from_record(scores, n, call))
   }
   if (!is.list(scores)) {
     cier_abort(
@@ -50,6 +52,33 @@ design_check_scores <- function(scores, n, call) {
     }
   }
   scores
+}
+
+# A whole score record handed back, which is the only way to decide the SCALE-level cells:
+# a bare named list is keyed by method id and so can only speak for the survey unit. The
+# record's own column names are already the keys the units are looked up under, so a
+# scale's scores cannot land against another scale's cell.
+design_scores_from_record <- function(scores, n, call) {
+  if (nrow(scores$value) != n) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg scores} describes a different sample.",
+        "x" = "{nrow(scores$value)} respondent{?s} scored, {n} being prepared.",
+        "i" = "Score the data you are preparing, or prepare the data you scored."),
+      data = list(arg = "scores", observed = nrow(scores$value), expected = n),
+      call = call
+    )
+  }
+  # Checked on the same footing as the named-list form. A record whose method ids this
+  # build does not know would key nothing, so every rule would report `not_evaluated` and
+  # the object would say nothing had been scored -- a silent no-op where the caller
+  # supplied the scores and is entitled to an error naming what did not match.
+  reject_unknown_keys(unique(scores$methods$method), cier_method_specs()$method,
+                      "scores", "method id", call = call)
+  stats::setNames(
+    lapply(seq_len(ncol(scores$value)), function(i) scores$value[, i]),
+    scores$methods$column
+  )
 }
 
 #' Prepare survey responses for scoring
@@ -209,9 +238,17 @@ design_check_scores <- function(scores, n, call) {
 #' -1 or 1. `n_scored`, `n_distinct`, `n_upper` and `mad` are the evidence behind the
 #' structural rules below and are `NA` until scores exist.
 #'
-#' **`$cells`: which cutoff rule could cut which index.** One row per (index, selector)
-#' pair that exists for this design -- a rule defined for the other tail, or bound to
-#' another index, is not a cell. `eligible` is three-valued:
+#' **`$cells`: which cutoff rule could cut which index, on which scoring unit.** One row
+#' per (index, scale, selector) that exists for this design -- a rule defined for the other
+#' tail, or bound to another index, is not a cell. `scale` is `NA` on the whole-instrument
+#' unit and carries a label on the per-scale ones, which exist for the indices
+#' [cier_score()] can take `by = "scale"`. That is not bookkeeping: R-DIM is a property of
+#' *n* and the unit's **own** item count, so a survey verdict inherited by a scale would
+#' refuse every [cier_mahalanobis] cell on a design where most of them are fine -- a
+#' 100-item survey at *n* = 121 wants *n* >= 500 where each of its five-item facets wants
+#' 25. R-SUPPORT and R-SCALE likewise read the unit's own score vector.
+#'
+#' `eligible` is three-valued:
 #'
 #' - `TRUE` -- every structural rule the cell carries was checked and holds.
 #' - `FALSE` -- one failed; `status` and `rule` name it. Before anything is scored the only
@@ -262,9 +299,12 @@ design_check_scores <- function(scores, n, call) {
 #'   `"permute"`, with `per = "sample"` or `"respondent"`, an optional `blocks` grouping
 #'   permuted inside, and an optional `seed`. Declaring anything alongside an `order` column
 #'   is a contradiction, and a typed error.
-#' @param scores Optional per-index scores, which decide the cells the structural rules
-#'   read the scores for (see *Details*): a named list of numeric vectors keyed by method
-#'   id, each one value per respondent. `NULL` (default) leaves those cells undecided.
+#' @param scores Optional scores, which decide the cells the structural rules read the
+#'   scores for (see *Details*). Either a `cier_scores` from [cier_score()] -- which is
+#'   what decides the per-scale cells, since its columns already name their unit -- or a
+#'   named list of numeric vectors keyed by method id, one value per respondent, which can
+#'   only speak for the whole-instrument unit. `NULL` (default) leaves those cells
+#'   undecided.
 #' @param seconds,page_seconds,items_per_page Optional payloads for the timing indices.
 #'   Supplying one makes its index computable in the report; each is validated as its index
 #'   validates it, and each must carry one row per respondent in the row order of
@@ -278,7 +318,7 @@ design_check_scores <- function(scores, n, call) {
 #'   identifies these inputs), `design` (the design's properties), `indices`
 #'   (`data.frame(index, computable, cause, reason, order_sensitive, lattice, note,
 #'   n_scored, n_distinct, n_upper, mad)`), `cells`
-#'   (`data.frame(index, selector, eligible, status, rule)`) and `budgets`
+#'   (`data.frame(index, scale, selector, eligible, status, rule)`) and `budgets`
 #'   (`data.frame(share, n_required, resolvable)`). `print()` reads it in prose.
 #'
 #' @references
@@ -735,18 +775,26 @@ design_cell_reason <- function(status, index_row, dg) {
 # coarse score refuses every shape rule for the same reason and a line apiece would say it
 # once per selector.
 design_cell_lines <- function(x) {
-  cells <- x$cells
-  if (nrow(cells) == 0L) {
+  all_cells <- x$cells
+  if (nrow(all_cells) == 0L) {
     return(c("", "Cutoff rules: none -- no index on this data can be scored."))
   }
+  # The two units are rendered apart. The whole-instrument cells are what a reader asks
+  # about first and are named one by one; the per-scale ones are the same question asked
+  # five or forty times over and are counted instead.
+  cells <- all_cells[is.na(all_cells$scale), , drop = FALSE]
   dg <- x$design
   n_yes <- sum(cells$eligible, na.rm = TRUE)
   n_no <- sum(!cells$eligible, na.rm = TRUE)
   n_undecided <- sum(is.na(cells$eligible))
   n_indices <- length(unique(cells$index))
   head <- c(
-    sprintf("Cutoff rules (index x selector): %d cells over %d ind%s.", nrow(cells),
-            n_indices, if (n_indices == 1L) "ex" else "ices"),
+    # "over the whole instrument" rather than a bare cell count: `$cells` is keyed
+    # (index, scale, selector) and holds the per-scale rows too, so an unqualified total
+    # here would not match the frame the reader is about to look at.
+    sprintf(paste("Cutoff rules over the whole instrument (index x selector):",
+                  "%d cells over %d ind%s."),
+            nrow(cells), n_indices, if (n_indices == 1L) "ex" else "ices"),
     sprintf("  %d eligible, %d ruled out, %d undecided.", n_yes, n_no, n_undecided)
   )
   refused <- cells[!is.na(cells$eligible) & !cells$eligible, , drop = FALSE]
@@ -782,7 +830,74 @@ design_cell_lines <- function(x) {
                           commas(refused$selector[hit]), keys$why[[i]]))
     }), use.names = FALSE)
   }
-  c("", head, dim_body, body, design_undecided_lines(x, cells))
+  c("", head, dim_body, body, design_undecided_lines(x, cells),
+    design_scale_cell_lines(x, all_cells))
+}
+
+# The per-scale half of the cells, as counts rather than cell by cell. A five-scale design
+# carries five times the survey's cells; rendered one apiece they would bury the ones a
+# reader came for, and the number wanted from them is one per index -- on how many of your
+# scales does this rule hold.
+#
+# R-DIM IS THE ONE NAMED OUTRIGHT, because there it is a recommendation rather than a
+# report: an index refused over the whole instrument that clears every scale on the
+# scale's own item count is an index to score per scale, and nothing else in the object
+# says so.
+design_scale_cell_lines <- function(x, cells) {
+  scaled <- cells[!is.na(cells$scale), , drop = FALSE]
+  if (nrow(scaled) == 0L) {
+    return(character(0L))
+  }
+  n_scales <- length(unique(scaled$scale))
+  refused <- scaled[!is.na(scaled$eligible) & !scaled$eligible, , drop = FALSE]
+  keys <- unique(refused[, c("index", "status")])
+  body <- vapply(seq_len(nrow(keys)), function(i) {
+    hit <- refused$index == keys$index[[i]] & refused$status == keys$status[[i]]
+    sprintf("  %s: ruled out on %d of %d scales (%s).", keys$index[[i]],
+            length(unique(refused$scale[hit])), n_scales, keys$status[[i]])
+  }, character(1L))
+  c("",
+    design_wrap(sprintf(
+      "Per scale (%d more cells, over %d ind%s x %d scales): %d eligible, %d ruled out,
+       %d undecided. Scored with `cier_score(by = \"scale\")`, each rule is answered on
+       the scale's own item count and the scale's own scores rather than the survey's.",
+      nrow(scaled), length(unique(scaled$index)),
+      if (length(unique(scaled$index)) == 1L) "ex" else "ices", n_scales,
+      sum(scaled$eligible, na.rm = TRUE), sum(!scaled$eligible, na.rm = TRUE),
+      sum(is.na(scaled$eligible))
+    ), indent = 0L, exdent = 2L),
+    body, design_dim_recovery_lines(cells))
+}
+
+# What the per-scale unit recovers from R-DIM, with the count that makes it honest. An
+# index refused over the whole instrument may clear the rule on every one of its scales,
+# on some of them, or on none -- and only the number says which.
+#
+# The denominator is the scales THIS index has cells on, not the design's scale count: a
+# survey-resolution index has none, and reporting "0 of 42" for it would put a number on
+# evaluations that never happened.
+design_dim_recovery_lines <- function(cells) {
+  is_dim <- !is.na(cells$rule) & cells$rule == "R-DIM" &
+    !is.na(cells$eligible) & !cells$eligible
+  refused <- unique(cells$index[is_dim & is.na(cells$scale)])
+  unlist(lapply(refused, function(index) {
+    at <- cells$index == index & !is.na(cells$scale)
+    scales <- unique(cells$scale[at])
+    if (length(scales) == 0L) {
+      return(NULL)
+    }
+    clear <- setdiff(scales, unique(cells$scale[at & is_dim]))
+    design_wrap(sprintf(
+      "%s is refused by R-DIM over the whole instrument and clears it on %d of the %d
+       item scales, each judged on its own item count. %s",
+      index, length(clear), length(scales),
+      if (length(clear) == 0L) {
+        "Scoring per scale does not recover it here."
+      } else {
+        "That is what `cier_score(by = \"scale\")` recovers."
+      }
+    ))
+  }), use.names = FALSE)
 }
 
 # Undecided is the normal state before anything is scored, not a defect, so it says what

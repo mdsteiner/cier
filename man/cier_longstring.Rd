@@ -14,6 +14,15 @@ A respondent who answered nothing abstains. \strong{The score is a run length, s
 few distinct values} -- 8 to 45 across published data sets, where a continuous index
 takes hundreds. A cutoff rule that reads the \emph{shape} of the score distribution has
 little to read on a support that coarse.
+
+\strong{Survey resolution only.} \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} leaves this index out
+rather than scoring it inside each scale, because a within-scale run is only meaningful
+where that scale's items were \emph{presented} contiguously. On a blocked instrument the
+within-scale run is the presented run; on a rotating one the scale changes at nearly
+every presented step, so two same-scale items are almost never adjacent on screen and a
+within-scale run is a run nobody experienced. Which of the two your questionnaire is,
+is a property of your data rather than of the index, so cier takes the safe reading and
+the refusal is logged rather than quietly replaced by a survey-level score.
 }
 \section{What this catches}{
 

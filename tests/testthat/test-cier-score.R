@@ -38,10 +38,13 @@ test_that("the record is three parallel matrices plus a per-column frame", {
   expect_identical(dim(out$certified), dim(out$value))
   expect_identical(colnames(out$value), c("cier_longstring", "cier_irv"))
   expect_identical(names(out$methods),
-                   c("column", "method", "scale", "direction", "resolution"))
+                   c("column", "method", "scale", "direction", "resolution", "n_items"))
   expect_identical(out$methods$column, colnames(out$value))
   expect_true(all(is.na(out$methods$scale)))          # survey resolution throughout
   expect_identical(out$methods$direction, c("upper", "lower"))
+  expect_identical(out$methods$n_items, c(44L, 44L))
+  expect_identical(out$by, "survey")
+  expect_identical(nrow(out$refusals), 0L)
 })
 
 test_that("nothing in the record is a cutoff or a flag", {
@@ -66,7 +69,8 @@ test_that("the constructor refuses a record whose reasons and values disagree", 
   certified <- matrix(FALSE, 1L, 2L, dimnames = dimnames(value))
   methods <- data.frame(column = c("a", "b"), method = c("a", "b"),
                         scale = NA_character_, direction = "upper",
-                        resolution = "survey", stringsAsFactors = FALSE)
+                        resolution = "survey", n_items = 1L,
+                        stringsAsFactors = FALSE)
   expect_error(new_cier_scores(value, reason, certified, methods, list()),
                class = "cier_error_state")
 })
@@ -195,6 +199,245 @@ test_that("a parameter default resolves on the SCORED width, not the presented o
   expect_false(identical(a$value, b$value))
 })
 
+# ---- by = "scale" -----------------------------------------------------------
+
+# Scale lengths spanning the range a real archived corpus administers -- 2 items to 43 --
+# so the abstention floors are exercised where they actually bind rather than at one
+# convenient length. 97 items over eight scales.
+sc_lengths <- c(2L, 3L, 4L, 5L, 8L, 12L, 20L, 43L)
+
+sc_wide <- function(n = 80L, lengths = sc_lengths, seed = 8L) {
+  withr::with_seed(seed, matrix(sample.int(5L, n * sum(lengths), TRUE), n, sum(lengths)))
+}
+
+sc_wide_items <- function(lengths = sc_lengths, max = 5L) {
+  data.frame(scale = rep(sprintf("s%02d", lengths), times = lengths),
+             reverse_keyed = FALSE, max = max)
+}
+
+test_that("by = 'scale' gives one column per (method, scale), named and item-counted", {
+  out <- quiet_score(sc_small(), sc_small_items(), by = "scale",
+                     methods = c("cier_irv", "cier_gnormed"))
+  expect_identical(out$by, "scale")
+  expect_identical(out$methods$column,
+                   c(paste0("cier_irv@", c("a", "b", "c")),
+                     paste0("cier_gnormed@", c("a", "b", "c"))))
+  expect_identical(out$methods$scale, rep(c("a", "b", "c"), 2L))
+  expect_identical(unique(out$methods$resolution), "scale")
+  expect_identical(out$methods$n_items, rep(4L, 6L))
+  # Each column is the statistic over that scale's items alone, not the survey's.
+  block <- quiet_score(sc_small()[, 1:4], methods = "cier_irv")
+  expect_identical(unname(out$value[, "cier_irv@a"]), unname(block$value[, 1L]))
+})
+
+test_that("by = 'scale' with no scale map is a typed refusal naming the column", {
+  # Never a fall-back: survey level would answer a question nobody asked, and one
+  # undifferentiated "scale" would pool every unrelated item and call it a scale score.
+  expect_error(cier_score(sc_small(), by = "scale"),
+               class = "cier_error_no_scale_map")
+  err <- tryCatch(cier_score(sc_small(), by = "scale"),
+                  cier_error_no_scale_map = identity)
+  expect_match(conditionMessage(err), "scale")
+  expect_error(cier_score(sc_small(), sc_small_items(), by = "nope"),
+               class = "cier_error_input")
+})
+
+test_that("every survey-resolution method refuses a within-scale call, from the registry", {
+  out <- quiet_score(sc_small(), sc_small_items(), by = "scale")
+  specs <- cier_method_specs()
+  # The refused set is exactly the registry's survey rows -- read from the column rather
+  # than named here, so an index that later joins either family cannot miss the refusal.
+  scored <- specs$method[specs$payload %in% c("responses", "items")]
+  expect_setequal(out$refusals$method,
+                  intersect(scored, specs$method[specs$resolution == "survey"]))
+  expect_true(all(c("cier_even_odd", "cier_personal_reliability", "cier_longstring",
+                    "cier_lazr", "cier_autocorrelation") %in% out$refusals$method))
+  # A refusal is not an abstention: it produces no column at all, so nothing in the record
+  # can be read as "this index evaluated the scale and found nothing".
+  expect_false(any(out$refusals$method %in% out$methods$method))
+  expect_true(all(nzchar(out$refusals$reason)))
+})
+
+test_that("the refusal is logged rather than silently substituted", {
+  expect_warning(cier_score(sc_small(), sc_small_items(), by = "scale",
+                            methods = c("cier_personal_reliability", "cier_irv")),
+                 class = "cier_warning_resolution_refused")
+  # And the survey-level call raises nothing of the kind. Caught by CLASS rather than
+  # asserted with expect_silent() inside suppressors, which would eat the very condition
+  # the assertion is about and pass whatever happened.
+  raised <- NULL
+  withCallingHandlers(
+    suppressMessages(suppressWarnings(
+      cier_score(sc_small(), sc_small_items(), methods = c("cier_personal_reliability",
+                                                           "cier_irv"))
+    )),
+    cier_warning_resolution_refused = function(w) raised <<- w
+  )
+  expect_null(raised)
+})
+
+test_that("a scale unit re-decides the response lattice instead of inheriting it", {
+  # A battery mixing a 5-option block with a 7-option one is mixed at survey level, where
+  # Gnormed refuses outright -- and single-format inside each of its own scales, where it
+  # does not. The two-item scale is the honest half: the lattice comes back and the item
+  # floor still bites, so the recovery is 2 of 3 rather than all of it.
+  lengths <- c(a = 2L, b = 5L, c = 6L)
+  maxima <- rep(c(5L, 5L, 7L), times = lengths)
+  x <- withr::with_seed(4L, vapply(maxima, function(m) sample.int(m, 40L, TRUE),
+                                   integer(40L)))
+  items <- data.frame(scale = rep(names(lengths), times = lengths),
+                      reverse_keyed = FALSE, max = maxima)
+  survey <- quiet_score(x, items, methods = "cier_gnormed")
+  expect_true(all(is.na(survey$value)))
+  expect_identical(survey$reason[[1L, 1L]], single_ncat_reason())
+
+  out <- quiet_score(x, items, by = "scale", methods = "cier_gnormed")
+  expect_false(anyNA(out$value[, "cier_gnormed@b"]))
+  expect_false(anyNA(out$value[, "cier_gnormed@c"]))
+  expect_true(all(is.na(out$value[, "cier_gnormed@a"])))
+  expect_match(out$reason[[1L, "cier_gnormed@a"]], "fewer than three items")
+  expect_identical(out$recovered$method, "cier_gnormed")
+  expect_identical(out$recovered$n_scored, 2L)
+  expect_identical(out$recovered$n_scales, 3L)
+})
+
+test_that("structural degeneracy is visible per scale, with its reason", {
+  # At the corpus's real scale lengths abstention is the MAJORITY of the record, so the
+  # record must say which scale abstained and why rather than returning fewer columns.
+  out <- quiet_score(sc_wide(), sc_wide_items(), by = "scale",
+                     methods = c("cier_gnormed", "cier_ht", "cier_autocorrelation"))
+  # The sequence member is refused outright; the two person-fit members are not.
+  expect_identical(out$refusals$method, "cier_autocorrelation")
+  expect_identical(sort(unique(out$methods$method)), c("cier_gnormed", "cier_ht"))
+  expect_identical(nrow(out$methods), 2L * length(sc_lengths))
+  # Every column exists, at every length, and the short ones carry a cause rather than
+  # being dropped from the frame.
+  expect_identical(out$methods$n_items[out$methods$method == "cier_ht"], sc_lengths)
+  short <- out$methods$column[out$methods$n_items < 3L]
+  expect_length(short, 2L)
+  expect_true(all(is.na(out$value[, short])))
+  expect_false(any(is.na(out$reason[, short])))
+  expect_true(all(!is.na(out$value[, "cier_ht@s43"])))
+  expect_match(out$reason[[1L, "cier_ht@s02"]], "fewer than three items")
+  # Abstention and score alike come with the item count that decided them, so a reader
+  # need not go back to `items` to tell a floor from a finding.
+  df <- as.data.frame(out)
+  at <- df$method == "cier_ht" & df$scale == "s02"
+  expect_true(all(df$n_items[at] == 2L))
+  expect_true(all(df$abstained[at]))
+  expect_false(anyNA(df$n_items))
+})
+
+test_that("Ht abstains below three items instead of a two-item covariance ratio", {
+  # At J = 2 every other panel member has already withdrawn, so an Ht value would be the
+  # only number on the scale's record -- and it is a ratio over the single item pair, with
+  # no scalability content in it.
+  ht_items <- function(p) {
+    data.frame(scale = rep("a", p), reverse_keyed = FALSE, max = 5L)
+  }
+  x <- withr::with_seed(6L, matrix(sample.int(5L, 30L * 2L, TRUE), 30L, 2L))
+  out <- suppressWarnings(score_of("cier_ht", x, ht_items(2L)))
+  expect_true(all(is.na(out$value)))
+  expect_match(out$reason[[1L]], "fewer than three items")
+  # Three items is the floor, not an outright refusal of short scales.
+  y <- withr::with_seed(6L, matrix(sample.int(5L, 30L * 3L, TRUE), 30L, 3L))
+  expect_false(all(is.na(suppressWarnings(score_of("cier_ht", y, ht_items(3L))$value))))
+})
+
+test_that("classical Mahalanobis carries its ceiling and realised n/J on every column", {
+  out <- quiet_score(sc_wide(), sc_wide_items(), by = "scale",
+                     methods = "cier_mahalanobis")
+  for (i in which(colSums(!is.na(out$value)) > 0L)) {
+    dg <- out$diagnostics[[i]]
+    j <- out$methods$n_items[[i]]
+    expect_identical(dg$n, 80L)
+    expect_identical(dg$n_items, j)
+    expect_equal(dg$max_possible, 79^2 / 80)
+    expect_equal(dg$expected, j * 79 / 80)
+    expect_equal(dg$usable_range, 79 / j)
+    # The ceiling is a bound, not a guess: no observed D^2 may exceed it.
+    expect_lte(dg$max_observed, dg$max_possible)
+    expect_identical(dg$max_observed, max(out$value[, i], na.rm = TRUE))
+  }
+  # Per scale the range is wider than per survey at the same n -- which is the whole
+  # argument for the scale unit, and is (n - 1) / J either way.
+  survey <- quiet_score(sc_wide(), sc_wide_items(), methods = "cier_mahalanobis")
+  expect_lt(survey$diagnostics[[1L]]$usable_range,
+            min(vapply(out$diagnostics, function(d) d$usable_range, numeric(1L))))
+})
+
+test_that("Mahalanobis abstains cleanly below the floor, and saturates exactly at it", {
+  # n / J near and below 1 is a real archived shape -- one instrument administers 458
+  # items to a clean pool of 342 -- and the covariance is then singular. That must be an
+  # abstention with a reason, never an error and never a number.
+  x <- withr::with_seed(2L, matrix(rnorm(30L * 40L), 30L, 40L))
+  out <- suppressWarnings(score_of("cier_mahalanobis", x))
+  expect_true(all(is.na(out$value)))
+  expect_identical(out$reason[[1L]], "the covariance matrix is singular")
+  expect_identical(out$diagnostics$max_observed, NA_real_)
+
+  # The boundary, measured rather than assumed. The sample covariance has rank
+  # min(n - 1, J), so n <= J is singular and n = J + 1 is the first invertible size --
+  # and there every respondent sits on the (n-1)^2/n ceiling, to floating-point noise. The
+  # score exists and separates nobody, so no abstention and no eligibility rule catches
+  # it: the MAD is 1e-14 rather than 0, which is not a degenerate scale. What makes it
+  # visible is the reported ceiling, whose usable range is exactly 1x there -- which is
+  # the whole reason the ceiling is reported beside every value.
+  expect_true(all(is.na(suppressWarnings(
+    score_of("cier_mahalanobis", withr::with_seed(3L, matrix(rnorm(100L), 10L, 10L)))$value
+  ))))
+  edge <- score_of("cier_mahalanobis",
+                   withr::with_seed(3L, matrix(rnorm(110L), 11L, 10L)))
+  expect_equal(edge$value, rep(10^2 / 11, 11L))
+  expect_equal(edge$diagnostics$max_observed, edge$diagnostics$max_possible)
+  expect_equal(edge$diagnostics$usable_range, 1)
+
+  wider <- score_of("cier_mahalanobis",
+                    withr::with_seed(3L, matrix(rnorm(120L), 12L, 10L)))
+  expect_gt(stats::sd(wider$value), 0.1)
+  expect_gt(wider$diagnostics$usable_range, 1)
+})
+
+test_that("a call whose every method is refused returns an empty record, not an error", {
+  # A refusal is not an error the caller has to catch, so a call that leaves nothing to
+  # score still returns a record -- with no columns, the refusal logged, and no pretence
+  # that anything was evaluated.
+  out <- suppressWarnings(cier_score(sc_small(), sc_small_items(), by = "scale",
+                                     methods = c("cier_lazr", "cier_even_odd")))
+  expect_s3_class(out, "cier_scores")
+  expect_identical(dim(out$value), c(40L, 0L))
+  expect_identical(nrow(out$methods), 0L)
+  expect_identical(out$methods$column, character(0L))
+  expect_identical(out$methods$resolution, character(0L))
+  expect_identical(out$refusals$method, c("cier_even_odd", "cier_lazr"))
+  expect_identical(nrow(as.data.frame(out)), 0L)
+  expect_output(print(out), "Nothing was computed")
+})
+
+test_that("the items-to-columns alignment check still bites inside a scale", {
+  # A scale unit hands a scorer a row subset of `items` beside a column subset of the
+  # responses. The two are subset together, so a frame whose row identifiers do not line
+  # up with the columns must still raise there rather than be quietly re-indexed into
+  # agreement.
+  x <- sc_small()
+  colnames(x) <- sprintf("i%02d", seq_len(12L))
+  items <- sc_small_items()
+  items$item <- colnames(x)
+  aligned <- quiet_score(x, items, by = "scale", methods = "cier_gnormed")
+  expect_false(anyNA(aligned$value))
+  items$item[6L] <- "wrong"
+  expect_error(cier_score(x, items, by = "scale", methods = "cier_gnormed"),
+               class = "cier_error_input")
+})
+
+test_that("a control override for a refused method is an error, not a silent drop", {
+  expect_error(
+    cier_score(sc_small(), sc_small_items(), by = "scale",
+               control = list(cier_personal_reliability = list(resample = FALSE))),
+    class = "cier_error_input"
+  )
+})
+
 # ---- control ----------------------------------------------------------------
 
 test_that("control reaches the named method and only that one", {
@@ -285,8 +528,8 @@ test_that("as.data.frame is the long form, one row per respondent per column", {
   out <- quiet_score(sc_matrix(), sc_items(), methods = c("cier_irv", "cier_longstring"))
   df <- as.data.frame(out)
   expect_identical(nrow(df), 240L)
-  expect_identical(names(df), c("respondent", "method", "scale", "value", "abstained",
-                                "certified", "reason"))
+  expect_identical(names(df), c("respondent", "method", "scale", "n_items", "value",
+                                "abstained", "certified", "reason"))
   expect_identical(df$abstained, is.na(df$value))
   expect_identical(df$value[df$method == "cier_irv"], unname(out$value[, "cier_irv"]))
 })
@@ -315,4 +558,14 @@ test_that("print and summary render the locked cli output", {
 test_that("print says so when a method could evaluate nobody", {
   out <- suppressWarnings(cier_score(sc_matrix(), methods = "cier_psychsyn"))
   expect_snapshot(print(out))
+})
+
+test_that("print and summary render a scale record per method, not per column", {
+  # Eight scales x three methods is twenty-four columns and most of them abstain, so the
+  # locked output is the one designed for that: a scale count per method, the causes
+  # collapsed to (method, cause), and Mahalanobis's ceiling beside every column it made.
+  scores <- quiet_score(sc_wide(n = 40L), sc_wide_items(), by = "scale",
+                        methods = c("cier_irv", "cier_ht", "cier_mahalanobis"))
+  expect_snapshot(print(scores))
+  expect_snapshot(summary(scores))
 })

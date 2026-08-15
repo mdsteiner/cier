@@ -19,11 +19,32 @@ but the observed terms are still weighted by the full inverse covariance, which
 over-flags partial rows under inter-item correlation. The index warns when any scored
 row carries a mean-imputed item; re-run on complete cases as a sensitivity check.
 
-\strong{Read it with its sample size.} \eqn{D^2} obeys \eqn{D^2_i \le (n-1)^2/n}, so against
-an expectation of \eqn{J(n-1)/n} its usable range on a 50-item survey is only about
-2, 5 and 10 times the expectation at \emph{n} = 100, 250 and 500. The compression is an
-artefact of small \emph{n}, not a property of the index. Computing it per scale rather than
-per survey buys back most of the range.
+\strong{Read it with its sample size, which is why the sample size is reported beside it.}
+\eqn{D^2} obeys \eqn{D^2_i \le (n-1)^2/n} whatever the data, because the centroid it is
+measured from includes the respondent being measured. Against an expectation of
+\eqn{J(n-1)/n} that leaves a usable range of only \eqn{(n-1)/J} -- about 2, 5 and 10
+times the expectation at \emph{n} = 100, 250 and 500 on a 50-item survey. So every column
+this index produces carries its realised \code{n}, \code{n_items}, \code{max_observed},
+\code{max_possible}, \code{expected} and \code{usable_range} in \verb{$diagnostics}, and \code{print()} renders
+them. The compression is an artefact of small \emph{n}, not a property of the index, and
+must be reported with its \emph{n}.
+
+\strong{Computing it per scale is what buys the range back}, because the same \emph{n} then meets
+a much smaller \emph{J}: at \emph{J} = 20 the same three sample sizes give roughly 5, 12.5 and 25
+times the expectation. \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} recomputes the whole thing --
+the centroid, the covariance, the \eqn{n > J + 1} floor and the ratio above -- on each
+scale's own items, never inheriting the survey's. Where \code{items} declares no \code{scale}
+column there is nothing to recompute on, so a survey-level abstention is final there.
+
+\strong{The floor is \emph{n} > \emph{J} + 1, and the two ways it fails are different.} The sample
+covariance has rank \code{min(n - 1, J)}, so at \emph{n} at or below \emph{J} it is singular and every
+respondent abstains with that reason -- a clean abstention, not an error, which is what
+a 458-item instrument administered to 342 people gets. At \emph{n} = \emph{J} + 1 exactly it
+inverts, and every respondent then sits on the \eqn{(n-1)^2/n} ceiling to within
+floating-point noise: a score that exists and separates nobody. Nothing abstains there,
+because nothing has failed -- the number that gives it away is the \code{usable_range} in
+\verb{$diagnostics}, which is exactly 1 when \emph{n} = \emph{J} + 1. That is what the range is
+reported for.
 
 An all-\code{NA} respondent abstains. Where no distance is computable for anyone -- fewer
 than two respondents carry data, a singular covariance, or a pairwise covariance made

@@ -160,6 +160,40 @@ test_that("permuting the respondents moves no value, cutoff or flag", {
   }
 })
 
+test_that("permuting the respondents moves nothing at scale resolution either", {
+  # The invariant is about the RESULT, not about one resolution of it. A within-scale call
+  # cuts a different block of columns for every unit, and a unit built from anything
+  # row-dependent -- dropping empty rows per scale, say -- would move a score under a
+  # permutation while every survey-level assertion above still passed.
+  x <- inv_matrix(seq_len(60L), p = 20L)
+  items <- inv_items(20L)
+  scale_call <- function(responses) {
+    out <- suppressWarnings(suppressMessages(
+      cier_score(responses, items, by = "scale", seed = 1L)
+    ))
+    list(value = unname(out$value), reason = unname(out$reason),
+         columns = out$methods$column)
+  }
+  base <- scale_call(x)
+  expect_gt(sum(!is.na(base$value)), 0L)
+
+  perms <- withr::with_seed(20260816L,
+                            lapply(seq_len(3L), function(i) sample.int(nrow(x))))
+  for (p in perms) {
+    out <- scale_call(x[p, , drop = FALSE])
+    expect_identical(out$columns, base$columns)
+    md <- base$columns == "cier_mahalanobis" |
+      startsWith(base$columns, "cier_mahalanobis@")
+    # The one documented exception: cov() sums over rows, so a permuted sample answers in
+    # different last bits. Everything else is bit-identical.
+    expect_equal(out$value[order(p), md, drop = FALSE],
+                 base$value[, md, drop = FALSE], tolerance = 1e-12)
+    expect_identical(out$value[order(p), !md, drop = FALSE],
+                     base$value[, !md, drop = FALSE])
+    expect_identical(out$reason[order(p), , drop = FALSE], base$reason)
+  }
+})
+
 test_that("permuting the respondents and their administration order moves nothing", {
   # The sequence family reads the matrix a per-respondent order derives, so the invariance
   # has to be asserted on that matrix and not only on `responses`. Two respondents who

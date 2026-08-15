@@ -21,6 +21,11 @@ half-mean vectors have no across-scale variance -- a straightliner abstains only
 reverse-scoring leaves the row constant. With exactly two scorable blocks the
 correlation is \code{+1} or \code{-1} by construction, a degenerate binary score returned with a
 typed warning; three or more multi-item scales are recommended.
+
+\strong{Survey resolution only.} The halves are correlated \emph{across} a person's scales, so
+inside one scale there is nothing to correlate. \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} leaves
+this index out and logs the refusal rather than substituting a survey-level score for a
+within-scale one.
 }
 \section{What this catches}{
 

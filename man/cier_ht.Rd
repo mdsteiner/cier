@@ -19,6 +19,14 @@ Person scalability only means something when items differ in how readily they ar
 endorsed -- that ordering is what a respondent's pattern is scaled against. Where every
 item is endorsed about equally, Ht sits near zero for everyone and separates nobody.
 
+\strong{Fewer than three items abstains}, and that floor is why: the coefficient is a ratio
+over item \emph{pairs}, so two items leave exactly one pair and the ratio carries no
+scalability content -- while the arithmetic still returns a number, on a block where
+every other index has already withdrawn. That matters at \code{by = "scale"}, where two-item
+scales are common and a lone Ht value would be read as evidence rather than as the
+artefact it is. The realised item count travels with every column, in
+\verb{$methods$n_items}.
+
 Computed on complete cases, so any missing cell excludes a respondent. A fully-answered
 zero-variance row is structurally unscalable and abstains, which is the complement of
 \link{cier_gnormed}, where the same row is certified. If fewer than two respondents are

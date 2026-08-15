@@ -8,6 +8,7 @@ cier_score(
   x,
   items = NULL,
   methods = NULL,
+  by = c("survey", "scale"),
   control = list(),
   seed = NULL,
   seconds = NULL,
@@ -30,6 +31,12 @@ whose data is present -- the response matrix alone, plus the methods whose \code
 or timing payload you supplied. Naming a method whose payload is absent records an
 abstention rather than an error.}
 
+\item{by}{The block of items each statistic is taken over: \code{"survey"} (default) for the
+whole instrument, or \code{"scale"} for one score per (respondent, scale, method). See
+\emph{Scoring within scales}. \code{"scale"} needs a \code{scale} column on \code{items}; without one it
+is a typed error naming that column, never a fall-back to survey level and never one
+undifferentiated scale.}
+
 \item{control}{Named list of per-method argument lists, keyed by method id, e.g.
 \code{control = list(cier_psychsyn = list(critical_r = 0.4))}. Each method's page lists
 the arguments it takes.}
@@ -47,8 +54,10 @@ page for \link{cier_page_time}.}
 \value{
 A \code{cier_scores}: a list with the parallel \code{n} x (number of score columns) matrices
 \code{value} (numeric, \code{NA} on abstention), \code{reason} (character, \code{NA} where a value was
-produced) and \code{certified} (logical), plus a \code{methods} frame describing each column and
-a \code{diagnostics} list holding whatever each method registers beside its score. Use
+produced) and \code{certified} (logical), plus a \code{methods} frame describing each column
+(\code{column}, \code{method}, \code{scale}, \code{direction}, \code{resolution}, \code{n_items}), a \code{diagnostics}
+list holding whatever each method registers beside its score, \code{by}, and the two
+resolution logs \code{refusals} and \code{recovered}. Use
 \link[=as.data.frame.cier_scores]{as.data.frame()} for a tidy long frame, \code{print()} for the
 per-method inventory and \code{summary()} for the score distributions.
 }
@@ -90,6 +99,51 @@ refuses, an instrument with one scale, a lost administration order: each is reco
 an abstention with its cause, never as an error and never as a \code{0}. A malformed \code{items}
 frame is different -- that is a mistake to correct, so the method raises.
 }
+\section{Scoring within scales}{
+
+\code{by = "scale"} takes each statistic over one item scale at a time instead of over the
+whole instrument, so the record gains a scale dimension: one column per
+(method, scale), named \code{method@scale}. Every score is still per respondent; what
+changes is the block of items it is taken over.
+
+\strong{Which level of your hierarchy \code{items$scale} names is your decision, and cier does
+not second-guess it.} Real instruments carry constructs, scales and facets, and they
+differ by a factor of three in item count; cier scores whatever single partition you
+declare. There is no second grouping column.
+
+\strong{Seven methods have no within-scale form, and refuse rather than substituting one.}
+\link{cier_even_odd} and \link{cier_personal_reliability} correlate a person's half-scores
+\emph{across} their subscales, so inside one scale there is nothing to correlate.
+\link{cier_longstring}, \link{cier_lazr} and \link{cier_autocorrelation} read runs of the \emph{presented}
+sequence, and a scale occupies a contiguous stretch of that sequence only on a blocked
+instrument -- on a rotating one a within-scale run is a run nobody experienced. The
+timing methods read no response columns at all. A refusal produces no column, is listed
+on \verb{$refusals}, and is reported as a typed condition, so a screening protocol that
+cannot reach a per-scale decision says so rather than quietly returning a survey-level
+one.
+
+\strong{Expect most of a scale-level record to be abstentions.} Most methods carry an item
+floor -- three items for \link{cier_gnormed} and \link{cier_ht}, four for
+\link{cier_autocorrelation}, three qualifying pairs for \link{cier_psychsyn} -- and real scales
+are often two or three items long. Each abstention carries its reason per scale, and
+\code{print()} reports how many scales each method answered for rather than listing every
+column.
+
+\strong{What the scale unit buys back.} A battery that mixes response formats over the whole
+instrument usually does not mix them inside one scale, and a covariance that is
+ill-conditioned over forty items is not over five. So the response lattice,
+\link{cier_gnormed}'s refusal and \link{cier_mahalanobis}'s floor are all recomputed on the
+scale's own items rather than inherited from the survey. \verb{$recovered} records what that
+actually returned, which on a mixed battery of short scales is usually less than it
+sounds.
+
+A method's own condition -- a singular covariance, a partial row, no qualifying pairs
+-- is raised \strong{once per call} rather than once per scale, so forty scales do not mean
+forty copies of one sentence. The first one carries its class and one scale's numbers;
+every per-scale cause is on \verb{$reason} regardless, and \code{print()} counts the scales each
+one covers.
+}
+
 \examples{
 # The 44 BFI items are the first 44 columns of the bundled example data;
 # "_R" marks a reverse-keyed item and the scale is the BFI domain.
@@ -107,6 +161,13 @@ head(as.data.frame(scores))
 cier_score(bfi_careless[, 1:44], items,
            methods = c("cier_irv", "cier_psychsyn"),
            control = list(cier_psychsyn = list(critical_r = 0.4)))
+
+# One score per (respondent, scale, method). The BFI domains run 8 to 10 items, so
+# every scale-resolution method clears its item floor here; two-item scales are where
+# the abstentions start.
+by_scale <- suppressWarnings(cier_score(bfi_careless[, 1:44], items, by = "scale"))
+by_scale
+by_scale$refusals      # the methods with no within-scale form
 }
 \seealso{
 Other orchestration:
