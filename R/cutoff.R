@@ -16,7 +16,7 @@
 # `reason` is not an error -- it silently degrades to a generic string.
 
 # Finite scores a `share` tail needs before a percentile cutoff exists. Vectorised over
-# `share`, because cier_audit() asks it of a whole grid of review budgets before any score
+# `share`, because cier_prepare() asks it of a whole grid of review budgets before any score
 # exists and the resolver asks it of one afterwards -- the abstention the audit predicts
 # has to be the abstention the resolver makes.
 #

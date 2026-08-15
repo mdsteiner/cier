@@ -69,7 +69,7 @@ cier_eligibility_statuses <- function() {
 }
 
 # What a battery mixing response-category counts across items does to an index -- the
-# `lattice` column of cier_method_specs(), reported per index by cier_audit(). A statement
+# `lattice` column of cier_method_specs(), reported per index by cier_prepare(). A statement
 # about the index's ARITHMETIC, not about how large the distortion is on your data:
 #
 #   "none"      the score does not change with a per-item change of range, or the index
@@ -85,16 +85,48 @@ cier_lattice_exposures <- function() {
   c("none", "weighted", "alphabet", "refuses")
 }
 
-# Why cier_audit() reports an index as not computable on a design. "ok" is computable;
-# the other three are the three kinds of obstacle, and they differ in what happens if you
+# Why cier_prepare() reports an index as not computable on a design. "ok" is computable;
+# the other four are the four kinds of obstacle, and they differ in what happens if you
 # run the index anyway. "payload" is data the index needs that was not supplied --
 # cier_screen() records exactly these as skips. "backend_limit" is otherwise-valid data a
 # backend cannot score (Gnormed's single-Ncat contract), which the screen also skips, with
-# the backend's own reason. "metadata" is an `items` frame that cannot serve the index: the
+# the backend's own reason. "order_lost" is a sequence index on a battery whose
+# presentation order was randomised and never recorded: there is no sequence to score, so
+# it is skipped too. "metadata" is an `items` frame that cannot serve the index: the
 # screen does NOT skip it, because a malformed metadata frame is a mistake to correct
 # rather than an index to leave out, so the index's own typed error surfaces.
 cier_design_causes <- function() {
-  c("ok", "payload", "backend_limit", "metadata")
+  c("ok", "payload", "backend_limit", "order_lost", "metadata")
+}
+
+# What is known about the order the items were administered in. "recorded" is an integer
+# `order` column on `items`, one position per item. "fixed" is the standing convention --
+# the stored column order IS the administered order -- and is what an unstated order means.
+# "lost" is presentation randomised and never exported, and it has to be DECLARED by the
+# caller: a response matrix carries no trace of a randomiser, so nothing distinguishes it
+# from "fixed" except being told. Only "fixed" and "lost" are declarable; "recorded" is
+# read off `items`.
+cier_order_modes <- function() {
+  c("fixed", "recorded", "lost")
+}
+
+# The layouts cier_prepare()'s `order` list spec can BUILD an administration order from,
+# rather than be handed one. "columns" is the identity; "blocked" gives each group one
+# contiguous stretch of the sequence; "rotate" deals the groups round-robin item by item;
+# "permute" draws, and `per` decides whether the sample shares one draw or every respondent
+# gets their own. The first three are deterministic and the two ends of the interleaving
+# figure -- "blocked" is exactly 0 and "rotate" exactly 1 -- so a caller can see what their
+# own design would score before they run one.
+cier_order_rules <- function() {
+  c("columns", "blocked", "rotate", "permute")
+}
+
+# How many cells a row-chunked pass may hold at once, so peak allocation is bounded by the
+# chunk rather than by n. Read by everything that tiles rows through lazr_row_chunks(): the
+# Laz.R transition tabulate, the presented-matrix scatter, and the duplicate-position check.
+# One number because they share the budget in turn, not because they are the same pass.
+cier_row_chunk_cells <- function() {
+  4194304L                                   # 2^22
 }
 
 # The shape a knee detector reads a sorted score curve as. On an always-ascending sorted
@@ -122,7 +154,7 @@ cier_cutoff_grid_points <- function() {
   2000L
 }
 
-# The review budgets cier_audit() reports resolvability for -- the sweep ?cier_screen
+# The review budgets cier_prepare() reports resolvability for -- the sweep ?cier_screen
 # already recommends in prose ("show the flag rate across share"), so the audit answers it
 # before the sweep is run rather than after one arm of it abstains. A convention, not a
 # constraint: any share at or above 1 / n resolves, which the design reports as `min_share`.

@@ -183,11 +183,9 @@ time is the only score in the package it is defined for.
 a choice: every finite score (\code{grid = "all"}, the default), the distinct scores
 (\code{"unique"}), or \code{n_grid} evenly spaced ranks (\code{"thin"} -- roughly what you would get by
 reading a knee off a plot). These are three different curves, and the same rule lands in
-a different place on each. On one public 874,434-respondent Big Five sample the chord
-knee cuts between 5.9\% and 13.5\% of respondents, and the Kneedle rule between 0.2\% and
-6.5\%, by grid choice alone -- so two researchers following the same published
-recommendation, one passing all the scores and one passing a plotting grid, can differ by
-an order of magnitude. cier therefore records the grid it actually walked on every index
+a different place on each, so two researchers following the same published recommendation
+-- one passing every score, one passing a plotting grid -- can cut materially different
+shares of the same sample. cier therefore records the grid it actually walked on every index
 it cuts this way; you can read it back with \code{print()} or \code{summary()}. The grid means the
 same thing for all three, but it bites differently: for the two knees it decides how
 finely the curve they bend is drawn, and for \code{"max_gap"} whether the spacings measured
@@ -379,7 +377,7 @@ World}. Springer. \doi{10.1007/b106715}
 }
 \seealso{
 Other orchestration:
-\code{\link[=cier_audit]{cier_audit()}},
+\code{\link[=cier_prepare]{cier_prepare()}},
 \code{\link[=cier_screen]{cier_screen()}}
 }
 \concept{orchestration}

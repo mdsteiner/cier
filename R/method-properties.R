@@ -175,7 +175,7 @@
   # changes the score. Three do: longstring counts runs of adjacent cells, autocorrelation
   # correlates the row with a lag-shifted copy of itself, and Laz.R tabulates consecutive
   # transitions. cier has no way to verify that the columns ARE in administration order --
-  # it is a promise the caller makes by the order they pass -- so cier_audit() reports the
+  # it is a promise the caller makes by the order they pass -- so cier_prepare() reports the
   # promise, and `items$order` is how a caller records it (or contradicts it).
   order_sensitive = c(
     TRUE,     # cier_longstring: runs of adjacent cells
@@ -216,8 +216,9 @@
   #   wide for every item.
   # - The rest pool raw values inside a within-person correlation or sum.
   #
-  # S29 resolves the kernels. This column is what cier_audit() reports in the meantime,
-  # and it stays afterwards as the per-index answer to "does my mixed battery matter here?"
+  # A statement about each kernel's arithmetic, not about how large the distortion is on
+  # any one battery: it is the per-index answer to "does my mixed battery matter here?",
+  # which cier_prepare() reports before anything is scored.
   lattice = c(
     "alphabet",
     "weighted",
@@ -317,7 +318,7 @@ validate_cier_method_spec_values <- function(x) {
   invisible(x)
 }
 
-# The two columns cier_audit() reports a design against.
+# The two columns cier_prepare() reports a design against.
 validate_cier_method_spec_design <- function(x) {
   if (anyNA(x$order_sensitive) || !is.logical(x$order_sensitive)) {
     cier_abort("cier_error_state",
@@ -327,7 +328,7 @@ validate_cier_method_spec_design <- function(x) {
         length(setdiff(x$lattice, cier_lattice_exposures())) > 0L) {
     cier_abort("cier_error_state", "Unknown method mixed-lattice exposure.")
   }
-  # An index that refuses a mixed battery must be one cier_audit() can actually see refuse:
+  # An index that refuses a mixed battery must be one cier_prepare() can actually see refuse:
   # the refusal is a backend limit raised from `items`, so only an index reading `items`
   # can carry it. Without this, "refuses" on a matrix-only index would report an obstacle
   # nothing enforces.

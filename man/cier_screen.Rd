@@ -123,7 +123,7 @@ reason behind a \code{0 / 0} line), \code{unresolved}
 (\code{data.frame(method, reason, n_used, n_required)}, one row per index that scored but
 resolved no cutoff), \code{rule} and \code{k} (the verdict rule and its resolved vote
 threshold, 1 under \code{"any"}), \code{methods} (the indices that ran), \code{n_respondents}, and
-\code{design} (the \code{\link[=cier_audit]{cier_audit()}} record this screen was run against, with its
+\code{design} (the \code{\link[=cier_prepare]{cier_prepare()}} record this screen was run against, with its
 score-dependent cells decided). Use \link[=as.data.frame.cier_screen]{as.data.frame()} for
 a tidy table and \code{print()} for a summary.
 }
@@ -169,7 +169,7 @@ Ward & Meade (2023) call total completion time the strongest single signal on fu
 careless protocols, so supply these payloads when the survey platform exported them.
 
 \strong{What the design can support, before it is run.} The screen audits the design first
-and leaves the result on \verb{$design} (a \code{\link[=cier_audit]{cier_audit()}} object): which indices this data
+and leaves the result on \verb{$design} (a \code{\link[=cier_prepare]{cier_prepare()}} object): which indices this data
 can carry and why not, which cutoff rules could cut each index's scores, and which
 review budgets this \code{n} can resolve. Every skip the screen can foresee is read off it,
 so \verb{$skipped} and \verb{$design} cannot tell different stories about what ran; a backend
@@ -378,7 +378,7 @@ The index functions \code{\link[=cier_longstring]{cier_longstring()}}, \code{\li
 \code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}}, \code{\link[=cier_ht]{cier_ht()}}
 
 Other orchestration:
-\code{\link[=cier_audit]{cier_audit()}},
-\code{\link[=cier_cutoff]{cier_cutoff()}}
+\code{\link[=cier_cutoff]{cier_cutoff()}},
+\code{\link[=cier_prepare]{cier_prepare()}}
 }
 \concept{orchestration}

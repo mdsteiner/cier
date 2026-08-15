@@ -40,7 +40,7 @@ test_that("the eligibility vocabularies are pinned, and split by what they absta
                      "singular_or_illconditioned"))
   # THE INVARIANT THAT KEEPS THE MODULE HONEST: a rule's status is a cutoff abstention
   # exactly when failing it abstains a cut. R-SUPPORT and R-SCALE do; R-CALIB resolves a
-  # +/-Inf cutoff instead, and R-DIM is a property of the design that cier_audit()
+  # +/-Inf cutoff instead, and R-DIM is a property of the design that cier_prepare()
   # reports rather than a reason to refuse a threshold. Restating either of those two as
   # an abstention is the mistake the eligibility module exists to prevent.
   abstain_a_cut <- c("insufficient_support_resolution", "zero_scale")

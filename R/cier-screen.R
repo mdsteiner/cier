@@ -66,7 +66,7 @@ new_cier_screen <- function(indices, design, flags, status, vote_group, votes,
 #' careless protocols, so supply these payloads when the survey platform exported them.
 #'
 #' **What the design can support, before it is run.** The screen audits the design first
-#' and leaves the result on `$design` (a [cier_audit()] object): which indices this data
+#' and leaves the result on `$design` (a [cier_prepare()] object): which indices this data
 #' can carry and why not, which cutoff rules could cut each index's scores, and which
 #' review budgets this `n` can resolve. Every skip the screen can foresee is read off it,
 #' so `$skipped` and `$design` cannot tell different stories about what ran; a backend
@@ -321,7 +321,7 @@ new_cier_screen <- function(indices, design, flags, status, vote_group, votes,
 #'   (`data.frame(method, reason, n_used, n_required)`, one row per index that scored but
 #'   resolved no cutoff), `rule` and `k` (the verdict rule and its resolved vote
 #'   threshold, 1 under `"any"`), `methods` (the indices that ran), `n_respondents`, and
-#'   `design` (the [cier_audit()] record this screen was run against, with its
+#'   `design` (the [cier_prepare()] record this screen was run against, with its
 #'   score-dependent cells decided). Use [as.data.frame()][as.data.frame.cier_screen] for
 #'   a tidy table and `print()` for a summary.
 #'
@@ -383,7 +383,7 @@ cier_screen <- function(responses, items = NULL, methods = NULL,
   # skip reasons are read off it below, and the eligibility half is completed from the
   # scores in build_cier_screen(). Audited over every index, not just the selected ones --
   # the design is a property of the data, not of the run.
-  design <- build_cier_design(responses, items, payloads, call, decide_cells = FALSE)
+  design <- build_cier_data(responses, items, payloads, call, decide_cells = FALSE)
   selected <- screen_resolve_methods(methods, payloads, call)
   groups <- screen_resolve_vote_group(vote_group, selected, call)
   screen_check_control(control, selected, call)

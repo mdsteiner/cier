@@ -328,11 +328,9 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' a choice: every finite score (`grid = "all"`, the default), the distinct scores
 #' (`"unique"`), or `n_grid` evenly spaced ranks (`"thin"` -- roughly what you would get by
 #' reading a knee off a plot). These are three different curves, and the same rule lands in
-#' a different place on each. On one public 874,434-respondent Big Five sample the chord
-#' knee cuts between 5.9% and 13.5% of respondents, and the Kneedle rule between 0.2% and
-#' 6.5%, by grid choice alone -- so two researchers following the same published
-#' recommendation, one passing all the scores and one passing a plotting grid, can differ by
-#' an order of magnitude. cier therefore records the grid it actually walked on every index
+#' a different place on each, so two researchers following the same published recommendation
+#' -- one passing every score, one passing a plotting grid -- can cut materially different
+#' shares of the same sample. cier therefore records the grid it actually walked on every index
 #' it cuts this way; you can read it back with `print()` or `summary()`. The grid means the
 #' same thing for all three, but it bites differently: for the two knees it decides how
 #' finely the curve they bend is drawn, and for `"max_gap"` whether the spacings measured

@@ -5,7 +5,16 @@
 # in, on which OTHER respondents happen to be in the file, or on which OTHER indices the
 # caller asked for. All three were violable, and none was asserted anywhere:
 #
-#   T1  row order    -- permuting `responses` moves no value, cutoff or flag
+#   T1  row order    -- permuting `responses` moves no value, cutoff or flag, and
+#                       permuting a per-respondent administration order WITH it moves none
+#                       either. Carrying the order along is not a weakening of T1: an
+#                       administration order is a per-respondent fact like a response, so
+#                       permuting the responses and leaving the order behind pairs every
+#                       row with somebody else's sequence, which is a different data set
+#                       rather than a permutation of this one. Leaving it behind is the
+#                       assertion that would be wrong, and it is asserted below that it
+#                       genuinely moves scores -- so the paired permutation is not passing
+#                       vacuously.
 #   T2  identity     -- byte-identical respondents get byte-identical scores
 #   T3  composition  -- adding or dropping a respondent leaves the row-wise indices
 #                       untouched, and leaves the sample-referenced ones untouched too
@@ -148,6 +157,45 @@ test_that("permuting the respondents moves no value, cutoff or flag", {
       expect_identical(out$flagged[back], base[[label]]$flagged)
     }
   }
+})
+
+test_that("permuting the respondents and their administration order moves nothing", {
+  # The sequence family reads the matrix a per-respondent order derives, so the invariance
+  # has to be asserted on that matrix and not only on `responses`. Two respondents who
+  # swap places must carry their own sequences with them and score exactly as before.
+  x <- inv_matrix(seq_len(60L), p = 20L)
+  items <- inv_items(20L)
+  mask <- withr::with_seed(20260814L,
+                           t(vapply(seq_len(60L), function(i) sample.int(20L),
+                                    integer(20L))))
+  presented <- function(responses, order) {
+    prepared <- cier_prepare(responses, items, order = order)
+    order_presented(prepared$raw, prepared$order)
+  }
+  base <- presented(x, mask)
+  sequence_family <- list(cier_longstring = kernel_longstring,
+                          cier_lazr = kernel_lazr,
+                          cier_autocorrelation = function(m) {
+                            kernel_autocorrelation(m, 1L, 5L, na_rm = TRUE)
+                          })
+  scored <- lapply(sequence_family, function(f) f(base))
+  for (value in scored) expect_gt(sum(!is.na(value)), 0L)
+
+  perms <- withr::with_seed(20260815L,
+                            lapply(seq_len(3L), function(i) sample.int(nrow(x))))
+  for (p in perms) {
+    back <- order(p)
+    moved <- presented(x[p, , drop = FALSE], mask[p, , drop = FALSE])
+    expect_identical(moved[back, ], base)
+    for (nm in names(sequence_family)) {
+      expect_identical(sequence_family[[nm]](moved)[back], scored[[nm]], info = nm)
+    }
+  }
+  # And the pairing is what carries it: permuting the responses while leaving the order
+  # behind is a different data set, so it must NOT agree. Without this the test above would
+  # pass on an implementation that ignored the order entirely.
+  stranded <- presented(x[perms[[1L]], , drop = FALSE], mask)
+  expect_false(identical(stranded[order(perms[[1L]]), ], base))
 })
 
 # ---- T2: identity -----------------------------------------------------------

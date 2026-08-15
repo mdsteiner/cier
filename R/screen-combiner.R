@@ -40,7 +40,7 @@ screen_resolve_methods <- function(methods, payloads, call) {
 # the contract (positivity, coding, pass-set shape); this pins only what the screen
 # itself relies on to lay flags out side by side.
 screen_check_payloads <- function(responses, seconds, page_seconds, items_per_page,
-                                  checks, pass, call) {
+                                  checks = NULL, pass = NULL, call) {
   screen_check_payload_pair(page_seconds, items_per_page, "page_seconds",
                             "items_per_page", "cier_page_time", call)
   screen_check_payload_pair(checks, pass, "checks", "pass", "cier_attention", call)
@@ -660,10 +660,10 @@ warn_if_no_evidence <- function(x, call) {
 # method, rate, or a literal `cutoff`. Percentile votes are tautological -> NA.
 # Null-referenced indices are singletons, so a multi-member group's NA never bites.
 #
-# A nominal is only reported where the null behind it is measured to deliver roughly that
-# rate on careless-free data -- dev/calibrate-personfit.R is the instrument, and the
-# person-fit nulls earn it there (Gnormed 4.4% mean at a nominal 5%). Reporting a nominal
-# a null does not deliver turns `excess` into a fabricated carelessness signal.
+# A nominal is only reported where the null behind it has been measured to deliver roughly
+# that rate on careless-free data -- the person-fit nulls earn it (Gnormed flags 4.4% of a
+# clean sample at a nominal 5%). Reporting a nominal a null does not deliver turns `excess`
+# into a fabricated carelessness signal.
 screen_null_rate <- function(groups, vote_group, control) {
   vapply(groups, function(g) {
     members <- vote_members(vote_group, g)

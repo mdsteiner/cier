@@ -26,6 +26,9 @@
 # sample. The rank-domain rules carry none: a percentile and a conformal quantile are
 # defined on any support, which is exactly why conformal survives on an integer-valued
 # index where the shape selectors do not.
+# Adding or removing an R-SUPPORT carrier changes prose that counts them -- cier_prepare()'s
+# Details says "the three shape rules" -- so that sentence moves in the same edit. No test
+# pins the count; the eligibility tests assert membership, which a fourth carrier passes.
 # `abstains` is the selector's OWN abstention vocabulary -- the `status` its resolver
 # reports when it returns no cutoff.
 

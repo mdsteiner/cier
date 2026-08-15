@@ -44,7 +44,6 @@ keyed_items <- function(max = 5L) blocked_items(2L, 3L, max, reverse_keyed = FAL
 # used to surface as `screen_call_index(m, responses, items, control[[m]])`.
 error_cases <- list(
   cier_attention             = function() cier_attention("nope", list(1)),
-  cier_audit                 = function() cier_audit(bad_matrix()),
   cier_autocorrelation       = function() cier_autocorrelation(bad_matrix()),
   cier_cutoff                = function() cier_cutoff("nope"),
   cier_even_odd              = function() cier_even_odd(bad_matrix(), keyed_items()),
@@ -60,6 +59,7 @@ error_cases <- list(
   cier_personal_reliability  = function() {
     cier_personal_reliability(bad_matrix(), keyed_items())
   },
+  cier_prepare               = function() cier_prepare(bad_matrix()),
   cier_psychant              = function() cier_psychant(bad_matrix()),
   cier_psychsyn              = function() cier_psychsyn(bad_matrix()),
   cier_psychsyn_critval      = function() cier_psychsyn_critval(bad_matrix()),

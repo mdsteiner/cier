@@ -1,26 +1,26 @@
-# Internal builders behind cier_audit(): the design fingerprint, the per-index
-# computability table, the (index x selector) eligibility cells and the review budgets a
-# sample size can carry. The object, its wrapper and its print method are in
-# R/cier-audit.R.
+# Internal builders behind cier_prepare()'s feasibility half: the design record, the
+# per-index computability table, the (index x selector) eligibility cells and the review
+# budgets a sample size can carry. The data half is in R/prepare-data.R; the object, its
+# wrapper and its print method are in R/cier-prepare.R.
 #
 # Everything here is derived, never asserted. The payload verdicts come from
-# screen_skip_reason() -- the same function cier_screen() records a skip with -- and the
-# cell verdicts from R/eligibility.R's predicates, so the audit cannot disagree with the
-# screen about what ran or with the cutoff layer about what could cut it.
+# screen_skip_reason() -- the same function a battery records a skip with -- and the
+# cell verdicts from R/eligibility.R's predicates, so the report cannot disagree with the
+# scoring layer about what ran or with the cutoff layer about what could cut it.
 
 # ---- the items frame ---------------------------------------------------------
 
 # Whether `items` can be read at all, and why not. The verdict must agree with
 # check_items_frame(), which is the precondition every index validator runs first: an
-# obstacle the audit cannot see becomes a skip further down (design_index_cause() reports
-# `metadata`, which the screen deliberately does not skip on), so a frame this call passes
+# obstacle this cannot see becomes a skip further down (design_index_cause() reports
+# `metadata`, which a battery deliberately does not skip on), so a frame this call passes
 # and check_items_frame() rejects would let a design-level skip pre-empt an error the user
 # needs to see. Hence the alignment test, asked of the same validator rather than restated.
 #
 # It stops there on purpose. The per-column validators raise on a malformed frame and must
 # go on doing so, because a metadata mistake is something to correct rather than an index
-# to leave out; this asks only whether the audit can READ the frame, so a design report is
-# still produced for the matrix-only indices when it cannot.
+# to leave out; this asks only whether the report can READ the frame, so one is still
+# produced for the matrix-only indices when it cannot.
 design_items_status <- function(items, k, response_names = NULL) {
   if (is.null(items)) {
     return(list(status = "absent", reason = NA_character_))
@@ -36,9 +36,9 @@ design_items_status <- function(items, k, response_names = NULL) {
                                  nrow(items), if (nrow(items) == 1L) "" else "s",
                                  k, if (k == 1L) "" else "s")))
   }
-  # The one validator the audit consults rather than mirrors. Caught rather than raised
-  # here: cier_audit() reports what it finds, and the index that reads the frame is where
-  # the error belongs.
+  # The one validator this consults rather than mirrors. Caught rather than raised here:
+  # cier_prepare() reports what it finds, and the index that reads the frame is where the
+  # error belongs.
   misaligned <- tryCatch(
     check_items_alignment(items, response_names, "items", rlang::current_env()),
     cier_error_input = function(e) e
@@ -51,9 +51,9 @@ design_items_status <- function(items, k, response_names = NULL) {
 }
 
 # A per-item metadata column: one value per item, or NULL when absent or not that shape.
-# The audit then reports the quantity as unknown rather than guessing at it. (`items` has
-# already been checked to have k rows, so an atomic column is k long by construction; the
-# length test catches the shapes that are not -- a matrix or data.frame column.)
+# The quantity is then reported as unknown rather than guessed at. (`items` has already
+# been checked to have k rows, so an atomic column is k long by construction; the length
+# test catches the shapes that are not -- a matrix or data.frame column.)
 design_item_column <- function(items, name, k) {
   column <- items[[name]]
   if (is.null(column) || length(column) != k) NULL else column
@@ -93,7 +93,7 @@ design_keying <- function(items, usable, k) {
   }
   reverse <- design_item_column(items, "reverse_keyed", k)
   # An absent column is not an unknown: every validator reads it as all-forward, and the
-  # screen says so once through inform_if_unkeyed().
+  # keyed matrix is built that way.
   if (is.null(reverse)) {
     return(list(n_reverse = 0L, n_forward = k, declared = FALSE))
   }
@@ -103,35 +103,14 @@ design_keying <- function(items, usable, k) {
   list(n_reverse = sum(reverse), n_forward = sum(!reverse), declared = TRUE)
 }
 
-# Scale labels: how many there are, and how many carry the two items a split half needs.
-# The second is what the consistency family actually runs on -- a one-item block is skipped
-# downstream, and exactly two scorable blocks make the correlation degenerate.
-design_scales <- function(items, usable, k) {
-  unknown <- list(n_scales = NA_integer_, n_scorable = NA_integer_)
-  if (!usable) {
-    return(unknown)
+# How many scale labels there are, and how many carry the two items a split half needs.
+# Counted off the scale map rather than off `items` a second time, so the map a scorer
+# reads and the count a reader sees are one derivation.
+design_scales <- function(scales) {
+  if (is.null(scales)) {
+    return(list(n_scales = NA_integer_, n_scorable = NA_integer_))
   }
-  scale <- design_item_column(items, "scale", k)
-  if (is.null(scale)) {
-    return(unknown)
-  }
-  scale <- as.character(scale)
-  if (anyNA(scale) || any(!nzchar(scale))) {
-    return(unknown)
-  }
-  sizes <- table(scale)
-  list(n_scales = length(sizes), n_scorable = sum(sizes >= 2L))
-}
-
-design_order <- function(items, usable, k, call) {
-  if (!usable) {
-    return(list(known = FALSE, matches_columns = NA))
-  }
-  order <- check_items_order(items, k, call = call)
-  if (is.null(order)) {
-    return(list(known = FALSE, matches_columns = NA))
-  }
-  list(known = TRUE, matches_columns = identical(order, seq_len(k)))
+  list(n_scales = length(scales), n_scorable = sum(lengths(scales) >= 2L))
 }
 
 # The response lattice as the DATA shows it: each item's observed max - min + 1, distinct.
@@ -142,7 +121,7 @@ design_order <- function(items, usable, k, call) {
 #
 # Kept in DOUBLE. A response column is meant to hold a handful of option codes, but nothing
 # stops a caller passing one that does not (a numeric id, an epoch stamp), and as.integer()
-# on a span past 2^31 returns NA with a base coercion warning -- so the audit would leak a
+# on a span past 2^31 returns NA with a base coercion warning -- so the report would leak a
 # warning on a success path and then drop the very column a reader needs to see.
 design_observed_lattice <- function(responses) {
   if (!all(responses == round(responses), na.rm = TRUE)) {
@@ -161,23 +140,30 @@ design_missing <- function(responses) {
        rows_complete = sum(per_row == 0L),
        rows_empty = sum(per_row == ncol(responses)),
        # rowSums() is double, where every other count here is a count; kept integer so the
-       # fingerprint's missing-data fields are one type.
+       # record's missing-data fields are one type.
        max_row_missing = as.integer(max(per_row)),
        items_empty = sum(colSums(missing) == nrow(responses)))
 }
 
-# The whole fingerprint: what this design IS, before any index is asked what it makes of
+# The reason a sequence index cannot be scored where presentation was randomised and never
+# recorded. Written once because two layers say it: cier_prepare() reports it as a
+# computability verdict, and the score path skips the index with it.
+order_lost_reason <- function() {
+  "administration order randomised and not recorded (order = \"lost\")"
+}
+
+# The whole design record: what this design IS, before any index is asked what it makes of
 # it. One flat list, because every field is a scalar or a short vector a reader wants to
-# see side by side.
-design_fingerprint <- function(responses, items, call) {
+# see side by side. `order` is the resolved administration order and `keyed_reason` the data
+# half's verdict on whether a keyed matrix could be built -- both taken from the caller,
+# which already has them, rather than derived twice.
+design_record <- function(responses, items, frame, scales, order, keyed_reason) {
   n <- nrow(responses)
   k <- ncol(responses)
-  frame <- design_items_status(items, k, colnames(responses))
   usable <- identical(frame$status, "ok")
   categories <- design_categories(items, usable, k)
   keying <- design_keying(items, usable, k)
-  scales <- design_scales(items, usable, k)
-  order <- design_order(items, usable, k, call)
+  counts <- design_scales(scales)
   # Only where nothing was declared: the observed spans are the fallback report, and taking
   # them otherwise would be an O(n x k) pass over the responses for a number nothing reads.
   # `integer(0)` is also what an unreadable matrix gives, so the two agree.
@@ -186,14 +172,23 @@ design_fingerprint <- function(responses, items, call) {
   } else {
     numeric(0L)
   }
+  # The realised layout, as two numbers with their reasons rather than as a category name:
+  # a fixed rotation interleaves MORE than randomisation does, so any ordered label would
+  # rank the two the wrong way round.
+  layout <- order_layout(order, scales, k, n)
   declared <- list(
     n = n, k = k, items = frame$status, items_reason = frame$reason,
     categories = categories$categories, lattice = categories$lattice,
     mixed_lattice = categories$mixed, observed_lattice = observed,
-    n_scales = scales$n_scales, n_scorable_scales = scales$n_scorable,
+    n_scales = counts$n_scales, n_scorable_scales = counts$n_scorable,
     n_reverse_keyed = keying$n_reverse, n_forward_keyed = keying$n_forward,
-    keying_declared = keying$declared,
-    order_known = order$known, order_matches_columns = order$matches_columns,
+    keying_declared = keying$declared, keyed_reason = keyed_reason,
+    order_mode = order$mode, order_per = order_per(order),
+    order_length = order$length, order_provenance = order$provenance,
+    order_matches_columns = order_matches_columns(order, k),
+    layout_interleaving = layout$interleaving, layout_scales = layout$scales,
+    layout_e_share = layout$e_share, layout_onset = layout$onset,
+    layout_rows = layout$rows, layout_reason = layout$reason,
     # The smallest review budget this n can cut, exactly: a percentile needs
     # ceiling(1 / share) finite scores, and ceiling(x) <= n is x <= n for whole n.
     min_share = 1 / n
@@ -208,27 +203,34 @@ design_fingerprint <- function(responses, items, call) {
 # without touching the data; then a metadata frame the index cannot read; then a backend
 # that could read it and still cannot score it. Each returns the reason in the words the
 # layer that owns it would use, never a paraphrase of them.
-design_index_cause <- function(method, spec, fingerprint, responses, items, payloads) {
+design_index_cause <- function(method, spec, design, responses, items, payloads) {
   payload <- screen_skip_reason(method, responses, items, payloads)
   if (!is.na(payload)) {
     return(list(cause = "payload", reason = payload))
   }
-  if (identical(spec$payload, "items") && identical(fingerprint$items, "unusable")) {
-    return(list(cause = "metadata", reason = fingerprint$items_reason))
+  if (identical(spec$payload, "items") && identical(design$items, "unusable")) {
+    return(list(cause = "metadata", reason = design$items_reason))
   }
   # The split-half pair correlates ACROSS scales, so one scale is not a thin design but a
   # statistic with nothing to correlate; check_items() raises on it.
   if (method %in% cier_methods_requiring_scales() &&
-        !isTRUE(fingerprint$n_scales >= 2L)) {
-    reason <- if (is.na(fingerprint$n_scales)) {
+        !isTRUE(design$n_scales >= 2L)) {
+    reason <- if (is.na(design$n_scales)) {
       "item metadata has no usable `scale` column"
     } else {
       sprintf("only %d item scale (the split-half correlation runs across scales)",
-              fingerprint$n_scales)
+              design$n_scales)
     }
     return(list(cause = "metadata", reason = reason))
   }
-  if (identical(spec$lattice, "refuses") && isTRUE(fingerprint$mixed_lattice)) {
+  # A sequence index on a battery whose presentation was randomised and never recorded has
+  # no sequence to read: the stored column order is one nobody was shown. Ahead of the
+  # lattice clause because it withdraws the index outright, where the lattice only decides
+  # how a still-scoreable index is exposed.
+  if (isTRUE(spec$order_sensitive) && identical(design$order_mode, "lost")) {
+    return(list(cause = "order_lost", reason = order_lost_reason()))
+  }
+  if (identical(spec$lattice, "refuses") && isTRUE(design$mixed_lattice)) {
     return(list(cause = "backend_limit", reason = single_ncat_reason()))
   }
   list(cause = "ok", reason = NA_character_)
@@ -239,8 +241,8 @@ design_index_cause <- function(method, spec, fingerprint, responses, items, payl
 # check_items_ht(), neither of which reads `scale` at all.
 #
 # A list rather than a registry column, for two rows -- but a list that cannot drift: the
-# audit test walks every index against a one-scale frame and asserts that the ones which
-# raise are exactly these.
+# test walks every index against a one-scale frame and asserts that the ones which raise
+# are exactly these.
 cier_methods_requiring_scales <- function() {
   c("cier_even_odd", "cier_personal_reliability")
 }
@@ -273,15 +275,15 @@ design_lattice_note <- function(exposure, lattice) {
   )
 }
 
-design_index_notes <- function(method, spec, fingerprint) {
+design_index_notes <- function(method, spec, design) {
   notes <- character(0L)
-  if (isTRUE(fingerprint$mixed_lattice)) {
-    notes <- c(notes, design_lattice_note(spec$lattice, fingerprint$lattice))
+  if (isTRUE(design$mixed_lattice)) {
+    notes <- c(notes, design_lattice_note(spec$lattice, design$lattice))
   }
   # The degenerate-design warning warn_two_scale_consistency() raises once the index runs,
   # said here before it does.
   if (method %in% cier_methods_requiring_scales() &&
-        isTRUE(fingerprint$n_scorable_scales == 2L)) {
+        isTRUE(design$n_scorable_scales == 2L)) {
     # A plain string, so it is joined with paste() rather than a `\` continuation: only a
     # cli FORMAT string folds one, and this note is rendered as a value.
     notes <- c(notes, paste("only two scorable scale blocks, so the consistency",
@@ -295,10 +297,10 @@ design_index_notes <- function(method, spec, fingerprint) {
 # know if it can. `order_sensitive` and `lattice` are the registry's, carried here so the
 # frame is self-describing without a second lookup. The four score columns are the evidence
 # behind the structural rules and are NA until scores exist (design_resolve).
-design_indices <- function(fingerprint, responses, items, payloads) {
+design_indices <- function(design, responses, items, payloads) {
   specs <- cier_method_specs()
   causes <- lapply(seq_len(nrow(specs)), function(i) {
-    design_index_cause(specs$method[[i]], specs[i, , drop = FALSE], fingerprint,
+    design_index_cause(specs$method[[i]], specs[i, , drop = FALSE], design,
                        responses, items, payloads)
   })
   cause <- vapply(causes, function(c) c$cause, character(1L))
@@ -307,7 +309,7 @@ design_indices <- function(fingerprint, responses, items, payloads) {
     reason = vapply(causes, function(c) c$reason, character(1L)),
     order_sensitive = specs$order_sensitive, lattice = specs$lattice,
     note = vapply(seq_len(nrow(specs)), function(i) {
-      design_index_notes(specs$method[[i]], specs[i, , drop = FALSE], fingerprint)
+      design_index_notes(specs$method[[i]], specs[i, , drop = FALSE], design)
     }, character(1L)),
     n_scored = NA_integer_, n_distinct = NA_integer_, n_upper = NA_integer_,
     mad = NA_real_, stringsAsFactors = FALSE
@@ -316,12 +318,11 @@ design_indices <- function(fingerprint, responses, items, payloads) {
 
 # ---- the score-dependent half ------------------------------------------------
 #
-# Two of the four structural rules read the SCORES, which do not exist when a design is
-# audited. So the audit answers what it can and marks the rest undecided, and this is what
-# fills the rest in once the scores are there -- from cier_screen(), which has just made
-# them, or from a caller handing back a `cutoff = "none"` run. One function does both the
-# cells and the per-index evidence, off ONE set of verdicts per index, so a battery-wide
-# audit costs fifteen predicate evaluations rather than one per cell.
+# Two of the four structural rules read the SCORES, which do not exist when the data is
+# prepared. So the report answers what it can and marks the rest undecided, and this is
+# what fills the rest in once the scores are there. One function does both the cells and
+# the per-index evidence, off ONE set of verdicts per index, so a battery-wide report costs
+# fifteen predicate evaluations rather than one per cell.
 
 # Every rule's verdict for every computable index. All four rules are evaluated whether or
 # not an index declares them; a cell then selects the ones it does, BY RULE NAME, so the
@@ -351,17 +352,39 @@ design_score_columns <- function(indices, verdicts) {
   indices
 }
 
-# The skip reason cier_screen() records for one index, or NA when it should run. Reads the
-# design rather than re-deriving it, so the screen's `$skipped` and the audit's verdicts
-# are one table. Only the two causes the screen SKIPS on: a metadata frame the index cannot
-# read is an error the index itself must raise, since leaving an index out is the wrong
-# answer to a mistake in the metadata.
-design_skip_reason <- function(design, method) {
-  row <- design$indices[design$indices$index == method, , drop = FALSE]
-  if (nrow(row) == 0L || !row$cause %in% c("payload", "backend_limit")) {
+# The skip reason a battery records for one index, or NA when it should run. Reads the
+# prepared object rather than re-deriving it, so the skips, the printed verdict and the
+# abstention the score path produces are one derivation and cannot drift. Only the three
+# causes a battery SKIPS on: a metadata frame the index cannot read is an error the index
+# itself must raise, since leaving an index out is the wrong answer to a mistake in the
+# metadata.
+design_skip_reason <- function(x, method) {
+  row <- x$indices[x$indices$index == method, , drop = FALSE]
+  if (nrow(row) == 0L ||
+        !row$cause %in% c("payload", "backend_limit", "order_lost")) {
     return(NA_character_)
   }
   row$reason
+}
+
+# A page is a contiguous block of COLUMNS, so under an order that varies from respondent to
+# respondent it is a contiguous block of PRESENTED items and differs per person -- and
+# `page_seconds` would then describe a partition no respondent was shown. Refused rather
+# than redefined: redefining a page in presented space would move a payload the timing
+# indices read, and one honest error path is the cheaper answer.
+design_check_page_order <- function(payloads, order, call) {
+  if (is.null(payloads$items_per_page) || !identical(order_per(order), "respondent")) {
+    return(invisible(NULL))
+  }
+  cier_abort(
+    "cier_error_input",
+    c("{.arg items_per_page} cannot be read alongside a per-respondent {.arg order}.",
+      "x" = "A page is a contiguous block of columns, so under an order that varies \\
+             by respondent every respondent saw a different partition.",
+      "i" = "Drop {.arg page_seconds} and {.arg items_per_page}, or prepare the \\
+             timing indices against the order the pages were laid out in."),
+    data = list(arg = "items_per_page"), call = call
+  )
 }
 
 # ---- the cells ---------------------------------------------------------------
@@ -395,54 +418,65 @@ design_cells <- function(verdicts) {
   rbind_rows(rows, design_cells_empty())
 }
 
-# The zero-row cells prototype: the schema a design carries when no cell exists, and the
-# one cier_screen() holds while its own cells are still waiting on the scores.
+# The zero-row cells prototype: the schema a prepared object carries when no cell exists,
+# and the one a battery holds while its own cells are still waiting on the scores.
 design_cells_empty <- function() {
   data.frame(index = character(0L), selector = character(0L), eligible = logical(0L),
              status = character(0L), rule = character(0L), stringsAsFactors = FALSE)
 }
 
-# The design of one dataset: the two entry points share it, so cier_screen()'s `$design`
-# and a bare cier_audit() on the same inputs are the same object. `scores` decides the half
-# the structural rules read them for, and is taken here rather than through a second
-# design_resolve() pass so a caller that already has the scores builds the cells once.
-# cier_screen() is the caller that cannot: it needs the computability table to know what to
-# run, so it builds with no scores and resolves afterwards.
+# One prepared data set: the two entry points share it, so a battery's `$design` and a bare
+# cier_prepare() on the same inputs are the same object. `scores` decides the half the
+# structural rules read them for, and is taken here rather than through a second
+# design_resolve() pass so a caller that already has the scores builds the cells once. A
+# battery is the caller that cannot: it needs the computability table to know what to run,
+# so it builds with no scores and resolves afterwards.
 #
 # `decide_cells = FALSE` is that caller. Deciding the cells here and again in
-# design_resolve() is a quarter of a small screen's wall clock (25 ms of 104 measured on a
+# design_resolve() is a quarter of a small battery's wall clock (25 ms of 104 measured on a
 # 44-item battery) spent on a table overwritten before anything reads it -- and with no
 # scores every cell it could reach is `not_evaluated` anyway. The score columns
 # design_indices() starts with are already NA, which is the same answer.
-build_cier_design <- function(responses, items, payloads, call, scores = list(),
-                              decide_cells = TRUE) {
-  fingerprint <- design_fingerprint(responses, items, call)
-  indices <- design_indices(fingerprint, responses, items, payloads)
-  budgets <- design_budgets(fingerprint$n)
+build_cier_data <- function(responses, items, payloads, call, scores = list(),
+                            decide_cells = TRUE, order = NULL) {
+  k <- ncol(responses)
+  frame <- design_items_status(items, k, colnames(responses))
+  usable <- identical(frame$status, "ok")
+  order <- resolve_order(order, items, usable && !is.null(items[["order"]]), responses,
+                         call)
+  design_check_page_order(payloads, order, call)
+  scales <- prepare_scale_map(items, usable, k)
+  keyed <- prepare_keyed(responses, items, frame)
+  design <- design_record(responses, items, frame, scales, order, keyed$reason)
+  indices <- design_indices(design, responses, items, payloads)
+  parts <- list(raw = responses, keyed = keyed$matrix, items = items, scales = scales,
+                order = order,
+                fingerprint = data_fingerprint(responses, items, order),
+                design = design)
+  budgets <- design_budgets(design$n)
   if (!decide_cells) {
-    return(new_cier_design(fingerprint, indices, design_cells_empty(), budgets))
+    return(new_cier_data(parts, indices, design_cells_empty(), budgets))
   }
-  verdicts <- design_verdicts(indices, scores, fingerprint$n, fingerprint$k)
-  new_cier_design(fingerprint, design_score_columns(indices, verdicts),
-                  design_cells(verdicts), budgets)
+  verdicts <- design_verdicts(indices, scores, design$n, design$k)
+  new_cier_data(parts, design_score_columns(indices, verdicts), design_cells(verdicts),
+                budgets)
 }
 
-# Decide the score-dependent half of a design and return it. `scores` is a named list of
-# per-index value vectors; an index it does not name keeps its undecided cells, so a
-# partial battery resolves the part it ran. The fingerprint and the computability table are
+# Decide the score-dependent half of a prepared object and return it. `scores` is a named
+# list of per-index value vectors; an index it does not name keeps its undecided cells, so
+# a partial battery resolves the part it ran. The data half and the computability table are
 # untouched -- neither depends on a score.
-design_resolve <- function(design, scores) {
-  verdicts <- design_verdicts(design$indices, scores, design$fingerprint$n,
-                              design$fingerprint$k)
-  design$indices <- design_score_columns(design$indices, verdicts)
-  design$cells <- design_cells(verdicts)
-  design
+design_resolve <- function(x, scores) {
+  verdicts <- design_verdicts(x$indices, scores, x$design$n, x$design$k)
+  x$indices <- design_score_columns(x$indices, verdicts)
+  x$cells <- design_cells(verdicts)
+  x
 }
 
 # ---- the budgets -------------------------------------------------------------
 
 # Which review budgets this many respondents can cut. The count is the SAME arithmetic
-# resolve_percentile_cutoff() abstains on, so the audit predicts that abstention rather
+# resolve_percentile_cutoff() abstains on, so the report predicts that abstention rather
 # than approximating it -- but it counts respondents where the resolver counts finite
 # scores, so a resolvable budget here is an upper bound on an index that abstains for
 # anybody.

@@ -517,7 +517,7 @@ test_that("R-CALIB is one arithmetic: conformal resolves exactly where the rule 
 test_that("R-DIM is reported, never a reason to refuse a cutoff", {
   # An ill-conditioned covariance impugns the SCORE, and the cutoff layer is the wrong
   # place to say so: cier_mahalanobis() still scores and still cuts at n < 5k. The rule is
-  # what a design audit reads, and S15's cier_audit() is where it surfaces.
+  # what cier_prepare() reads, and its report is where the rule surfaces.
   small <- bfi_careless[1:100, 1:44]                 # n = 100, k = 44, so 5k = 220 > n
   expect_false(dimension_adequacy(100L, 44L)$eligible)
   out <- suppressWarnings(cier_mahalanobis(small))

@@ -85,9 +85,9 @@ test_that("cier_screen returns a cier_screen object with the pinned schema", {
       "agreement", "skipped", "notes", "unresolved", "rule", "k", "methods",
       "n_respondents", "design")
   )
-  # The design is the audit this screen was run against, with the cells that needed the
-  # scores decided -- so a reader never has to reconcile two accounts of what could run.
-  expect_s3_class(sc$design, "cier_design")
+  # The design is the prepared record this screen was run against, with the cells that
+  # needed the scores decided -- so a reader never reconciles two accounts of what ran.
+  expect_s3_class(sc$design, "cier_data")
   expect_false(anyNA(sc$design$indices$n_scored[sc$design$indices$index %in% sc$methods]))
   expect_s3_class(sc$evidence, "data.frame")
   expect_identical(names(sc$evidence),

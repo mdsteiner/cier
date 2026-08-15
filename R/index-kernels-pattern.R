@@ -136,7 +136,8 @@ lazr_row_chunks <- function(n, ss, cell_budget) {
 # exceeds cell_budget (default 2^22 => s <= 2048) the kernel aborts typed (stray non-item
 # column the usual cause). cell_budget is an internal seam so the chunk boundary and ceiling
 # are testable.
-kernel_lazr <- function(responses, cell_budget = 4194304, call = rlang::caller_env()) {
+kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
+                        call = rlang::caller_env()) {
   n <- nrow(responses)
   p <- ncol(responses)
   if (p < 2L) {

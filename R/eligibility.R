@@ -1,6 +1,6 @@
 # The eligibility module: the four frozen structural rules deciding whether an
 # (index x selector) CELL is well defined at all. Consulted by the cutoff layer where an
-# index meets a selector, and by cier_audit() before anything is computed, so the two
+# index meets a selector, and by cier_prepare() before anything is computed, so the two
 # cannot disagree about which cells exist.
 #
 # ---- what an eligibility rule IS ---------------------------------------------
@@ -69,7 +69,7 @@
 #               one arithmetic and one verdict rather than two that can drift.
 #   "design"    never gates a cut. R-DIM is a property of n and k, so what it impugns is
 #               the SCORE; refusing to cut a score cier was willing to compute would put
-#               that objection one layer too late. cier_audit() reports it instead.
+#               that objection one layer too late. cier_prepare() reports it instead.
 .cier_eligibility_enforcement <- c("R-SUPPORT" = "cell", "R-SCALE" = "selector",
                                    "R-CALIB" = "selector", "R-DIM" = "design")
 
@@ -116,7 +116,7 @@ eligibility_verdict <- function(rule, eligible, diagnostics = list()) {
 #                             binds long before it.
 #
 # The two floors are read from one accessor rather than written as literals here, because
-# cier_audit() names them in the sentence that reports the refusal ("the scores take 15
+# cier_prepare() names them in the sentence that reports the refusal ("the scores take 15
 # distinct values, where a shape rule needs 20") and a report quoting a number the rule
 # does not use would be worse than no report.
 cier_support_floors <- function() {
@@ -201,7 +201,7 @@ calibration_attainability <- function(m_calib = NULL, alpha = NULL) {
 # knowable before anything is computed.
 #
 # The ratio is read from an accessor for the same reason the support floors are:
-# cier_audit() names it in the sentence reporting the refusal ("R-DIM wants n >= 220"),
+# cier_prepare() names it in the sentence reporting the refusal ("R-DIM wants n >= 220"),
 # and a report quoting a threshold the rule does not use would be worse than no report.
 cier_dimension_ratio <- function() {
   5
@@ -231,7 +231,7 @@ cell_eligibility_rules <- function(index = NULL, selector = NULL) {
   )
 }
 
-# The same union over rules ALREADY read off the registries. Split out for cier_audit(),
+# The same union over rules ALREADY read off the registries. Split out for cier_prepare(),
 # which walks every cell of the index x selector grid and would otherwise re-read (and
 # re-validate) both registries once per cell for two lookups that only vary by row.
 #
@@ -242,7 +242,7 @@ cell_rules <- function(index_rules = NULL, selector_rules = NULL) {
 }
 
 # Every rule a cell declares, evaluated and named by rule -- the whole picture for
-# cier_audit(), and the input first_ineligible() takes the answer from at the cut.
+# cier_prepare(), and the input first_ineligible() takes the answer from at the cut.
 eligibility_verdicts <- function(rules, values = NULL, n = NULL, k = NULL,
                                  m_calib = NULL, alpha = NULL) {
   verdicts <- lapply(rules, function(rule) {
@@ -273,7 +273,7 @@ first_ineligible <- function(verdicts) {
   NULL
 }
 
-# One cell's verdict, folded out of its rules' verdicts -- what cier_audit() reports and
+# One cell's verdict, folded out of its rules' verdicts -- what cier_prepare() reports and
 # what first_ineligible() decides at the cut, in one place so the audit and the cut cannot
 # report a cell differently.
 #

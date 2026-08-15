@@ -28,7 +28,7 @@ Imports:
     checkmate,
     cli,
     matrixStats,
-    rlang,
+    rlang (>= 1.0.0),
     stats,
     utils
 Suggests:

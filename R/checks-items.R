@@ -123,35 +123,28 @@ check_items_min <- function(items, reverse_keyed, n_items, arg, call) {
 }
 
 # `order`: the position each item held in administration, optional and read only by
-# cier_audit(). A permutation of 1..n_items -- anything else is a typed error rather than a
-# column quietly ignored, since a half-filled or duplicated order records nothing.
+# cier_prepare(). One order for the whole sample, which is what a column can carry; a
+# per-respondent one goes in cier_prepare()'s `order` argument, since no column can hold a
+# different sequence for every row.
 #
 # It exists because "administration order" is otherwise unknowable: cier reads the COLUMN
 # order as the order the items were administered, which is a promise the caller makes by
 # the order they pass, and three indices' scores depend on it. This column is how that
-# promise is recorded -- or contradicted, which is the case worth catching. Returns the
-# column (integer), or NULL when absent.
-check_items_order <- function(items, n_items, arg = "items",
+# promise is recorded -- or contradicted, which is the case worth catching. It is one of
+# three states, and the only one the data can carry: the other two are the column order
+# taken as administered, and an order randomised and never exported, which only the caller
+# can declare (see cier_prepare()'s `order`).
+#
+# The contract itself is check_order_positions(), shared with the argument so a column and a
+# supplied mask cannot be held to two different ones. Returns the validated positions with
+# the sequence length and the coverage, or NULL when the column is absent.
+check_items_order <- function(items, n, n_items, arg = "items",
                               call = rlang::caller_env()) {
   order <- items[["order"]]
   if (is.null(order)) {
     return(NULL)
   }
-  # Compared as doubles, not coerced: as.integer() on a whole number past 2^31 returns NA
-  # with a base coercion warning, which would ride out alongside the typed error below.
-  if (!is_finite_whole(order) || length(order) != n_items ||
-        !setequal(as.numeric(order), as.numeric(seq_len(n_items)))) {
-    cier_abort(
-      "cier_error_input",
-      c("{.field order} must be each item's position in administration, a \\
-         permutation of {.code 1:{n_items}}.",
-        "i" = "One whole number per item, every position used once. Drop the \\
-               column if the administration order was not recorded -- cier then \\
-               reads the column order as the administration order."),
-      data = list(arg = arg, observed = order), call = call
-    )
-  }
-  as.integer(order)
+  check_order_positions(order, n, n_items, arg = arg, call = call)
 }
 
 # Shared precondition every items validator runs first: `items` must be a data.frame with
@@ -268,7 +261,7 @@ check_items_max_personfit <- function(items, mins, arg, call) {
 
 # The reason a single-Ncat backend declines a mixed battery. Written once because two
 # layers say it: check_items_span_homogeneous() raises it when the index runs, and
-# cier_audit() predicts it from `items` before anything runs, and a screen must print one
+# cier_prepare() predicts it from `items` before anything runs, and a screen must print one
 # string whichever got there first. It names Gnormed because Gnormed is the only backend
 # in the package with a single-Ncat closed form.
 single_ncat_reason <- function() {
