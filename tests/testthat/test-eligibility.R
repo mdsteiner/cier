@@ -35,13 +35,14 @@ eligibility_scores <- function() {
     items <- eligibility_items()
     sim <- cier_simulate(n = 150L, items = items, prevalence = 0.2,
                          items_per_page = 6L, n_checks = 3L, seed = 20260803L)
-    screen <- suppressWarnings(suppressMessages(cier_screen(
-      sim$responses, items, methods = cier_method_specs()$method,
-      seconds = sim$seconds, page_seconds = sim$page_seconds,
-      items_per_page = sim$items_per_page, checks = sim$checks, pass = sim$pass,
-      cutoff = "none"
+    scored <- suppressWarnings(suppressMessages(cier_score(
+      sim$responses, items, seconds = sim$seconds,
+      page_seconds = sim$page_seconds, items_per_page = sim$items_per_page
     )))
-    .eligibility_cache$scores <- lapply(screen$indices, function(i) i$value)
+    .eligibility_cache$scores <- stats::setNames(
+      lapply(seq_len(ncol(scored$value)), function(i) unname(scored$value[, i])),
+      colnames(scored$value)
+    )
   }
   .eligibility_cache$scores
 }
@@ -274,10 +275,8 @@ test_that("every index's rule verdicts on the discrete-support fixture are froze
     c(index = "cier_autocorrelation",      support = "TRUE",  scale = "TRUE"),
     c(index = "cier_lazr",                 support = "TRUE",  scale = "TRUE"),
     c(index = "cier_total_time",           support = "TRUE",  scale = "TRUE"),
-    # A per-page mean over seven pages, and a count of failed checks out of three: both
-    # are coarser than any rule that reads a shape can use.
-    c(index = "cier_page_time",            support = "FALSE", scale = "FALSE"),
-    c(index = "cier_attention",            support = "FALSE", scale = "FALSE")
+    # A count of rapid pages out of seven: coarser than any rule reading a shape can use.
+    c(index = "cier_page_time",            support = "FALSE", scale = "FALSE")
   )
   expect_setequal(frozen[, "index"], cier_method_specs()$method)
   for (i in seq_len(nrow(frozen))) {
@@ -369,49 +368,7 @@ test_that("study plan §D4's eligibility matrix is what the module produces", {
 
 # ---- the module end to end --------------------------------------------------
 
-test_that("a shape selector on a discrete index abstains, and says which rule", {
-  # The user-facing form of the headline. bfi_careless longest string takes 15 distinct
-  # values over its first 120 respondents and 25 over all 394, so the same index is
-  # ineligible on one and eligible on the other -- which is the rule doing its job rather
-  # than a property of the index.
-  small <- bfi_careless[1:120, 1:44]
-  w <- tryCatch(cier_longstring(small, cutoff = cier_cutoff("kneedle")),
-                cier_warning_insufficient_items = function(w) w)
-  expect_identical(cier_condition_data(w)$status, "insufficient_support_resolution")
-  out <- suppressWarnings(cier_longstring(small, cutoff = cier_cutoff("kneedle")))
-  expect_true(is.na(out$cutoff))
-  expect_true(all(is.na(out$flagged)))
-  # The provenance survives the abstention: the index still records the rule it tried.
-  expect_identical(out$cutoff_method, "kneedle")
-  # Conformal on the same scores resolves, because its cutoff is a rank.
-  calib <- kernel_longstring(as.matrix(bfi_careless[121:394, 1:44]))
-  cut <- suppressWarnings(
-    cier_longstring(small, cutoff = cier_cutoff("conformal", alpha = 0.05,
-                                                calib = calib))
-  )
-  expect_false(is.na(cut$cutoff))
-  expect_false(anyNA(cut$flagged))
-  # And so does the review-budget percentile, for the same reason.
-  expect_false(is.na(cier_longstring(small, cutoff = cier_cutoff("percentile"))$cutoff))
-  # On the full sample the support clears the rule and the knee resolves.
-  expect_false(is.na(suppressWarnings(
-    cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("kneedle"))
-  )$cutoff))
-})
 
-test_that("both spellings of the chord rule answer alike on a coarse score", {
-  # cier_lazr's `cutoff_method = "chord"` predates the spec form; the two are one rule and
-  # must not disagree about whether the scores can carry a knee.
-  x <- as.matrix(bfi_careless[1:40, 1:44])
-  storage.mode(x) <- "double"
-  a <- suppressWarnings(cier_lazr(x, cutoff_method = "chord"))
-  b <- suppressWarnings(cier_lazr(x, cutoff = cier_cutoff("chord")))
-  expect_true(is.na(a$cutoff))
-  expect_identical(a$cutoff, b$cutoff)
-  w <- tryCatch(cier_lazr(x, cutoff_method = "chord"),
-                cier_warning_insufficient_items = function(w) w)
-  expect_identical(cier_condition_data(w)$status, "insufficient_support_resolution")
-})
 
 test_that("the abstention names the clause that bound and counts it", {
   # Two clauses, two messages: the counts printed beside the reason have to be the pair
@@ -461,16 +418,6 @@ test_that("the support verdict is taken from the cell's own scores, once", {
   expect_true(is.na(out$cutoff))
 })
 
-test_that("a selector's own abstention outranks the support rule", {
-  # The rule is the most general reason not to cut, so it must not take a more specific
-  # one's place: "the scores are all equal" is both truer and better advice than "the
-  # support is too coarse", whose hint -- cut a rank-based rule instead -- is wrong there.
-  flat <- bfi_careless[1:120, 1:44]
-  flat[] <- 3
-  w <- tryCatch(cier_longstring(flat, cutoff = cier_cutoff("kneedle")),
-                cier_warning_insufficient_items = function(w) w)
-  expect_identical(cier_condition_data(w)$status, "constant_scores")
-})
 
 test_that("R-SCALE is one arithmetic: the fences abstain exactly where the rule fails", {
   # The module's predicate and the three kernels that carry R-SCALE cannot disagree,
@@ -512,16 +459,4 @@ test_that("R-CALIB is one arithmetic: conformal resolves exactly where the rule 
     }
   }
   expect_false("alpha_unattainable" %in% cier_cutoff_statuses())
-})
-
-test_that("R-DIM is reported, never a reason to refuse a cutoff", {
-  # An ill-conditioned covariance impugns the SCORE, and the cutoff layer is the wrong
-  # place to say so: cier_mahalanobis() still scores and still cuts at n < 5k. The rule is
-  # what cier_prepare() reads, and its report is where the rule surfaces.
-  small <- bfi_careless[1:100, 1:44]                 # n = 100, k = 44, so 5k = 220 > n
-  expect_false(dimension_adequacy(100L, 44L)$eligible)
-  out <- suppressWarnings(cier_mahalanobis(small))
-  expect_false(is.na(out$cutoff))
-  expect_false(anyNA(out$flagged))
-  expect_false("singular_or_illconditioned" %in% cier_cutoff_statuses())
 })

@@ -199,7 +199,7 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
   }
   value <- per_row_num / n_trans
   value[n_trans < 2L] <- NA_real_                  # also rewrites 0/0 = NaN
-  # unname(): n_trans = rowSums(valid) carries the input row names into value; the
-  # cier_index value / flagged must be bare positional vectors.
+  # unname(): n_trans = rowSums(valid) carries the input row names into value, and a
+  # kernel returns a bare positional vector -- the record names its own rows.
   unname(value)
 }

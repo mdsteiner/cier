@@ -313,19 +313,6 @@ test_that("an explicit items_per_page drives the aggregation, not just validatio
                tolerance = 1e-9)
 })
 
-# ---- Attention checks end-to-end --------------------------------------------
-
-test_that("requested checks thread p_fail through to cier_attention exactly", {
-  s <- cier_simulate(40L, it10, prevalence = 0.5, n_checks = 3L,
-                     p_fail_careless = 1, p_fail_attentive = 0, seed = 2L)
-  value <- cier_attention(s$checks, s$pass)$value
-  careless <- s$truth$careless
-  expect_true(all(value[careless] == 3))
-  expect_true(all(value[!careless] == 0))
-  expect_identical(attr(s, "generator")$p_fail_careless, 1)
-  expect_identical(attr(s, "generator")$p_fail_attentive, 0)
-})
-
 # ---- Seed contract ----------------------------------------------------------
 
 test_that("the same seed reproduces the whole object bytewise", {
@@ -588,54 +575,6 @@ test_that("every documented per-pattern knob is accepted (allowlist not too narr
                          "alternating", "markov"))
   expect_no_error(cier_simulate(60L, it10, prevalence = 0.5, patterns = w,
                                 pattern_params = pp, seed = 1L))
-})
-
-# ---- Recovery smokes: each pattern caught by its matched index --------------
-
-test_that("each planted pattern is recovered by its matched index end-to-end", {
-  rec <- function(seed, pattern, params = list()) {
-    cier_simulate(200L, it20, prevalence = 0.25,
-                  patterns = stats::setNames(1, pattern),
-                  pattern_params = params, seed = seed)
-  }
-  expect_gt(local({
-    s <- rec(11L, "straightline",
-             params = list(straightline = list(anchor = "value")))
-    ref_rank_auc(cier_longstring(s$responses)$value, s$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    s <- rec(12L, "diagonal")
-    # Simulated fixtures can trip the percentile-cutoff degeneracy guard (small-n /
-    # saturation); these recovery tests assert rank recovery, not flags, so the
-    # (correct) warning is muffled.
-    ref_rank_auc(suppressWarnings(cier_lazr(s$responses))$value, s$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    # supplementary coarse floor; the deterministic honoured-transition test in
-    # test-sim-patterns.R is the real markov guard. Do not tighten.
-    s <- rec(13L, "markov")
-    ref_rank_auc(cier_lazr(s$responses)$value, s$truth$careless)
-  }), 0.75)
-  expect_gt(local({
-    s <- rec(14L, "alternating")
-    ref_rank_auc(suppressWarnings(cier_autocorrelation(s$responses, max_lag = 8L))$value,
-                 s$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    s <- rec(15L, "random")
-    ref_rank_auc(cier_mahalanobis(s$responses)$value, s$truth$careless)
-  }), 0.75)
-})
-
-test_that("speeders are caught by timing and missed by content indices", {
-  s <- cier_simulate(200L, it20, prevalence = 0.25, patterns = c(speeder = 1),
-                     seed = 16L)
-  careless <- s$truth$careless
-  # timing must catch: low totals rank the speeders high.
-  expect_gt(ref_rank_auc(-cier_total_time(s$seconds)$value, careless), 0.70)
-  # content must miss: speeder responses are attentive, so a content index ranks
-  # them no better than chance (band, not a point).
-  expect_lt(ref_rank_auc(cier_longstring(s$responses)$value, careless), 0.65)
 })
 
 # ---- Print (snapshots lock the approved mock-up) -----------------------------

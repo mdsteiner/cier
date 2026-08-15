@@ -113,11 +113,11 @@ Generates a survey dataset -- raw responses, response times, and optional
 attention checks -- in which a known share of respondents answer carelessly
 with a known pattern, extent, and onset. Attentive responses come from a
 graded response model over the scales in \code{items}; careless rows are overwritten
-on their planted span and answer faster there. The returned object feeds the
-shipped indices directly: \code{cier_screen(x$responses, x$items)},
-\code{\link[=cier_total_time]{cier_total_time()}}\code{(x$seconds)},
-\code{\link[=cier_page_time]{cier_page_time()}}\verb{(x$page_seconds, x$items_per_page)}, and
-\code{\link[=cier_attention]{cier_attention()}}\verb{(x$checks, x$pass)}, each scored against \code{x$truth}.
+on their planted span and answer faster there. The returned object feeds
+\code{\link[=cier_score]{cier_score()}} directly:
+\code{cier_score(x$responses, x$items, seconds = x$seconds, page_seconds = x$page_seconds, items_per_page = x$items_per_page)}, scored against \code{x$truth}. The attention checks in
+\code{x$checks} are yours to score with your own rule -- most instruments carry several and
+combine them their own way, which no single index can express.
 }
 \details{
 \strong{Scope.} For power analysis, study design, method comparison on planted patterns,
@@ -132,7 +132,7 @@ Reverse-keyed items load negatively, so the matrix is raw (as-clicked) and keyin
 indices reverse-score internally from \code{items}. Thresholds come from \code{marginals} (presets or
 probability vectors; default \code{"peaked"}, an as-clicked target) or raw \code{thresholds}
 (mutually exclusive). Default loadings can leave synonym / antonym pairs below
-\code{\link[=cier_psychsyn]{cier_psychsyn()}} / \code{\link[=cier_psychant]{cier_psychant()}}'s \code{critical_r}; raise \code{loadings} toward 0.8 or lower
+\link{cier_psychsyn} / \link{cier_psychant}'s \code{critical_r}; raise \code{loadings} toward 0.8 or lower
 \code{critical_r}.
 
 \strong{Patterns.} \code{patterns} weights the eight styles: \code{random}, \code{straightline}, \code{midpoint},
@@ -189,10 +189,9 @@ items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
 sim <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026)
 sim
 
-# Score planted rows with a content index and the timing family.
-table(flagged = cier_longstring(sim$responses)$flagged,
-      truth = sim$truth$careless)
-cier_total_time(sim$seconds)
+# Score the planted rows against the truth the generator recorded.
+scores <- cier_score(sim$responses, sim$items, seconds = sim$seconds)
+tapply(scores$value[, "cier_longstring"], sim$truth$careless, median)
 }
 \references{
 Bowling, N. A., Huang, J. L., Brower, C. K., & Bragg, C. B. (2023). The
@@ -232,6 +231,6 @@ Identifying the onset of careless responding. \emph{arXiv:2303.07167}.
 \doi{10.48550/arXiv.2303.07167}
 }
 \seealso{
-\code{\link[=cier_screen]{cier_screen()}} to score the responses; \code{\link[=cier_total_time]{cier_total_time()}},
-\code{\link[=cier_page_time]{cier_page_time()}}, \code{\link[=cier_attention]{cier_attention()}} for the timing and direct slots.
+\code{\link[=cier_score]{cier_score()}} to score the responses, \link{cier_total_time} and
+\link{cier_page_time} for the timing slots.
 }

@@ -30,7 +30,7 @@ synonyms, most negative for antonyms).
 \description{
 Evaluates a grid of candidate \code{critical_r} values, reporting for each how many synonym
 (or antonym) item pairs qualify and how many respondents become scorable by
-\code{\link[=cier_psychsyn]{cier_psychsyn()}}. Lowering \code{critical_r} admits more pairs, usually scoring more
+\link{cier_psychsyn}. Lowering \code{critical_r} admits more pairs, usually scoring more
 respondents at the cost of weaker pairs -- this table makes that trade legible.
 }
 \details{
@@ -53,7 +53,7 @@ Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 data. \emph{Psychological Methods}, 17(3), 437–455. \doi{10.1037/a0028085}
 }
 \seealso{
-\code{\link[=cier_synonym_pairs]{cier_synonym_pairs()}} to list the pairs themselves, \code{\link[=cier_psychsyn]{cier_psychsyn()}} for
+\code{\link[=cier_synonym_pairs]{cier_synonym_pairs()}} to list the pairs themselves, \link{cier_psychsyn} for
 the index.
 
 Other pairing diagnostics:

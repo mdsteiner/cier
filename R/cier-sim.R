@@ -1,7 +1,8 @@
-# The cier_sim object from cier_simulate(): a classed list whose slots feed the wrappers
-# (cier_screen(x$responses, x$items), cier_total_time(x$seconds), ...) scored against
-# x$truth, plus its validator and print method. Generator metadata (GRM structure, timing,
-# failure probabilities, seed) rides along as the "generator" attribute.
+# The cier_sim object from cier_simulate(): a classed list whose slots feed cier_score()
+# (the responses and items, the two timing payloads) and whose check columns a caller
+# scores with their own rule, all against x$truth. Plus its validator and print method.
+# Generator metadata (GRM structure, timing, failure probabilities, seed) rides along as
+# the "generator" attribute.
 
 # The single cier_sim constructor.
 new_cier_sim <- function(responses, items, seconds, page_seconds,
@@ -131,7 +132,7 @@ print.cier_sim <- function(x, ...) {
   p <- ncol(x$responses)
   n_scales <- length(unique(x$items$scale))
   n_careless <- sum(x$truth$careless)
-  # round() before sprintf keeps the %.1f digit platform-stable (mirrors cier_screen()).
+  # round() before sprintf keeps the %.1f digit platform-stable.
   pct <- sprintf("%.1f", round(if (n > 0L) 100 * n_careless / n else 0, 1))
   pattern_line <- if (n_careless > 0L) sim_print_patterns(x$truth) else "none"
   n_pages <- length(x$items_per_page)

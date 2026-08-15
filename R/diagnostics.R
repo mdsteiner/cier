@@ -4,7 +4,7 @@
 # with the share expected under independence (exact Poisson-binomial tail of
 # colMeans(flags)). That baseline is a null of "no cross-index alignment", not a claim the
 # votes are independent -- and NOT a carelessness test: attentive samples overlap above it
-# too (measured on a prevalence = 0 cier_simulate() sample; see ?cier_screen), so the
+# too (measured on a prevalence = 0 cier_simulate() sample), so the
 # excess is descriptive only. A vote is `informative` only where a real null nominal is
 # supplied (Mahalanobis chi-square; person-fit Monte-Carlo nulls). `per_vote$excess` =
 # observed - null is descriptive: `observed` is over all respondents but the null applies

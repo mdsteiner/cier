@@ -111,40 +111,7 @@ test_that("resolve_mad_cutoff warns with the declared status on each abstention"
   }
 })
 
-test_that("mad cuts either tail through a spec, and records its provenance", {
-  resp <- as.matrix(bfi_careless[seq_len(200L), 1:44])
-  storage.mode(resp) <- "double"
-  upper <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("mad")))
-  lower <- suppressWarnings(cier_irv(resp, cutoff = cier_cutoff("mad")))
-  for (out in list(upper, lower)) {
-    expect_identical(out$cutoff_method, "mad")
-    expect_true(is.na(out$cutoff_rate))       # a distance, not a rate
-    expect_identical(out$grid, NA_character_) # walks no curve
-    expect_identical(out$cutoff,
-                     resolve_mad_cutoff(out$value, out$direction))
-  }
-  # The side the fence sits on follows the index's flag direction, not a fixed tail.
-  expect_gt(upper$cutoff, stats::median(upper$value, na.rm = TRUE))
-  expect_lt(lower$cutoff, stats::median(lower$value, na.rm = TRUE))
-  expect_identical(cier_cutoff("mad", z = 3)$params$z, 3)
-})
 
-test_that("a fence is not a review budget: it flags whatever the tail holds", {
-  # The distinction the docs make, asserted rather than only written down. On the bundled
-  # sample the same rule flags 7.6% of Laz.R scores and nobody at all on IRV, where a 5%
-  # share flags 5.1% of both by construction.
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  fenced <- function(out) mean(out$flagged, na.rm = TRUE)
-  lazr_mad <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("mad")))
-  irv_mad <- suppressWarnings(cier_irv(resp, cutoff = cier_cutoff("mad")))
-  lazr_share <- suppressWarnings(cier_lazr(resp, share = 0.05))
-  irv_share <- suppressWarnings(cier_irv(resp, share = 0.05))
-  expect_identical(fenced(irv_mad), 0)                    # the tail holds nobody
-  expect_gt(fenced(lazr_mad), fenced(lazr_share))         # ... and here, more than 5%
-  # The share, by contrast, cuts the same fraction of both samples whatever they hold.
-  expect_equal(fenced(lazr_share), fenced(irv_share), tolerance = 1e-9)
-})
 
 test_that("z is validated as a distance, not smuggled in as a rate", {
   # `share` is a review budget and `alpha` a calibrated level; a robust-z distance is

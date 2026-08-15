@@ -1,9 +1,19 @@
-# Internal (not a public registry): per-method cutoff defaults, flag direction,
-# default-battery membership, vote grouping, and which payload the screen must supply.
+# Internal (not a public registry): per-method cutoff defaults, flag direction, scoring
+# resolution, vote grouping, and which payload the scoring verb must be given.
 #
-# `screen_default` is the battery cier_screen() runs unasked. The rest join it when
-# their payload arrives (seconds / page times / checks) or when `methods` names them
-# (the two sequence indices, which need only `responses`).
+# `payload` is what a method needs BEYOND the response matrix, and it is what decides
+# whether an unasked-for method is scored: the matrix-only ones always are, the rest as
+# their payload arrives. There is no default-battery column, because the package ships no
+# default screening policy -- naming a preferred subset here would be one.
+#
+# `resolution` is the FINEST scoring unit a method supports. "survey" means the whole
+# instrument and nothing narrower: the split-half pair correlates halves ACROSS a person's
+# subscales, so a within-scale call has nothing to correlate, and a within-scale run of
+# the sequence family is only meaningful where the scale's items were PRESENTED
+# contiguously -- on a rotating instrument two same-scale items are almost never adjacent
+# on screen, so the run would be one nobody experienced. That is a property of the data
+# rather than of the method, which a column cannot express, so the column takes the safe
+# reading. The timing methods read no response columns at all.
 #
 # `vote_group` fuses indices that measure one construct so it casts one vote. Measured
 # phi between flag vectors, on bfi_careless / cier_simulate(prevalence = 0.2):
@@ -21,8 +31,7 @@
 #   gnormed-ht        0.23 / 0.04  both nonparametric person-fit, yet they agree barely
 #                                  above chance -> separate votes
 # The `straightlining` label names the group's canonical case; autocorrelation and lazr
-# also fire on seesaw / diagonal patterns. Users can override the grouping per call:
-# cier_screen(vote_group = ).
+# also fire on seesaw / diagonal patterns.
 
 .cier_method_specs <- data.frame(
   method = c(
@@ -39,8 +48,7 @@
     "cier_autocorrelation",
     "cier_lazr",
     "cier_total_time",
-    "cier_page_time",
-    "cier_attention"
+    "cier_page_time"
   ),
   default_cutoff_method = c(
     "fixed",
@@ -56,7 +64,6 @@
     "percentile",
     "percentile",
     "percentile",
-    "fixed",
     "fixed"
   ),
   default_cutoff_value = c(
@@ -73,7 +80,6 @@
     0.05,
     0.05,
     0.05,
-    1,
     1
   ),
   flag_direction = c(
@@ -90,25 +96,23 @@
     "upper",
     "upper",
     "lower",
-    "upper",
     "upper"
   ),
-  screen_default = c(
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    TRUE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE
+  resolution = c(
+    "survey",  # cier_longstring: a run is a run of the PRESENTED sequence
+    "scale",
+    "survey",  # cier_even_odd: the halves correlate across scales
+    "survey",  # cier_personal_reliability: likewise
+    "scale",
+    "scale",
+    "scale",
+    "scale",
+    "scale",
+    "scale",
+    "survey",  # cier_autocorrelation: lag slices of the presented sequence
+    "survey",  # cier_lazr: transitions of the presented sequence
+    "survey",  # cier_total_time: one time for the whole survey
+    "survey"   # cier_page_time: a page is a block of the whole survey
   ),
   vote_group = c(
     "straightlining",
@@ -124,8 +128,7 @@
     "straightlining",
     "straightlining",
     "timing",
-    "timing",
-    "cier_attention"
+    "timing"
   ),
   payload = c(
     "responses",
@@ -141,12 +144,11 @@
     "responses",
     "responses",
     "seconds",
-    "page_seconds",
-    "checks"
+    "page_seconds"
   ),
   # The structural rules the INDEX is subject to (cier_eligibility_rules()) -- what its
   # score needs from the design, where the selector registry's own column says what a cut
-  # needs from the score. A cell is subject to the union, which is how study plan §D4's
+  # needs from the score. A cell is subject to the union, which is how the eligibility
   # matrix reads: row constraints times column constraints.
   #
   # Only R-DIM lives here, and only Mahalanobis carries it: it inverts a k x k covariance
@@ -168,15 +170,14 @@
     "",
     "",
     "",
-    "",
     ""
   ),
   # Whether the index reads the response columns as an ORDERED sequence, so permuting them
   # changes the score. Three do: longstring counts runs of adjacent cells, autocorrelation
   # correlates the row with a lag-shifted copy of itself, and Laz.R tabulates consecutive
-  # transitions. cier has no way to verify that the columns ARE in administration order --
-  # it is a promise the caller makes by the order they pass -- so cier_prepare() reports the
-  # promise, and `items$order` is how a caller records it (or contradicts it).
+  # transitions. This is the column that decides WHICH MATRIX a method is handed: these
+  # three read the presented sequence -- the responses gathered into the order each
+  # respondent saw -- and every other method reads the stored columns.
   order_sensitive = c(
     TRUE,     # cier_longstring: runs of adjacent cells
     FALSE,
@@ -190,7 +191,6 @@
     FALSE,
     TRUE,     # cier_autocorrelation: lag slices of the row
     TRUE,     # cier_lazr: consecutive transitions
-    FALSE,
     FALSE,
     FALSE
   ),
@@ -233,31 +233,32 @@
     "weighted",
     "alphabet",
     "none",
-    "none",
     "none"
   ),
   stringsAsFactors = FALSE
 )
 
-# The payload kinds a method spec may declare, and the arguments cier_screen() supplies
-# for each: `responses` (+ `items`) from the screen's own data, or one of the standalone
-# payloads. One spelling -- the call builder splices these values, the skip-reason test
-# asks which are NULL, and check_control_args() excludes them from `control`.
-#
-# ORDER IS THE INDEX'S ARGUMENT ORDER: screen_call_index() splices the values
-# positionally, so c("checks", "pass") calls cier_attention(checks, pass). The leading
-# element also names the payload in a skip reason (.cier_payload_labels), so it must
-# match the kind's own name.
+# What each payload kind needs the caller to have supplied, beyond the response matrix.
+# One spelling: the computability report asks which of these are NULL and the scoring verb
+# reads the same answer. The LEADING element names the payload in a skip reason
+# (.cier_payload_labels), so it must match the kind's own name.
 .cier_payload_args <- list(
-  responses    = "responses",
-  items        = c("responses", "items"),
+  responses    = character(0L),
+  items        = "items",
   seconds      = "seconds",
-  page_seconds = c("page_seconds", "items_per_page"),
-  checks       = c("checks", "pass")
+  page_seconds = c("page_seconds", "items_per_page")
 )
 
+# The registry validates itself, but ONCE per session rather than once per access: it is a
+# package constant, so a second validation of the same object can only reach the same
+# verdict, and a single cier_score() call reads it upwards of thirty times.
+.cier_method_specs_checked <- new.env(parent = emptyenv())
+
 cier_method_specs <- function() {
-  validate_cier_method_specs(.cier_method_specs)
+  if (!isTRUE(.cier_method_specs_checked$ok)) {
+    validate_cier_method_specs(.cier_method_specs)
+    .cier_method_specs_checked$ok <- TRUE
+  }
   .cier_method_specs
 }
 
@@ -269,7 +270,7 @@ validate_cier_method_specs <- function(x) {
 
 validate_cier_method_spec_schema <- function(x) {
   required <- c("method", "default_cutoff_method", "default_cutoff_value",
-                "flag_direction", "screen_default", "vote_group", "payload",
+                "flag_direction", "resolution", "vote_group", "payload",
                 "eligibility", "order_sensitive", "lattice")
   if (!identical(names(x), required)) {
     cier_abort(
@@ -303,8 +304,9 @@ validate_cier_method_spec_values <- function(x) {
       "Probability cutoff defaults must be inside the open unit interval."
     )
   }
-  if (anyNA(x$screen_default) || !is.logical(x$screen_default)) {
-    cier_abort("cier_error_state", "Method flags must be non-missing logicals.")
+  if (anyNA(x$resolution) ||
+        length(setdiff(x$resolution, cier_score_resolutions())) > 0L) {
+    cier_abort("cier_error_state", "Unknown method scoring resolution.")
   }
   if (anyNA(x$payload) ||
         length(setdiff(x$payload, names(.cier_payload_args))) > 0L) {
@@ -367,27 +369,14 @@ cier_method_spec <- function(method, call = rlang::caller_env()) {
   specs[idx, , drop = FALSE]
 }
 
-# The battery cier_screen() runs when the caller names no `methods`; the remaining
-# indices join it only through a supplied payload or an explicit `methods` (see
-# screen_resolve_methods).
-cier_default_screen_methods <- function() {
-  specs <- cier_method_specs()
-  specs$method[specs$screen_default]
-}
-
 cier_methods_requiring_items <- function() {
   specs <- cier_method_specs()
   specs$method[specs$payload == "items"]
 }
 
-# The arguments cier_screen() supplies itself when it calls `method` (vectorised over
-# methods is not needed: every caller asks about one).
+# What the caller must have supplied for `method` to be scorable (vectorised over methods
+# is not needed: every caller asks about one).
 cier_method_payload_args <- function(method) {
   specs <- cier_method_specs()
   .cier_payload_args[[specs$payload[[match(method, specs$method)]]]]
-}
-
-cier_percentile_methods <- function() {
-  specs <- cier_method_specs()
-  specs$method[specs$default_cutoff_method == "percentile"]
 }

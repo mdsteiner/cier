@@ -3,10 +3,16 @@
 # in R/prepare-design.R; the object, its wrapper and its print method are in
 # R/cier-prepare.R.
 #
-# Derived ONCE, when the data is prepared, so an index reads the matrix it needs instead
-# of building it per call. WHICH matrix an index reads is a property of the index and not
-# a choice the caller makes (see ?cier_prepare): the same statistic on the same row gives
-# a different verdict on the raw and the keyed matrix, so it cannot be a knob.
+# WHICH responses an index reads is a property of the index and not a choice the caller
+# makes (see ?cier_prepare): the same statistic on the same row gives a different verdict
+# on the raw and the keyed matrix, so it cannot be a knob.
+#
+# `$keyed` is derived here so a caller can INSPECT what the keying indices score, and so
+# the report can say when it is not knowable. The scorers still build their own, because
+# the same validator owns the reflection and the range contract that licenses it -- an
+# `items` frame is read for `scale` / `ncat` / `min` / `max` in one pass, and splitting
+# the reflection away from that pass would leave two places to disagree about what a
+# reverse item is. Both go through apply_split_half_keying(), so they cannot differ.
 
 # The keyed matrix: reverse-keyed items reflected onto the trait direction with
 # (min + max) - x. Built through the same step the indices that key apply themselves, so a

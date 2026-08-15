@@ -28,7 +28,7 @@ cier_cutoff_rate_args <- function() {
 }
 
 # Why a selector returned no cutoff. Every one of these forces `flagged = NA` -- nobody
-# was evaluated -- and is recorded in cier_screen()'s $unresolved. Most are properties of
+# was evaluated -- and is reported with the cutoff. Most are properties of
 # the scores; `engine_unavailable` is the one property of the installation, raised when a
 # selector's Suggests engine is absent (never an error -- an uninstalled package is a
 # reason not to evaluate anyone, not a reason to stop).
@@ -50,7 +50,7 @@ cier_cutoff_statuses <- function() {
 }
 
 # The four frozen structural rules that decide whether an (index x selector) cell is well
-# defined at all (study plan §D4), in the order a cell's verdicts are reported. R/
+# defined at all, in the order a cell's verdicts are reported. R/
 # eligibility.R holds the predicates, what each rule means, and where each is enforced;
 # the two registries say which rule binds which index and which selector.
 cier_eligibility_rules <- function() {
@@ -85,18 +85,34 @@ cier_lattice_exposures <- function() {
   c("none", "weighted", "alphabet", "refuses")
 }
 
+# The finest unit a method can be scored on -- the `resolution` column of
+# cier_method_specs(), and the resolution a score column reports itself at. Every score is
+# per respondent; what varies is the block of items the statistic is taken over.
+#
+#   "survey"  the whole instrument and nothing narrower. The split-half pair correlates
+#             halves ACROSS a person's subscales, so within one scale it has nothing to
+#             correlate; the sequence family reads runs of the PRESENTED sequence, which
+#             a scale only occupies contiguously on a blocked instrument; and the timing
+#             methods read no response columns at all.
+#   "scale"   the statistic is defined on any block of items, so it can also be taken
+#             within a scale.
+cier_score_resolutions <- function() {
+  c("survey", "scale")
+}
+
 # Why cier_prepare() reports an index as not computable on a design. "ok" is computable;
-# the other four are the four kinds of obstacle, and they differ in what happens if you
-# run the index anyway. "payload" is data the index needs that was not supplied --
-# cier_screen() records exactly these as skips. "backend_limit" is otherwise-valid data a
-# backend cannot score (Gnormed's single-Ncat contract), which the screen also skips, with
-# the backend's own reason. "order_lost" is a sequence index on a battery whose
-# presentation order was randomised and never recorded: there is no sequence to score, so
-# it is skipped too. "metadata" is an `items` frame that cannot serve the index: the
-# screen does NOT skip it, because a malformed metadata frame is a mistake to correct
-# rather than an index to leave out, so the index's own typed error surfaces.
+# the other five are the kinds of obstacle, and they differ in what happens if you score
+# the index anyway. "payload" is data the index needs that was not supplied.
+# "backend_limit" is otherwise-valid data a backend cannot score (Gnormed's single-Ncat
+# contract), reported with the backend's own reason. "order_lost" is a sequence index on a
+# battery whose presentation order was randomised and never recorded: there is no sequence
+# to score. "single_scale" is an instrument that really does administer one
+# undifferentiated pool, which the split-half pair cannot correlate across. Those four
+# abstain with their reason and the rest of the panel is still scored. "metadata" is
+# different: an `items` frame that cannot serve the index is a mistake to correct rather
+# than an index to leave out, so the index's own typed error surfaces instead.
 cier_design_causes <- function() {
-  c("ok", "payload", "backend_limit", "order_lost", "metadata")
+  c("ok", "payload", "backend_limit", "order_lost", "single_scale", "metadata")
 }
 
 # What is known about the order the items were administered in. "recorded" is an integer
@@ -143,7 +159,7 @@ cier_cutoff_curves <- function() {
 # finite score, "unique" the distinct scores, "thin" `n_grid` evenly spaced ranks. They
 # are three different curves, not three speeds -- the same rule on the same data lands in
 # a different place on each (see ?cier_cutoff), so the realised grid is recorded on every
-# cier_index a curve selector produces. Element [1] is the default.
+# a curve selector produces. Element [1] is the default.
 cier_cutoff_grids <- function() {
   c("all", "unique", "thin")
 }
@@ -154,7 +170,7 @@ cier_cutoff_grid_points <- function() {
   2000L
 }
 
-# The review budgets cier_prepare() reports resolvability for -- the sweep ?cier_screen
+# The review budgets cier_prepare() reports resolvability for -- the sweep the
 # already recommends in prose ("show the flag rate across share"), so the audit answers it
 # before the sweep is run rather than after one arm of it abstains. A convention, not a
 # constraint: any share at or above 1 / n resolves, which the design reports as `min_share`.
@@ -169,12 +185,12 @@ cier_flag_directions <- function() {
 
 # How a respondent sitting exactly ON the cutoff is treated: "inclusive" flags them
 # (>= / <=), "strict" does not (> / <). A tie mass at the cut makes the two differ by
-# a lot, so the comparator that produced the flags is recorded on every cier_index.
+# a lot, so the comparator that produced the flags is recorded beside every cutoff.
 cier_flag_ties <- function() {
   c("inclusive", "strict")
 }
 
-# Cutoff provenance recorded on each cier_index: how the cutoff in hand was cut, in the
+# Cutoff provenance recorded beside each cutoff: how the cutoff in hand was cut, in the
 # vocabulary print / summary render. One label per selector (cier_cutoff_specs()
 # validates that), except "fixed", which splits by what its level meant -- a fraction of
 # the item count or a literal count, and "median_relative", which is no selector at all:
@@ -186,7 +202,7 @@ cier_index_cutoff_provenance <- function() {
     "max_gap", "literal")
 }
 
-# How cier_screen() turns a respondent's votes into a verdict. "any" flags at one vote;
+# How the vote combiner turns a respondent's votes into a verdict. "any" flags at one vote;
 # "k_of_eligible" flags at `k` of the votes that could evaluate that respondent, and
 # refuses to call a respondent with fewer than `k` eligible votes cleared.
 cier_screen_rules <- function() {
@@ -199,7 +215,7 @@ cier_evidence_statuses <- function() {
   c("flagged", "cleared", "partial_evidence")
 }
 
-# The respondent x index cell status: a cier_screen `flags` cell with its name, splitting
+# The respondent x index cell status: a flag cell with its name, splitting
 # the three ways a flag can be NA (this respondent has no score; the index resolved no
 # cutoff; no cutoff was asked for). Anything but "flagged" / "cleared" means the index did
 # not evaluate that respondent.

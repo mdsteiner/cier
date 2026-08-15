@@ -59,7 +59,7 @@ personfit_zero_base <- function(block, mins, ncat, call) {
   if (rng[[1L]] > 0L || rng[[2L]] < ncat - 1L) {
     # An unused extreme is a property of an otherwise-valid sample the closed form cannot
     # score, so it carries the cier_error_backend_limit subclass with a data$reason, letting
-    # cier_screen() record Gnormed as skipped-with-reason instead of aborting the battery; a
+    # the scoring verb record Gnormed as skipped-with-reason instead of aborting the call; a
     # direct cier_gnormed() call still gets the cier_error_input with the remedy.
     cier_abort(
       c("cier_error_backend_limit", "cier_error_input"),
@@ -369,7 +369,7 @@ resolve_personfit_null_cutoff <- function(z, ncat, level, seed, score, tail, per
 
 # Emit the typed wholesale-abstention warning naming why Gnormed could not be scored: too few
 # items (Guttman denominator needs >= 3) or too few complete respondents (>= 2). The class
-# stays cier_warning_insufficient_items so cier_screen()'s targeted muffler suppresses it.
+# stays cier_warning_insufficient_items, the shared abstention class.
 warn_gnormed_abstention <- function(abstain, call) {
   n <- abstain$n
   if (identical(abstain$kind, "few_items")) {
@@ -538,7 +538,7 @@ kernel_ht <- function(responses, call = rlang::caller_env()) {
 # items (< 2), complete respondents (< 2), non-constant complete respondents (< 2), or a
 # "degenerate_null" (a straightliner-dominated sample whose resample leaves < 2 non-constant
 # null vectors after perfect-vector exclusion). The class stays
-# cier_warning_insufficient_items so cier_screen()'s targeted muffler treats them alike.
+# cier_warning_insufficient_items, the shared abstention class, so callers treat them alike.
 warn_ht_abstention <- function(abstain, call) {
   if (identical(abstain$kind, "degenerate_null")) {
     cier_warn(

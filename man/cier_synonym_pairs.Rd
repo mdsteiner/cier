@@ -23,7 +23,7 @@ indices, \code{item_i > item_j}), \code{name_i}, \code{name_j} (item names, or \
 \code{responses} has no column names), and \code{r} (signed inter-item correlation).
 }
 \description{
-Surfaces the whole-sample inter-item correlations that \code{\link[=cier_psychsyn]{cier_psychsyn()}} (and the
+Surfaces the whole-sample inter-item correlations that \link{cier_psychsyn} (and the
 antonyms index) use to discover item pairs, so you can see which pairs qualify at a
 candidate \code{critical_r} -- or the full distribution -- and choose a threshold. On broad
 inventories the strongest correlations can fall below the default \code{0.60}, leaving no
@@ -32,7 +32,7 @@ synonym pairs; this makes that visible.
 \details{
 Pairs are the lower triangle of the whole-sample correlation matrix, each appearing once
 with the larger item index first (\code{item_i > item_j}). With \code{critical_r} set, the result
-is exactly the pairs \code{\link[=cier_psychsyn]{cier_psychsyn()}} discovers from the whole sample at that threshold;
+is exactly the pairs \link{cier_psychsyn} discovers from the whole sample at that threshold;
 \code{critical_r = NULL} lists every non-missing pair. No \code{reference} argument, so to inspect a
 \code{cier_psychsyn(reference = ...)} run pass that subset/sample as \code{responses}. A constant
 (zero-variance) item is omitted; a threshold no pair clears returns a zero-row frame.
@@ -46,7 +46,7 @@ Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 data. \emph{Psychological Methods}, 17(3), 437–455. \doi{10.1037/a0028085}
 }
 \seealso{
-\code{\link[=cier_psychsyn_critval]{cier_psychsyn_critval()}} for the coverage sweep, \code{\link[=cier_psychsyn]{cier_psychsyn()}} for the
+\code{\link[=cier_psychsyn_critval]{cier_psychsyn_critval()}} for the coverage sweep, \link{cier_psychsyn} for the
 index.
 
 Other pairing diagnostics:

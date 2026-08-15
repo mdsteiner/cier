@@ -21,9 +21,9 @@
 #' Keying caveat: the authors' analysis script applies an extra transformation to one
 #' openness item after the usual `_R` reverse-coding (`v_BFI_OP9_R <- 8 - v_BFI_OP9_R`,
 #' "wrong item"). The bundled responses are as-is, so name-based reverse-keying
-#' (`reverse_keyed = grepl("_R$", ...)`) follows the item names, not the authors'
-#' corrected analysis; `vignette("published-results", package = "cier")` shows the
-#' difference.
+#' (`reverse_keyed = grepl("_R$", ...)`) follows the item names rather than the authors'
+#' corrected analysis, and the consistency indices differ from their published counts by
+#' that one item.
 #'
 #' @source Brühlmann, F., Petralito, S., Aeschbach, L. F., & Opwis, K. (2020).
 #'   Open data on the OSF project \url{https://osf.io/9vjur/}.

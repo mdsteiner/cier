@@ -74,11 +74,9 @@ inv_rows_payloads <- function(pl, keep) {
   pl
 }
 
-# Every case the sweep runs, labelled: the method id plus the arguments that make it
+# Every case the sweep runs: the method id plus the per-method arguments that make it
 # score on this fixture. `critical_r` is relaxed so the two pairing indices find pairs
-# here (at the 0.6 default they abstain and the sweep would pass vacuously). Ht appears
-# twice -- its default percentile cutoff draws no random numbers, its opt-in Monte-Carlo
-# null does, and only the second can be moved by the null's factor structure.
+# here (at the 0.6 default they abstain and the sweep would pass vacuously).
 inv_cases <- list(
   cier_longstring = list(),
   cier_irv = list(),
@@ -90,34 +88,38 @@ inv_cases <- list(
   cier_person_total = list(),
   cier_gnormed = list(),
   cier_ht = list(),
-  `cier_ht mc_null` = list(method = "mc_null"),
   cier_autocorrelation = list(),
   cier_lazr = list(),
   cier_total_time = list(),
-  cier_page_time = list(),
-  cier_attention = list()
+  cier_page_time = list()
 )
 
-inv_method <- function(label) sub(" .*$", "", label)
+inv_method <- function(label) label
 
 # Indices whose score is a function of that respondent's own row alone. The rest read a
 # sample reference: an item-mean profile, a covariance, an item-step popularity, a
 # column total, or the correlation matrix pair discovery screens.
 inv_row_wise <- c("cier_longstring", "cier_irv", "cier_even_odd",
                   "cier_personal_reliability", "cier_autocorrelation", "cier_lazr",
-                  "cier_total_time", "cier_page_time", "cier_attention")
+                  "cier_total_time", "cier_page_time")
 
-# Indices that read `responses`; the other three read a payload of their own.
+# Indices that read `responses`; the other two read a payload of their own.
 inv_reads_responses <- function(label) {
   cier_method_spec(inv_method(label))$payload %in% c("responses", "items")
 }
 
+# One method scored through the verb, with its own substream seed where it takes one.
 inv_call <- function(label, x, items, payloads) {
   m <- inv_method(label)
-  supplied <- c(list(responses = x, items = items), payloads)
-  args <- c(unname(supplied[cier_method_payload_args(m)]), inv_cases[[label]])
-  if ("seed" %in% names(formals(match.fun(m)))) args$seed <- 1L
-  suppressWarnings(suppressMessages(do.call(m, args)))
+  ctl <- inv_cases[[label]]
+  if ("seed" %in% names(formals(method_scorer(m)))) ctl$seed <- 1L
+  out <- suppressWarnings(suppressMessages(cier_score(
+    x, items, methods = m,
+    control = if (length(ctl)) stats::setNames(list(ctl), m) else list(),
+    seconds = payloads$seconds, page_seconds = payloads$page_seconds,
+    items_per_page = payloads$items_per_page
+  )))
+  list(value = unname(out$value[, 1L]), reason = unname(out$reason[, 1L]))
 }
 
 # Every case must score somebody, or a sweep of identical() assertions over two all-NA
@@ -153,8 +155,7 @@ test_that("permuting the respondents moves no value, cutoff or flag", {
       } else {
         expect_identical(out$value[back], base[[label]]$value)
       }
-      expect_identical(out$cutoff, base[[label]]$cutoff)
-      expect_identical(out$flagged[back], base[[label]]$flagged)
+      expect_identical(out$reason[back], base[[label]]$reason)
     }
   }
 })
@@ -279,93 +280,74 @@ test_that("with the reference held fixed, appending moves no score at all", {
   }
 })
 
-# ---- T4: battery composition ------------------------------------------------
+# ---- T4: which other methods were asked for ---------------------------------
 
-test_that("which other indices ran moves no index's value or cutoff", {
+test_that("which other methods were scored moves no method's values", {
   # Off one sequential stream, dropping a random member shifts every later member's
   # draws: the same data, the same seed and the same package version answer differently
   # because of what else was asked for.
   x <- inv_matrix()
   items <- inv_items()
-  # Ht opted into its Monte-Carlo null (the second seeded cutoff path), and the pairing
-  # indices relaxed so they find pairs here -- at the 0.6 default they abstain wholesale
-  # on this data and would be compared all-NA to all-NA.
-  ctl <- list(cier_ht = list(method = "mc_null"),
-              cier_psychsyn = list(critical_r = 0.3),
+  # The pairing indices are relaxed so they find pairs here -- at the 0.6 default they
+  # abstain wholesale on this data and would be compared all-NA to all-NA.
+  ctl <- list(cier_psychsyn = list(critical_r = 0.3),
               cier_psychant = list(critical_r = 0.3))
-  screen <- function(methods = NULL) {
-    keys <- if (is.null(methods)) names(ctl) else intersect(names(ctl), methods)
+  scored <- function(methods) {
+    keys <- intersect(names(ctl), methods)
     suppressWarnings(suppressMessages(
-      cier_screen(x, items, seed = 1L, methods = methods, control = ctl[keys])
+      cier_score(x, items, methods = methods, seed = 1L, control = ctl[keys])
     ))
   }
-  full <- screen()
-  # Each drop set must leave a SEEDED member behind, or the comparison is between indices
+  all_methods <- setdiff(cier_method_specs()$method,
+                         c("cier_total_time", "cier_page_time"))
+  full <- scored(all_methods)
+  # Each drop set must leave a SEEDED member behind, or the comparison is between methods
   # that never draw and the substream contract is untested.
-  seeded <- c("cier_personal_reliability", "cier_gnormed", "cier_ht")
-  for (drop in list("cier_personal_reliability",
-                    c("cier_personal_reliability", "cier_irv"),
-                    setdiff(full$methods, c("cier_gnormed", "cier_ht")))) {
-    kept <- setdiff(full$methods, drop)
-    narrow <- screen(kept)
-    shared <- intersect(full$methods, narrow$methods)
+  seeded <- "cier_personal_reliability"
+  for (drop in list("cier_irv",
+                    c("cier_irv", "cier_longstring"),
+                    setdiff(all_methods, c("cier_personal_reliability", "cier_gnormed")))) {
+    kept <- setdiff(all_methods, drop)
+    narrow <- scored(kept)
+    shared <- intersect(colnames(full$value), colnames(narrow$value))
     expect_gt(length(intersect(shared, seeded)), 0L)
     for (m in shared) {
       # A wholesale-abstaining index would compare all-NA to all-NA and assert nothing.
-      expect_gt(sum(!is.na(full$indices[[m]]$value)), 0L)
-      expect_identical(narrow$indices[[m]]$value, full$indices[[m]]$value)
-      expect_identical(narrow$indices[[m]]$cutoff, full$indices[[m]]$cutoff)
+      expect_gt(sum(!is.na(full$value[, m])), 0L)
+      expect_identical(narrow$value[, m], full$value[, m])
     }
   }
 })
 
-test_that("a battery member matches the same index called on its own", {
+test_that("a scored method matches the same method scored on its own", {
   # The substream is a function of (seed, method id) alone, so a caller can reproduce
-  # any member outside the battery without knowing what else ran.
+  # any column outside the call without knowing what else was scored.
   x <- inv_matrix()
   items <- inv_items()
-  sc <- suppressWarnings(suppressMessages(cier_screen(x, items, seed = 1L)))
-  direct <- suppressWarnings(suppressMessages(
-    cier_gnormed(x, items, seed = derive_stream_seed(1L, "cier_gnormed"))
-  ))
-  expect_identical(direct$value, sc$indices$cier_gnormed$value)
-  expect_identical(direct$cutoff, sc$indices$cier_gnormed$cutoff)
-})
-
-test_that("an explicit control seed still wins over the derived substream", {
-  x <- inv_matrix()
-  items <- inv_items()
-  sc <- suppressWarnings(suppressMessages(
-    cier_screen(x, items, seed = 1L,
-                control = list(cier_gnormed = list(seed = 99L)))
-  ))
-  direct <- suppressWarnings(suppressMessages(cier_gnormed(x, items, seed = 99L)))
-  expect_identical(sc$indices$cier_gnormed$cutoff, direct$cutoff)
+  many <- suppressWarnings(suppressMessages(cier_score(x, items, seed = 1L)))
+  for (m in c("cier_personal_reliability", "cier_gnormed")) {
+    one <- suppressWarnings(suppressMessages(
+      cier_score(x, items, methods = m, seed = 1L)
+    ))
+    expect_gt(sum(!is.na(one$value[, 1L])), 0L)
+    expect_identical(one$value[, 1L], many$value[, m])
+  }
 })
 
 # ---- The mixing helper ------------------------------------------------------
 
 test_that("every index that can draw random numbers takes a seed", {
-  # splice_stream_seeds() reaches an index only through a `seed` argument, and skips one
-  # without it SILENTLY. An index that starts drawing without a `seed` would fall back
-  # onto the battery's single sequential stream, and every test above would stay green.
-  # Both halves of the set are pinned: the intrinsically random indices by name, and the
-  # cutoff side derived from the registry, so a selector marked `seeded` cannot be
-  # attached to a seedless index without failing here.
+  # splice_stream_seeds() reaches a method only through a `seed` argument, and skips one
+  # without it SILENTLY. A scorer that started drawing without a `seed` would fall back
+  # onto the call's single sequential stream, and every test above would stay green.
   specs <- cier_method_specs()
   takes_seed <- specs$method[vapply(specs$method, function(m) {
-    "seed" %in% names(formals(match.fun(m)))
+    "seed" %in% names(formals(method_scorer(m)))
   }, logical(1L))]
-  expect_setequal(takes_seed, c("cier_personal_reliability", "cier_gnormed", "cier_ht"))
-  cuts <- cier_cutoff_specs()
-  seeded_selectors <- cuts$method[cuts$seeded]
-  expect_gt(length(seeded_selectors), 0L)
-  for (m in specs$method) {
-    admissible <- index_cutoff_methods(cier_method_spec(m))
-    if (any(seeded_selectors %in% admissible)) {
-      expect_true(m %in% takes_seed)
-    }
-  }
+  # Only the resampled split-half draws while SCORING. The two person-fit Monte-Carlo
+  # nulls draw when a cutoff is resolved against them, which is a separate decision taken
+  # elsewhere, so their seeds belong to that layer rather than to the scorer.
+  expect_setequal(takes_seed, "cier_personal_reliability")
 })
 
 test_that("derive_stream_seed is total over the registry's method ids", {
@@ -444,28 +426,4 @@ test_that("the null's factor structure carries a canonical sign per column", {
   expect_gt(ncol(loadings), 0L)
   lead <- apply(abs(loadings), 2L, which.max)
   expect_true(all(loadings[cbind(lead, seq_len(ncol(loadings)))] > 0))
-})
-
-test_that("a permuted sample gives the same person-fit Monte-Carlo cutoff", {
-  # Measured on this fixture before the canonicalisation: the sign flipped in 9 of 15
-  # permutations, giving three distinct gnormed cutoffs and three distinct Ht ones. The
-  # scores were already exactly invariant; only the cutoff moved. Swept over several
-  # permutations because the flip is intermittent.
-  x <- inv_matrix(rows = seq_len(nrow(bfi_careless)))
-  items <- inv_items()
-  q <- function(e) suppressWarnings(suppressMessages(e))
-  g0 <- q(cier_gnormed(x, items, seed = 1L))
-  h0 <- q(cier_ht(x, items, method = "mc_null", seed = 1L))
-  perms <- withr::with_seed(99L,
-                            lapply(seq_len(6L), function(i) sample.int(nrow(x))))
-  for (p in perms) {
-    back <- order(p)
-    xp <- x[p, , drop = FALSE]
-    g <- q(cier_gnormed(xp, items, seed = 1L))
-    h <- q(cier_ht(xp, items, method = "mc_null", seed = 1L))
-    expect_identical(g$value[back], g0$value)
-    expect_identical(g$cutoff, g0$cutoff)
-    expect_identical(h$value[back], h0$value)
-    expect_identical(h$cutoff, h0$cutoff)
-  }
 })

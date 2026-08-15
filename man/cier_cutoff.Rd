@@ -87,13 +87,13 @@ distribution for the globally widest spacing).
 }}
 }
 \value{
-A \code{cier_cutoff_spec}. Pass it as \verb{cutoff =} to any index function or to
-\code{\link[=cier_screen]{cier_screen()}}; \code{print()} describes it.
+A \code{cier_cutoff_spec}. Hand it to the cutoff layer as the rule to cut by;
+\code{print()} describes it.
 }
 \description{
 Builds a \code{cier_cutoff_spec}: a portable description of how to turn per-respondent
-index scores into one threshold. Pass it as the \code{cutoff} argument of any index
-function, or of \code{\link[=cier_screen]{cier_screen()}}, in place of that index's own cutoff arguments. Every
+index scores into one threshold. Hand it to the layer that resolves a cutoff, in
+place of naming a rule and its knobs separately. Every
 knob a rule takes lives on the spec, so choosing a different rule never means learning
 a different argument.
 }
@@ -119,9 +119,9 @@ When to use which:
 \itemize{
 \item \code{"percentile"} -- the default, and the safe choice: you have a review budget
 ("we will inspect the worst 5\%") and want a rule that always produces a cutoff.
-\item \code{"chisq"} -- \code{\link[=cier_mahalanobis]{cier_mahalanobis()}} only, the one index whose score has a real
+\item \code{"chisq"} -- \link{cier_mahalanobis} only, the one index whose score has a real
 reference distribution.
-\item \code{"mc_null"} -- the person-fit indices (\code{\link[=cier_gnormed]{cier_gnormed()}}, \code{\link[=cier_ht]{cier_ht()}}), when the
+\item \code{"mc_null"} -- the person-fit indices (\link{cier_gnormed}, \link{cier_ht}), when the
 flag rate should be a finding about the sample rather than a number you set. Costs
 a simulation; pass the index's \code{seed} to make it reproducible.
 \item \code{"chord"} -- an upper-tail index whose sorted scores show a visible break between a
@@ -174,7 +174,7 @@ otherwise, rather than returning that accident as a threshold.
 }
 
 A median-relative rule ("faster than half the typical respondent") is not among them:
-it is spelled by \code{\link[=cier_total_time]{cier_total_time()}}'s own \code{frac_median} argument, since completion
+it is spelled by \link{cier_total_time}'s own \code{frac_median} argument, since completion
 time is the only score in the package it is defined for.
 
 \strong{A curve rule is under-specified without a grid.} \code{"chord"}, \code{"kneedle"} and
@@ -242,8 +242,8 @@ works on any index whose flag
 direction it is defined for -- \code{"chord"} and \code{"kneedle"} cut an upper tail,
 and the rest either. \code{"conformal"} also cuts
 either tail of any index, but \strong{one index per spec}: its \code{calib} scores are on that
-index's scale, so a conformal spec is a typed error as \code{\link[=cier_screen]{cier_screen()}}'s battery-wide
-\code{cutoff} and belongs on a single index (directly, or through \code{control}). \code{"chisq"}
+index's scale, so a conformal spec cannot cut a whole battery and belongs on a
+single index. \code{"chisq"}
 and \code{"mc_null"} need data only their own index has (the degrees of freedom, the scored
 response block), so they are accepted only by the indices that own them. Anything else
 is a typed error naming what the index can cut with.
@@ -274,71 +274,46 @@ asked of it (see \emph{What conformal guarantees} above).
 (\code{cutoff = 3}), and \code{cutoff = "none"} for scores with no cutoff at all.
 }
 \examples{
-# A wider review budget on one index.
+# A wider review budget.
 cier_cutoff("percentile", share = 0.10)
 
-# The chord knee -- let the data place the cut -- on an upper-tail index.
-cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord"))
+# The chord knee -- let the data place the cut -- and the same knee read off the
+# distinct scores instead of all of them. The grid is part of the rule, and the
+# resolved cutoff records which one was walked.
+cier_cutoff("chord")
+cier_cutoff("chord", grid = "unique")
 
-# The same knee read off the distinct scores instead of all of them. The grid
-# is part of the rule, and the printed cutoff records which one was walked.
-cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("chord", grid = "unique"))
+# Satopaa's Kneedle asks the same question but may answer "no knee". The smoothing
+# bandwidth is load-bearing, so pin it rather than leaving it to the GCV default.
+cier_cutoff("kneedle", spar = 0.05)
 
-# Satopaa's Kneedle asks the same question but may answer "no knee". The
-# smoothing bandwidth is load-bearing: on these scores the GCV default cuts
-# 15.5\% of respondents and spar = 0.05 cuts 4.6\%, so pin it to reproduce.
-cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("kneedle", spar = 0.05))
+# A robust fence is not a review budget: it cuts where the scores stop looking like
+# the bulk of the sample, which on some data is nobody.
+cier_cutoff("mad")
 
-# A robust fence is not a review budget. 3.5 scaled MADs below the median IRV
-# score sits below every observed score, so this flags nobody -- where a 5\%
-# share would have flagged 20 respondents.
-cier_irv(bfi_careless[, 1:44], cutoff = cier_cutoff("mad"))
+# Skew-adjusting the same fence is a different rule, not the same rule tuned. The
+# medcouple comes from robustbase, and the rule abstains rather than failing when
+# that is not installed.
+cier_cutoff("adjbox")
 
-# Skew-adjusting the same fence is a different rule, not the same rule tuned.
-# On the right-skewed Laz.R scores the MAD fence flags 30 respondents; scaling
-# the whiskers by the sample's skew puts the fence at 1.15, above the score
-# maximum of 1, so it flags none. The medcouple comes from robustbase, and the
-# rule abstains rather than failing when that is not installed.
-if (requireNamespace("robustbase", quietly = TRUE)) {
-  cier_lazr(bfi_careless[, 1:44], cutoff = cier_cutoff("adjbox"))
-}
+# The widest spacing in the upper half of the sorted scores.
+cier_cutoff("max_gap")
 
-# The widest spacing in the upper half of the sorted scores: the 18 perfect
-# straightliners sit ten longest-string points clear of everyone else.
-cier_longstring(bfi_careless[, 1:44], cutoff = cier_cutoff("max_gap"))
+# Ties at the cutoff: on a coarse score a percentile can land exactly on a value
+# many respondents share, and the comparator then decides all of them at once.
+cier_cutoff("percentile", share = 0.025, tie = "strict")
 
-# Ties at the cutoff: a 2.5\% budget puts the longest-string cut on the scale
-# maximum, where 18 perfect straightliners sit. "strict" flags none of them.
-cier_longstring(bfi_careless[, 1:44],
-                cutoff = cier_cutoff("percentile", share = 0.025))
+# Split-conformal calibrates against a clean reference sample and cuts at a stated
+# error rate. `calib` holds that sample's scores, on the scored index's own scale, so
+# a conformal spec cuts one index rather than a battery.
+clean <- cier_score(bfi_careless[1:200, 1:44],
+                    methods = "cier_longstring")$value[, 1L]
+cier_cutoff("conformal", alpha = 0.05, calib = clean)
 
-# Split-conformal: calibrate on a clean reference sample, then cut a second
-# sample at a stated error rate. Here the two halves stand in for a clean
-# pilot and the data under review -- in practice `calib` should be a sample
-# you have reason to believe is attentive.
-resp <- as.matrix(bfi_careless[, 1:44])
-storage.mode(resp) <- "double"
-clean <- cier_longstring(resp[1:200, ], cutoff = "none")$value
-cier_longstring(resp[201:394, ],
-                cutoff = cier_cutoff("conformal", alpha = 0.05, calib = clean))
-
-# alpha = 0.01 needs 99 calibration scores. With 40 there is no order
-# statistic small enough, so the cutoff is Inf and flags nobody -- reported,
-# not silently rounded to something attainable.
-cier_longstring(resp[201:394, ],
-                cutoff = cier_cutoff("conformal", alpha = 0.01,
-                                     calib = clean[1:40]))
-
-# The same rule across the whole battery, including the indices whose own
-# default is not a percentile.
-nm <- names(bfi_careless)[1:44]
-items <- data.frame(
-  scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\\\1", nm),
-  reverse_keyed = grepl("_R$", nm),
-  max = 5L
-)
-cier_screen(bfi_careless[, 1:44], items, seed = 1,
-            cutoff = cier_cutoff("percentile", share = 0.10))
+# alpha = 0.01 needs 99 calibration scores. With 40 there is no order statistic small
+# enough, so the cutoff is Inf and flags nobody -- reported, not silently rounded to
+# something attainable.
+cier_cutoff("conformal", alpha = 0.01, calib = clean[1:40])
 }
 \references{
 Biemann, T., Koch-Bayram, I. F., Meier-Barthold, M., & Aguinis, H. (2025).
@@ -377,7 +352,8 @@ World}. Springer. \doi{10.1007/b106715}
 }
 \seealso{
 Other orchestration:
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}},
 \code{\link[=cier_prepare]{cier_prepare()}},
-\code{\link[=cier_screen]{cier_screen()}}
+\code{\link[=cier_score]{cier_score()}}
 }
 \concept{orchestration}

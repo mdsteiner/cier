@@ -4,8 +4,9 @@
 #
 # The object answers one question -- "what can this data support?" -- before any index is
 # run, and it answers it from the same two places the rest of the package decides it from:
-# screen_skip_reason() for what can be scored, and R/eligibility.R's predicates for what
-# can be cut. Nothing here is a second opinion on either.
+# design_index_cause() for what can be scored (which the scoring verb reads back through
+# design_skip_reason), and R/eligibility.R's predicates for what can be cut. Nothing here
+# is a second opinion on either.
 
 new_cier_data <- function(parts, indices, cells, budgets) {
   structure(c(parts, list(indices = indices, cells = cells, budgets = budgets)),
@@ -77,13 +78,14 @@ design_check_scores <- function(scores, n, call) {
 #' `$order` is what is known about the sequence each respondent was shown, and `$scales`
 #' maps each item scale to its columns. Which matrix an index reads is a property of the index
 #' and not a choice you make -- the two are different statistics, so the same row gets a
-#' different verdict from each. The sequence indices ([cier_longstring()],
-#' [cier_autocorrelation()], [cier_lazr()]) score `$raw`, and must score it in presentation
+#' different verdict from each. The sequence indices ([cier_longstring],
+#' [cier_autocorrelation], [cier_lazr]) score `$raw`, and must score it in presentation
 #' order: key reversal destroys the straightlining signature they look for, and stored
 #' column order is not presented order wherever presentation was randomised. `$keyed` is
-#' what the indices that reverse-score work on -- [cier_even_odd()],
-#' [cier_personal_reliability()], [cier_gnormed()] and [cier_ht()] -- reflected exactly as
-#' each of them reflects it. [cier_person_total()] scores `$raw`, and that is a
+#' the matrix the indices that reverse-score work on -- [cier_even_odd],
+#' [cier_personal_reliability], [cier_gnormed] and [cier_ht] -- reflected through the same
+#' step each of them applies, so what you can inspect here is what they score.
+#' [cier_person_total] scores `$raw`, and that is a
 #' citation-following decision rather than an oversight: the raw-input and keyed-input
 #' versions are different statistics, and it is the raw one that reproduces the published
 #' results this package is checked against (Curran, 2016; Goldammer et al., 2024;
@@ -113,18 +115,18 @@ design_check_scores <- function(scores, n, call) {
 #' depends entirely on the index, so `$indices$lattice` says which of four things happens:
 #'
 #' - `"none"` -- nothing: the score does not change with a per-item change of range.
-#'   [cier_mahalanobis()], whose metric absorbs one, and the timing and attention indices,
+#'   [cier_mahalanobis], whose metric absorbs one, and the timing and attention indices,
 #'   which never read the response lattice.
 #' - `"weighted"` -- the score pools raw response values across items, so an item with
-#'   more options contributes larger deviations and carries more weight. [cier_irv()], the
-#'   consistency family, [cier_ht()] and [cier_autocorrelation()].
+#'   more options contributes larger deviations and carries more weight. [cier_irv], the
+#'   consistency family, [cier_ht] and [cier_autocorrelation].
 #' - `"alphabet"` -- response codes are read as symbols from one pooled alphabet, so the
 #'   same code on a 5-point and a 9-point item is the same symbol -- different positions
-#'   on the two scales. [cier_longstring()] and [cier_lazr()].
+#'   on the two scales. [cier_longstring] and [cier_lazr].
 #' - `"refuses"` -- the index needs one category count and cannot be scored on a mixed
-#'   battery at all. [cier_gnormed()].
+#'   battery at all. [cier_gnormed].
 #'
-#' [cier_irv()] is the case to know, because the damage runs the wrong way. On a battery
+#' [cier_irv] is the case to know, because the damage runs the wrong way. On a battery
 #' mixing 5- and 9-point items the wide items carry roughly twice the per-item standard
 #' deviation, but worse, the respondent's own mean sits *between* the two blocks, so the
 #' format gap enters every score as variability. A respondent choosing the same relative
@@ -134,8 +136,8 @@ design_check_scores <- function(scores, n, call) {
 #' stops catching. Score each same-format block in its own call.
 #'
 #' **Administration order, and the three states it can be in.** Three indices read the
-#' response columns as a sequence ([cier_longstring()] counts runs of adjacent answers,
-#' [cier_autocorrelation()] and [cier_lazr()] read consecutive ones), so their scores
+#' response columns as a sequence ([cier_longstring] counts runs of adjacent answers,
+#' [cier_autocorrelation] and [cier_lazr] read consecutive ones), so their scores
 #' depend on which order that is. `$design$order_mode` says which of three you are in:
 #'
 #' - `"recorded"` -- the positions are known, either from an integer `order` column on
@@ -183,21 +185,24 @@ design_check_scores <- function(scores, n, call) {
 #' taken on the covered sub-block where coverage is partial.
 #'
 #' **`$indices`: computable or not, with a reason.** One row per index. `computable` is
-#' `FALSE` for four kinds of obstacle, told apart by `cause`, because they are fixed
+#' `FALSE` for five kinds of obstacle, told apart by `cause`, because they are fixed
 #' differently:
 #'
 #' - `"payload"` -- data the index needs was not supplied (`items`, `seconds`,
-#'   `page_seconds`). Supply it and the index runs. [cier_attention()] is always in this
-#'   state here: its checks are not part of the response matrix, so there is nothing about
-#'   them for this report to say.
+#'   `page_seconds`). Supply it and the index runs.
 #' - `"backend_limit"` -- otherwise-valid data a backend cannot score, which today is
-#'   [cier_gnormed()] on a mixed lattice.
+#'   [cier_gnormed] on a mixed lattice.
 #' - `"order_lost"` -- a sequence index on a battery whose presentation order was lost.
 #'   Nothing fixes this after the fact; it is a property of how the survey was run.
+#' - `"single_scale"` -- an instrument that administers one undifferentiated pool, which
+#'   the split-half pair cannot correlate across. A design property, not a mistake.
 #' - `"metadata"` -- an `items` frame that cannot serve this index (wrong number of rows,
-#'   or fewer than two item scales for the split-half pair). A malformed metadata frame is
-#'   a mistake to correct rather than an index to leave out, so the index raises its own
+#'   no readable `scale` column for the split-half pair). A malformed metadata frame is a
+#'   mistake to correct rather than an index to leave out, so the index raises its own
 #'   typed error when it runs. This is where you find out first.
+#'
+#' The first four abstain with their reason and the rest of the panel is still scored; the
+#' last is the one that raises.
 #'
 #' `note` carries what is worth knowing about an index that *is* computable -- its
 #' mixed-lattice exposure, or a two-scale design whose consistency correlation can only be
@@ -210,7 +215,7 @@ design_check_scores <- function(scores, n, call) {
 #'
 #' - `TRUE` -- every structural rule the cell carries was checked and holds.
 #' - `FALSE` -- one failed; `status` and `rule` name it. Before anything is scored the only
-#'   rule that can fail is R-DIM, which is why an under-powered [cier_mahalanobis()]
+#'   rule that can fail is R-DIM, which is why an under-powered [cier_mahalanobis]
 #'   design shows up here first.
 #' - `NA` -- **undecided**, because a rule could not be evaluated yet. Two of the four
 #'   structural rules read the *scores*: R-SUPPORT asks whether the score's support is fine
@@ -307,16 +312,14 @@ design_check_scores <- function(scores, n, call) {
 #' # The cells the structural rules read the scores for are undecided above. Score once
 #' # and hand the values back to decide them -- on these data the longest string clears
 #' # the support rule and the same index over the first 120 respondents does not.
-#' scores <- list(cier_longstring =
-#'                  cier_longstring(bfi_careless[, 1:44], cutoff = "none")$value)
-#' prepared <- cier_prepare(bfi_careless[, 1:44], items, scores = scores)
+#' ls_of <- function(rows) {
+#'   list(cier_longstring = cier_score(bfi_careless[rows, 1:44],
+#'                                     methods = "cier_longstring")$value[, 1L])
+#' }
+#' prepared <- cier_prepare(bfi_careless[, 1:44], items, scores = ls_of(1:394))
 #' subset(prepared$cells, index == "cier_longstring" & !eligible)  # none: all 394 cut it
 #'
-#' thin <- cier_prepare(
-#'   bfi_careless[1:120, 1:44], items,
-#'   scores = list(cier_longstring =
-#'                   cier_longstring(bfi_careless[1:120, 1:44], cutoff = "none")$value)
-#' )
+#' thin <- cier_prepare(bfi_careless[1:120, 1:44], items, scores = ls_of(1:120))
 #' subset(thin$cells, index == "cier_longstring" & !eligible)      # every shape rule
 #'
 #' # An administration order that is not the column order. Each entry is the POSITION its
@@ -331,13 +334,26 @@ cier_prepare <- function(responses, items = NULL, order = NULL, scores = NULL,
                          seconds = NULL, page_seconds = NULL, items_per_page = NULL) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
-  payloads <- screen_check_payloads(responses, seconds, page_seconds, items_per_page,
-                                    call = call)
+  payloads <- score_check_payloads(seconds, page_seconds, items_per_page, call)
+  score_check_payload_rows(payloads, nrow(responses), call)
   scores <- design_check_scores(scores, nrow(responses), call)
   build_cier_data(responses, items, payloads, call, scores, order = order)
 }
 
 # ---- print -------------------------------------------------------------------
+
+# Pre-round with round(., 1) BEFORE sprintf: a share can land one ulp from a %.1f
+# boundary where C's sprintf rounding diverges across platforms and breaks the snapshot
+# bytewise. A nonzero share too small to survive rounding prints "<0.1%", not a
+# misleading "0.0%".
+format_share_pct <- function(p) {
+  rounded <- round(100 * p, 1)
+  if (p > 0 && rounded == 0) {
+    "<0.1%"
+  } else {
+    sprintf("%.1f%%", rounded)
+  }
+}
 
 # Wrap a sentence to a fixed width with a hanging indent. strwrap() rather than cli: the
 # width has to be a property of the object and not of the console the reader happens to

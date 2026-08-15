@@ -3,10 +3,10 @@
 # budgets a sample size can carry. The data half is in R/prepare-data.R; the object, its
 # wrapper and its print method are in R/cier-prepare.R.
 #
-# Everything here is derived, never asserted. The payload verdicts come from
-# screen_skip_reason() -- the same function a battery records a skip with -- and the
-# cell verdicts from R/eligibility.R's predicates, so the report cannot disagree with the
-# scoring layer about what ran or with the cutoff layer about what could cut it.
+# Everything here is derived, never asserted. The cell verdicts come from
+# R/eligibility.R's predicates and the skip reasons are read back by the scoring verb
+# through design_skip_reason(), so the report cannot disagree with the scoring layer about
+# what ran or with the cutoff layer about what could cut it.
 
 # ---- the items frame ---------------------------------------------------------
 
@@ -198,30 +198,43 @@ design_record <- function(responses, items, frame, scales, order, keyed_reason) 
 
 # ---- what each index makes of it ---------------------------------------------
 
+# How a skip names the payload it wanted, keyed by the payload kind -- which is also the
+# name of the argument that leads it (see .cier_payload_args).
+.cier_payload_labels <- c(items = "item metadata", seconds = "completion times",
+                          page_seconds = "page times")
+
+# The payload skip reason for one index, or NA when its data is all present. A payload the
+# caller did not supply gates its index -- item metadata, completion times, page times --
+# so a method asked for without its data is recorded with a reason rather than aborting the
+# call. A malformed payload is NOT a skip: the index's own error propagates.
+design_payload_reason <- function(method, items, payloads) {
+  supplied <- c(list(items = items), payloads)
+  needed <- cier_method_payload_args(method)
+  absent <- needed[vapply(supplied[needed], is.null, logical(1L))]
+  if (length(absent) == 0L) {
+    return(NA_character_)
+  }
+  # The pair payloads arrive whole or not at all, so the first absent argument is always
+  # the payload kind's leading one.
+  sprintf("needs %s (%s = NULL)", .cier_payload_labels[[absent[[1L]]]], absent[[1L]])
+}
+
 # Why an index cannot be scored on this design, in the order the obstacles actually bite.
 # A payload that was not supplied comes first because it is the only one the caller can fix
 # without touching the data; then a metadata frame the index cannot read; then a backend
 # that could read it and still cannot score it. Each returns the reason in the words the
 # layer that owns it would use, never a paraphrase of them.
-design_index_cause <- function(method, spec, design, responses, items, payloads) {
-  payload <- screen_skip_reason(method, responses, items, payloads)
+design_index_cause <- function(method, spec, design, items, payloads) {
+  payload <- design_payload_reason(method, items, payloads)
   if (!is.na(payload)) {
     return(list(cause = "payload", reason = payload))
   }
   if (identical(spec$payload, "items") && identical(design$items, "unusable")) {
     return(list(cause = "metadata", reason = design$items_reason))
   }
-  # The split-half pair correlates ACROSS scales, so one scale is not a thin design but a
-  # statistic with nothing to correlate; check_items() raises on it.
   if (method %in% cier_methods_requiring_scales() &&
         !isTRUE(design$n_scales >= 2L)) {
-    reason <- if (is.na(design$n_scales)) {
-      "item metadata has no usable `scale` column"
-    } else {
-      sprintf("only %d item scale (the split-half correlation runs across scales)",
-              design$n_scales)
-    }
-    return(list(cause = "metadata", reason = reason))
+    return(design_scale_cause(design$n_scales))
   }
   # A sequence index on a battery whose presentation was randomised and never recorded has
   # no sequence to read: the stored column order is one nobody was shown. Ahead of the
@@ -234,6 +247,22 @@ design_index_cause <- function(method, spec, design, responses, items, payloads)
     return(list(cause = "backend_limit", reason = single_ncat_reason()))
   }
   list(cause = "ok", reason = NA_character_)
+}
+
+# The split-half pair correlates ACROSS scales, and the two ways it can fail to are
+# different mistakes. An `items` frame with no readable `scale` column cannot serve the
+# index at all, so it stays a metadata error the index raises. An instrument that really
+# does administer ONE undifferentiated pool is a design property rather than a mistake --
+# "fix your items frame" is unactionable there -- so it is a skip with a reason, and the
+# rest of the panel is still scored.
+design_scale_cause <- function(n_scales) {
+  if (is.na(n_scales)) {
+    return(list(cause = "metadata",
+                reason = "item metadata has no usable `scale` column"))
+  }
+  list(cause = "single_scale",
+       reason = sprintf("only %d item scale (the split-half correlation runs %s)",
+                        n_scales, "across scales"))
 }
 
 # The indices whose `items` frame must carry >= 2 scale labels: the split-half family, and
@@ -297,11 +326,11 @@ design_index_notes <- function(method, spec, design) {
 # know if it can. `order_sensitive` and `lattice` are the registry's, carried here so the
 # frame is self-describing without a second lookup. The four score columns are the evidence
 # behind the structural rules and are NA until scores exist (design_resolve).
-design_indices <- function(design, responses, items, payloads) {
+design_indices <- function(design, items, payloads) {
   specs <- cier_method_specs()
   causes <- lapply(seq_len(nrow(specs)), function(i) {
     design_index_cause(specs$method[[i]], specs[i, , drop = FALSE], design,
-                       responses, items, payloads)
+                       items, payloads)
   })
   cause <- vapply(causes, function(c) c$cause, character(1L))
   data.frame(
@@ -352,16 +381,19 @@ design_score_columns <- function(indices, verdicts) {
   indices
 }
 
-# The skip reason a battery records for one index, or NA when it should run. Reads the
-# prepared object rather than re-deriving it, so the skips, the printed verdict and the
-# abstention the score path produces are one derivation and cannot drift. Only the three
-# causes a battery SKIPS on: a metadata frame the index cannot read is an error the index
-# itself must raise, since leaving an index out is the wrong answer to a mistake in the
-# metadata.
-design_skip_reason <- function(x, method) {
+# The structural reason one index cannot be scored on this data, or NA. Read off the
+# prepared object rather than re-derived, so the printed verdict and the abstention the
+# score path produces are one derivation and cannot drift.
+#
+# Only the three causes the DATA decides. A metadata frame the index cannot read is an
+# error the index itself must raise, since leaving an index out is the wrong answer to a
+# mistake in the metadata. An absent payload is not here either: it is a property of the
+# call rather than of the data, and the caller who prepared without a payload may still
+# supply one when they score (see score_skip_reason).
+design_structural_reason <- function(x, method) {
   row <- x$indices[x$indices$index == method, , drop = FALSE]
   if (nrow(row) == 0L ||
-        !row$cause %in% c("payload", "backend_limit", "order_lost")) {
+        !row$cause %in% c("backend_limit", "order_lost", "single_scale")) {
     return(NA_character_)
   }
   row$reason
@@ -415,7 +447,9 @@ design_cells <- function(verdicts) {
                rule = vapply(cells, function(cell) cell$rule, character(1L)),
                stringsAsFactors = FALSE)
   })
-  rbind_rows(rows, design_cells_empty())
+  # rbind() of an empty list gives NULL rather than a typed frame, so the schema of a
+  # design with no cell has to come from the prototype.
+  if (length(rows) == 0L) design_cells_empty() else do.call(rbind, rows)
 }
 
 # The zero-row cells prototype: the schema a prepared object carries when no cell exists,
@@ -448,7 +482,7 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
   scales <- prepare_scale_map(items, usable, k)
   keyed <- prepare_keyed(responses, items, frame)
   design <- design_record(responses, items, frame, scales, order, keyed$reason)
-  indices <- design_indices(design, responses, items, payloads)
+  indices <- design_indices(design, items, payloads)
   parts <- list(raw = responses, keyed = keyed$matrix, items = items, scales = scales,
                 order = order,
                 fingerprint = data_fingerprint(responses, items, order),

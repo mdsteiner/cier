@@ -1,24 +1,11 @@
 # The cutoff spec (cier_cutoff) and the selector registry (cier_cutoff_specs).
 #
-# Trust model: a spec must resolve to the SAME cutoff as the wrapper argument spelling
+# Trust model: a spec must resolve to the SAME cutoff as naming the rule and its knobs
 # the same rule -- that equivalence is what makes the spec a re-expression of the
 # existing selectors rather than a second implementation of them. The registry's own
 # columns are then checked against the code they describe (the resolver table, the
 # provenance vocabulary, the abstention statuses the resolvers actually emit), so a row
 # cannot claim a property nothing enforces.
-
-spec_matrix <- function(n = 120L) {
-  resp <- as.matrix(bfi_careless[seq_len(n), 1:44])
-  storage.mode(resp) <- "double"
-  resp
-}
-
-spec_items <- function() {
-  nm <- names(bfi_careless)[1:44]
-  data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
-             reverse_keyed = grepl("_R$", nm), max = 5L,
-             stringsAsFactors = FALSE)
-}
 
 # ---- the registry describes what the code does ------------------------------
 
@@ -35,15 +22,6 @@ test_that("the registry validates, and its schema matches the resolver table", {
   expect_identical(names(.cier_cutoff_resolvers), specs$method)
 })
 
-test_that("every registry provenance label is one print / summary can render", {
-  # cutoff_descriptor() aborts on an unknown label by design, so a selector whose
-  # provenance is not in the display vocabulary would break print() the first time it
-  # resolved anything.
-  for (label in cier_cutoff_specs()$provenance) {
-    expect_true(label %in% cier_index_cutoff_provenance(), info = label)
-    expect_no_error(cutoff_descriptor(label, 0.05, "upper"))
-  }
-})
 
 test_that("print's headline stays exhaustive over the registry", {
   # Same convention as cutoff_descriptor(): the switch aborts on an unknown label rather
@@ -74,104 +52,6 @@ test_that("a malformed registry row is a typed state error", {
   expect_error(validate_cier_cutoff_specs(bad5), class = "cier_error_state")
 })
 
-test_that("each selector's declared abstention statuses are the ones it emits", {
-  # The `abstains` column is a claim about the resolvers; without this it is a comment.
-  # One exception, by design: `insufficient_support_resolution` is raised where an index
-  # meets a selector rather than inside any resolver, so it is declared here and EMITTED
-  # in test-eligibility.R -- which walks every cell rather than the one call per status
-  # below.
-  status_of <- function(expr) {
-    w <- tryCatch(expr, cier_warning_insufficient_items = function(w) w)
-    cier_condition_data(w)$status
-  }
-  declared <- function(method) {
-    row <- cier_cutoff_specs()[cier_cutoff_specs()$method == method, ]
-    strsplit(row$abstains, ";", fixed = TRUE)[[1L]]
-  }
-  expect_identical(status_of(resolve_cutoff(as.numeric(1:5), "upper",
-                                            share = 0.05)),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_cutoff(rep(7, 25L), "upper", share = 0.05)),
-                   "constant_scores")
-  expect_setequal(declared("percentile"), c("too_few_scores", "constant_scores"))
-  expect_identical(status_of(resolve_chord_cutoff(c(0.4, 0.9))), "too_few_scores")
-  expect_identical(status_of(resolve_chord_cutoff(rep(0.42, 50L))),
-                   "constant_scores")
-  expect_identical(status_of(resolve_chord_cutoff(rep(c(1, 2), each = 25L),
-                                                  "unique")),
-                   "too_few_grid_points")
-  expect_setequal(declared("chord"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "insufficient_support_resolution"))
-  expect_identical(status_of(resolve_kneedle_cutoff(c(0.4, 0.9, 1.2))),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_kneedle_cutoff(rep(0.42, 50L))),
-                   "constant_scores")
-  expect_identical(status_of(resolve_kneedle_cutoff(rep(c(1, 2, 3), each = 20L),
-                                                    grid = "unique")),
-                   "too_few_grid_points")
-  expect_identical(status_of(resolve_kneedle_cutoff(as.numeric(1:50))), "no_knee")
-  expect_setequal(declared("kneedle"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_knee",
-                    "insufficient_support_resolution"))
-  expect_identical(status_of(resolve_mad_cutoff(c(4))), "too_few_scores")
-  expect_identical(status_of(resolve_mad_cutoff(c(rep(3, 30L), 1, 2, 9, 10))),
-                   "zero_scale")
-  expect_setequal(declared("mad"), c("too_few_scores", "zero_scale"))
-  expect_identical(status_of(resolve_conformal_cutoff(as.numeric(1:20), "upper",
-                                                      0.05, numeric(0))),
-                   "no_calibration")
-  expect_setequal(declared("conformal"), "no_calibration")
-  expect_identical(status_of(resolve_max_gap_cutoff(c(1, 2, 3))), "too_few_scores")
-  expect_identical(status_of(resolve_max_gap_cutoff(rep(3, 40L))), "constant_scores")
-  expect_identical(status_of(resolve_max_gap_cutoff(rep(c(1, 2, 3), each = 20L),
-                                                    grid = "unique")),
-                   "too_few_grid_points")
-  expect_identical(status_of(resolve_max_gap_cutoff(c(rep(5, 20L), 1, 2, 3, 4))),
-                   "no_gap")
-  expect_identical(status_of(resolve_max_gap_cutoff(as.numeric(1:10))), "tied_gap")
-  expect_setequal(declared("max_gap"),
-                  c("too_few_scores", "constant_scores", "too_few_grid_points",
-                    "no_gap", "tied_gap",
-                    "insufficient_support_resolution"))
-  # resolve_median_cutoff() is no selector: it serves cier_total_time()'s `frac_median`
-  # directly, so it has no registry row to check its statuses against. They are in the
-  # vocabulary all the same, and test-cutoff.R exercises both.
-  expect_true(all(c("no_finite_values", "nonpositive_median") %in%
-                    cier_cutoff_statuses()))
-  # The person-fit null's four causes, through the two wrappers that own it.
-  items <- spec_items()
-  flat_items <- data.frame(max = 5L)[rep(1L, 12L), , drop = FALSE]
-  flat <- matrix(3, nrow = 40L, ncol = 12L)
-  mc <- suppressMessages(c(
-    status_of(cier_gnormed(spec_matrix(1L), items, seed = 1)),
-    status_of(cier_gnormed(spec_matrix(5L)[, 1:2, drop = FALSE],
-                           items[1:2, , drop = FALSE], seed = 1)),
-    status_of(cier_ht(flat, flat_items, method = "mc_null", seed = 1)),
-    status_of(cier_ht(spec_matrix(5L)[, 1, drop = FALSE],
-                      items[1, , drop = FALSE], method = "mc_null", seed = 1))
-  ))
-  expect_true(all(mc %in% declared("mc_null")), info = paste(mc, collapse = ", "))
-  # The engine-backed selector goes LAST -- a skip placed earlier would take every selector
-  # below it down with it on a machine without robustbase, which is now the only engine any
-  # selector needs. `engine_unavailable` is exercised in test-cutoff-engines-absent.R.
-  absent <- function(expr) {
-    local_mocked_bindings(has_engine = function(pkg) FALSE)
-    status_of(expr)
-  }
-  skip_if_not_installed("robustbase")
-  expect_identical(status_of(resolve_adjbox_cutoff(as.numeric(1:4))),
-                   "too_few_scores")
-  expect_identical(status_of(resolve_adjbox_cutoff(rep(3, 20L))), "constant_scores")
-  expect_identical(status_of(resolve_adjbox_cutoff(c(1, 2, rep(5, 30L), 8, 9))),
-                   "zero_scale")
-  expect_identical(absent(resolve_adjbox_cutoff(as.numeric(1:20))),
-                   "engine_unavailable")
-  expect_setequal(declared("adjbox"),
-                  c("too_few_scores", "constant_scores", "zero_scale",
-                    "engine_unavailable"))
-})
 
 # ---- cier_cutoff(): construction and validation -----------------------------
 
@@ -312,85 +192,6 @@ test_that("print says which curve a grid-supporting rule will walk", {
   expect_error(cutoff_spec_grid_line(bad), class = "cier_error_state")
 })
 
-# ---- a spec re-expresses the existing rules, cutoff for cutoff --------------
-
-test_that("a spec reaches the same cutoff as the argument spelling the same rule", {
-  resp <- spec_matrix()
-  items <- spec_items()
-  secs <- c(420, 412, 505, 388, 470, 401, 440, 415, 380, 460,
-            405, 390, 430, 365, 480, 445, 398, 455, 425, 372, 95, 47, 88, 110)
-  pairs <- list(
-    list(id = "percentile",
-         a = function() cier_irv(resp, share = 0.10),
-         b = function() {
-           cier_irv(resp, cutoff = cier_cutoff("percentile", share = 0.10))
-         }),
-    list(id = "chord",
-         a = function() cier_lazr(resp, cutoff_method = "chord"),
-         b = function() cier_lazr(resp, cutoff = cier_cutoff("chord"))),
-    list(id = "chisq",
-         a = function() cier_mahalanobis(resp, alpha = 0.01),
-         b = function() {
-           cier_mahalanobis(resp, cutoff = cier_cutoff("chisq", alpha = 0.01))
-         }),
-    list(id = "mc_null_gnormed",
-         a = function() cier_gnormed(resp, items, alpha = 0.02, seed = 7),
-         b = function() {
-           cier_gnormed(resp, items, seed = 7,
-                        cutoff = cier_cutoff("mc_null", alpha = 0.02))
-         }),
-    list(id = "mc_null_ht",
-         a = function() cier_ht(resp, items, method = "mc_null", seed = 7),
-         b = function() {
-           cier_ht(resp, items, seed = 7, cutoff = cier_cutoff("mc_null"))
-         })
-  )
-  for (p in pairs) {
-    a <- suppressWarnings(p$a())
-    b <- suppressWarnings(p$b())
-    expect_identical(b$cutoff, a$cutoff, info = paste(p$id, "cutoff"))
-    expect_identical(b$flagged, a$flagged, info = paste(p$id, "flagged"))
-    # ... and records the same provenance, so print() cannot tell the two apart either.
-    expect_identical(b$cutoff_method, a$cutoff_method, info = paste(p$id, "method"))
-    expect_identical(b$cutoff_rate, a$cutoff_rate, info = paste(p$id, "rate"))
-  }
-})
-
-test_that("a value-based spec cuts an index whose own default is a different rule", {
-  # The capability the spec adds: longstring cuts at a fraction of the item count and
-  # Gnormed at a simulated null, but both can be put on a percentile budget.
-  resp <- spec_matrix()
-  items <- spec_items()
-  ls <- cier_longstring(resp, cutoff = cier_cutoff("percentile", share = 0.10))
-  expect_identical(ls$cutoff_method, "percentile")
-  expect_identical(ls$cutoff_rate, 0.10)
-  expect_identical(ls$cutoff,
-                   resolve_cutoff(ls$value, "upper", share = 0.10))
-  gn <- cier_gnormed(resp, items, cutoff = cier_cutoff("percentile", share = 0.10))
-  expect_identical(gn$cutoff_method, "percentile")
-  # And it does so without building the Monte-Carlo null: a percentile cutoff draws no
-  # random numbers, so it cannot depend on the stream.
-  set.seed(3)
-  g1 <- cier_gnormed(resp, items, cutoff = cier_cutoff("percentile"))
-  set.seed(99)
-  expect_identical(g1, cier_gnormed(resp, items, cutoff = cier_cutoff("percentile")))
-})
-
-test_that("a spec's tie rule reaches the flags and is recorded", {
-  resp <- spec_matrix()
-  strict <- suppressWarnings(
-    cier_even_odd(resp, spec_items(),
-                  cutoff = cier_cutoff("percentile", tie = "strict"))
-  )
-  loose <- suppressWarnings(cier_even_odd(resp, spec_items()))
-  expect_identical(strict$tie, "strict")
-  expect_identical(loose$tie, "inclusive")
-  # Even-odd's Spearman-Brown clamp puts a tie mass at +1, so the comparator moves real
-  # respondents rather than being a no-op on this fixture.
-  expect_identical(strict$cutoff, loose$cutoff)
-  expect_lt(sum(strict$flagged, na.rm = TRUE), sum(loose$flagged, na.rm = TRUE))
-})
-
 # ---- grid x tie: the two knobs that change the answer without changing the rule ----
 # Both are recorded on the index rather than left to the call site, because both move the
 # flag set on their own: the grid decides which curve a knee is read off (chord ranges
@@ -398,101 +199,9 @@ test_that("a spec's tie rule reaches the flags and is recorded", {
 # side of the cut a tie mass falls on. The matrix runs every selector declaring
 # `supports_grid`, so a curve selector added without provenance fails here.
 
-test_that("every grid-supporting selector records grid x tie in its provenance", {
-  resp <- spec_matrix(200L)
-  specs <- cier_cutoff_specs()
-  curve_methods <- specs$method[specs$supports_grid & specs$user_selectable]
-  # Extend the fixture, not the loop: a curve selector added without provenance fails.
-  expect_identical(curve_methods, c("chord", "kneedle", "max_gap"))
-  # An upper-tail index for the upper-tail curve rules; Laz.R's scores are continuous
-  # enough for the three grids to differ and repeat enough to put a mass on the cut.
-  grids <- list(list(grid = "all"), list(grid = "unique"),
-                list(grid = "thin", n_grid = 25L))
-  seen <- 0L
-  for (m in curve_methods) {
-    for (g in grids) {
-      for (tie in cier_flag_ties()) {
-        spec <- do.call(cier_cutoff, c(list(m), g, list(tie = tie)))
-        out <- suppressWarnings(cier_lazr(resp, cutoff = spec))
-        info <- paste(m, g$grid, tie)
-        expect_identical(out$grid, g$grid, info = info)
-        expect_identical(out$tie, tie, info = info)
-        # The REALISED count, not the request: thinning past the data keeps the data.
-        expect_true(out$n_grid <= sum(is.finite(out$value)), info = info)
-        expect_gte(out$n_grid, 3L)
-        expect_identical(out$cutoff_method, m, info = info)
-        # The comparator that produced the flags is the one recorded beside them.
-        expect_identical(out$flagged,
-                         apply_flag(out$value, out$cutoff, out$direction, tie),
-                         info = info)
-        seen <- seen + 1L
-      }
-    }
-  }
-  expect_identical(seen, length(curve_methods) * length(grids) * 2L)
-})
-
-test_that("the grid and the comparator each move the flag set on their own", {
-  # Neither is cosmetic: holding the tie rule fixed, the grid changes the cutoff; holding
-  # the grid fixed, the comparator changes the flags at an unchanged cutoff.
-  resp <- spec_matrix(200L)
-  by_grid <- lapply(c("all", "unique"), function(g) {
-    suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("chord", grid = g)))
-  })
-  expect_false(identical(by_grid[[1L]]$cutoff, by_grid[[2L]]$cutoff))
-  loose <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("chord")))
-  strict <- suppressWarnings(
-    cier_lazr(resp, cutoff = cier_cutoff("chord", tie = "strict"))
-  )
-  expect_identical(strict$cutoff, loose$cutoff)
-  expect_lt(sum(strict$flagged, na.rm = TRUE), sum(loose$flagged, na.rm = TRUE))
-  # ... and the difference is exactly the tie mass the index reports.
-  expect_identical(sum(loose$flagged, na.rm = TRUE) - sum(strict$flagged, na.rm = TRUE),
-                   sum(index_boundary(loose), na.rm = TRUE))
-})
-
-test_that("a selector that walks no curve leaves the realised grid empty", {
-  # The grid pair is a record of what happened, not a slot everything fills in: an index
-  # cut at a percentile or a chi-square tail walked no curve and says so.
-  resp <- spec_matrix(60L)
-  for (out in list(suppressWarnings(cier_irv(resp)),
-                   suppressWarnings(cier_mahalanobis(resp)),
-                   cier_longstring(resp),
-                   cier_irv(resp, cutoff = "none"))) {
-    expect_identical(out$grid, NA_character_, info = out$method)
-    expect_identical(out$n_grid, NA_integer_, info = out$method)
-  }
-})
-
-test_that("an abstaining curve selector records no realised grid", {
-  # Nothing was walked, so there is no grid to report -- but the strategy it TRIED is
-  # still in cutoff_method, which is what keeps it out of score-only mode.
-  flat <- matrix(3, nrow = 40L, ncol = 12L)
-  out <- suppressWarnings(cier_lazr(flat, cutoff = cier_cutoff("chord",
-                                                               grid = "unique")))
-  expect_identical(out$cutoff, NA_real_)
-  expect_identical(out$cutoff_method, "chord")
-  expect_identical(out$grid, NA_character_)
-  expect_identical(out$n_grid, NA_integer_)
-  expect_false(is_score_only(out))
-})
 
 # ---- which selectors an index accepts ---------------------------------------
 
-test_that("a spec for the wrong tail or the wrong index is a typed error", {
-  resp <- spec_matrix()
-  items <- spec_items()
-  # chord cuts an upper tail; IRV flags the lower one.
-  err <- expect_error(cier_irv(resp, cutoff = cier_cutoff("chord")),
-                      class = "cier_error_input")
-  expect_identical(cier_condition_data(err)$arg, "cutoff")
-  expect_identical(cier_condition_data(err)$observed, "chord")
-  # An index-bound rule cannot be borrowed by an index that cannot supply its input.
-  expect_error(cier_mahalanobis(resp, cutoff = cier_cutoff("mc_null")),
-               class = "cier_error_input")
-  expect_error(cier_gnormed(resp, items, cutoff = cier_cutoff("chisq")),
-               class = "cier_error_input")
-})
 
 test_that("an index-bound selector without its resolver is a typed state error", {
   # Every index that accepts an index-bound selector today supplies the bridge, so this
@@ -513,7 +222,7 @@ test_that("an index-bound selector without its resolver is a typed state error",
 })
 
 test_that("index_cutoff_methods lists exactly the specs an index accepts", {
-  # The list the error messages promise, checked against what the wrappers do.
+  # The list the error messages promise, checked against the registry.
   for (m in cier_method_specs()$method) {
     row <- cier_method_spec(m)
     usable <- index_cutoff_methods(row)
@@ -530,138 +239,4 @@ test_that("index_cutoff_methods lists exactly the specs an index accepts", {
   expect_true("mc_null" %in% index_cutoff_methods(cier_method_spec("cier_ht")))
   expect_false("mc_null" %in%
                  index_cutoff_methods(cier_method_spec("cier_person_total")))
-})
-
-# ---- cier_screen: one rule across the battery -------------------------------
-
-test_that("a battery-wide spec puts every index on the same rule", {
-  resp <- spec_matrix()
-  items <- spec_items()
-  sc <- suppressWarnings(
-    cier_screen(resp, items, seed = 1,
-                cutoff = cier_cutoff("percentile", share = 0.10))
-  )
-  methods <- vapply(sc$indices, function(ix) ix$cutoff_method, character(1L))
-  rates <- vapply(sc$indices, function(ix) ix$cutoff_rate, numeric(1L))
-  expect_true(all(methods == "percentile"))
-  expect_true(all(rates == 0.10))
-  # `share` alone leaves the non-percentile indices on their own rule, which is the
-  # difference the spec form makes.
-  sc2 <- suppressWarnings(cier_screen(resp, items, seed = 1, share = 0.10))
-  expect_identical(sc2$indices$cier_mahalanobis$cutoff_method, "chisq")
-  expect_identical(sc2$indices$cier_longstring$cutoff_method, "fixed_fraction")
-})
-
-test_that("cier_screen refuses a battery-wide spec some member cannot honour", {
-  resp <- spec_matrix()
-  items <- spec_items()
-  # Raised before any index runs, so the caller is not told after nine have been scored.
-  err <- expect_error(cier_screen(resp, items, cutoff = cier_cutoff("chord")),
-                      class = "cier_error_input")
-  bad <- cier_condition_data(err)$observed
-  expect_true("cier_irv" %in% bad)
-  expect_false("cier_longstring" %in% bad)
-  # Narrowing the battery to the tail the rule cuts makes the same call legal.
-  expect_no_error(suppressWarnings(
-    cier_screen(resp, items, methods = c("cier_longstring", "cier_even_odd"),
-                cutoff = cier_cutoff("chord"))
-  ))
-})
-
-test_that("cier_screen still refuses a bare number, and the score-only sentinel works", {
-  resp <- spec_matrix()
-  items <- spec_items()
-  err <- expect_error(cier_screen(resp, items, cutoff = 3),
-                      class = "cier_error_input")
-  expect_identical(cier_condition_data(err)$arg, "cutoff")
-  expect_error(cier_screen(resp, items, cutoff = "auto"), class = "cier_error_input")
-  # A battery-wide spec is a cutoff, so it clashes with `share` and with a per-index
-  # cutoff knob exactly as `"none"` does.
-  expect_error(cier_screen(resp, items, share = 0.1,
-                           cutoff = cier_cutoff("percentile")),
-               class = "cier_error_input")
-  expect_error(cier_screen(resp, items, cutoff = cier_cutoff("percentile"),
-                           control = list(cier_irv = list(share = 0.2))),
-               class = "cier_error_input")
-})
-
-test_that("cier_screen's tie block names the side the comparator actually puts them on", {
-  # The block's whole job is to say which way a tie mass fell, so the strict branch has to
-  # be pinned too -- inverted, it would tell every strict-comparator user that the
-  # respondents it EXCLUDED were flagged.
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  items <- spec_items()
-  lines <- function(tie) {
-    sc <- suppressWarnings(
-      cier_screen(resp, items, methods = "cier_longstring",
-                  cutoff = cier_cutoff("percentile", share = 0.025, tie = tie))
-    )
-    withr::with_options(list(cli.width = 200, cli.unicode = FALSE), {
-      paste(capture.output(print(sc)), collapse = " ")
-    })
-  }
-  expect_match(lines("inclusive"),
-               "cier_longstring            18 / 394 sit exactly at 44 (flagged)",
-               fixed = TRUE)
-  expect_match(lines("strict"),
-               "cier_longstring            18 / 394 sit exactly at 44 (not flagged)",
-               fixed = TRUE)
-})
-
-test_that("a per-index grid clashes with a battery-wide cutoff, before anything runs", {
-  # `grid` sets no cutoff, but it decides where a curve rule's cutoff lands -- and a
-  # battery-wide spec carries its own. Honouring both is not a thing the call can mean, so
-  # it is refused up front rather than reported by the tenth index after nine have scored.
-  # The FULL sample, not the 120-row slice: longest string takes 15 distinct values on
-  # that slice and 25 on the whole of bfi_careless, so only the whole of it clears
-  # R-SUPPORT and lets chord resolve a grid to compare.
-  resp <- spec_matrix(nrow(bfi_careless))
-  items <- spec_items()
-  upper <- c("cier_lazr", "cier_longstring")       # both upper tail, so chord is legal
-  for (knob in list(list(grid = "unique"), list(n_grid = 100L))) {
-    err <- expect_error(
-      cier_screen(resp, items, methods = upper, cutoff = cier_cutoff("chord"),
-                  control = list(cier_lazr = knob)),
-      class = "cier_error_input"
-    )
-    expect_identical(cier_condition_data(err)$observed, names(knob))
-    # Score-only mode resolves no cutoff at all, so a grid is just as contradictory there.
-    expect_error(
-      cier_screen(resp, items, methods = upper, cutoff = "none",
-                  control = list(cier_lazr = knob)),
-      class = "cier_error_input"
-    )
-  }
-  # The battery-wide spec's own grid still reaches every member -- the clash is about two
-  # answers, not about grids in a screen.
-  sc <- suppressWarnings(
-    cier_screen(resp, items, methods = upper,
-                cutoff = cier_cutoff("chord", grid = "unique"))
-  )
-  expect_true(all(vapply(sc$indices, function(ix) ix$grid, character(1L)) == "unique"))
-  # And a per-index grid is fine when nothing else is claiming the cutoff.
-  sc2 <- suppressWarnings(
-    cier_screen(resp, items, methods = upper,
-                control = list(cier_lazr = list(cutoff_method = "chord",
-                                                grid = "unique")))
-  )
-  expect_identical(sc2$indices$cier_lazr$grid, "unique")
-  expect_identical(sc2$indices$cier_longstring$grid, NA_character_)
-})
-
-test_that("a null-referenced spec still supplies the agreement baseline's nominal", {
-  # screen_null_rate() reads the strategy in force; a spec IS that strategy, so a
-  # chi-square spec must not be reported as an uncalibrated percentile vote.
-  chisq_spec <- cier_cutoff("chisq", alpha = 0.01)
-  control <- list(cier_mahalanobis = list(cutoff = chisq_spec))
-  groups <- c(cier_mahalanobis = "cier_mahalanobis")
-  expect_identical(
-    unname(screen_null_rate("cier_mahalanobis", groups, control)), 0.01
-  )
-  # A percentile spec is as tautological as the percentile default -> no nominal.
-  control2 <- list(cier_mahalanobis = list(cutoff = cier_cutoff("percentile")))
-  expect_identical(
-    unname(screen_null_rate("cier_mahalanobis", groups, control2)), NA_real_
-  )
 })

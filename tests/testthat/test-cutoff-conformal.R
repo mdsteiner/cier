@@ -181,31 +181,6 @@ test_that("conformal_threshold is pure and reports the same keys on every path",
 
 # ---- the resolver -----------------------------------------------------------
 
-test_that("the resolver warns once per outcome, with distinct condition classes", {
-  values <- as.numeric(1:20)
-  expect_warning(res <- resolve_conformal_cutoff(values, "upper", 0.05, numeric(0)),
-                 class = "cier_warning_insufficient_items")
-  expect_identical(res, NA_real_)
-  w <- tryCatch(resolve_conformal_cutoff(values, "upper", 0.05, numeric(0)),
-                cier_warning_insufficient_items = function(w) w)
-  expect_identical(cier_condition_data(w)$status, "no_calibration")
-  # The unattainable case carries its OWN class: it is not an unresolved cutoff, and
-  # cier_screen() muffles insufficient_items into $unresolved.
-  expect_warning(inf <- resolve_conformal_cutoff(values, "upper", 0.05,
-                                                 as.numeric(1:10)),
-                 class = "cier_warning_unattainable_alpha")
-  expect_identical(inf, Inf)
-  u <- tryCatch(resolve_conformal_cutoff(values, "upper", 0.05, as.numeric(1:10)),
-                cier_warning_unattainable_alpha = function(w) w)
-  expect_identical(cier_condition_data(u)$m_required, 19)
-  expect_null(cier_condition_data(u)$reason)      # not an $unresolved line
-  # A resolved cut is silent -- including the majority case, where the shape selectors
-  # warn. Conformal reads the calibration sample, so a majority rate is a finding.
-  expect_no_condition(resolve_conformal_cutoff(as.numeric(1:100), "upper", 0.05,
-                                               as.numeric(1:30)))
-  expect_lt(resolve_conformal_cutoff(as.numeric(1:100), "upper", 0.05,
-                                     as.numeric(1:30)), 50)
-})
 
 test_that("the resolver defaults alpha and drops non-finite calibration scores", {
   calib <- c(rnorm(60L), NA, NaN, Inf)
@@ -216,49 +191,6 @@ test_that("the resolver defaults alpha and drops non-finite calibration scores",
 
 # ---- the spec path ----------------------------------------------------------
 
-test_that("conformal cuts either tail through a spec, and records its provenance", {
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  calib_ls <- cier_longstring(resp[1:200, ], cutoff = "none")$value
-  calib_irv <- cier_irv(resp[1:200, ], cutoff = "none")$value
-  upper <- cier_longstring(resp[201:394, ],
-                           cutoff = cier_cutoff("conformal", calib = calib_ls))
-  lower <- cier_irv(resp[201:394, ],
-                    cutoff = cier_cutoff("conformal", calib = calib_irv))
-  for (out in list(upper, lower)) {
-    expect_identical(out$cutoff_method, "conformal")
-    expect_identical(out$cutoff_rate, 0.05)     # a calibrated level, not a share
-    expect_identical(out$tie, "strict")         # forced, and recorded beside the flags
-    expect_identical(out$grid, NA_character_)   # walks no curve
-  }
-  expect_identical(upper$cutoff,
-                   conformal_threshold(upper$value, calib_ls, "upper", 0.05)$cutoff)
-  expect_identical(lower$cutoff,
-                   conformal_threshold(lower$value, calib_irv, "lower", 0.05)$cutoff)
-  # The cutoff comes from the calibration sample alone: cutting a different sample with
-  # the same spec cannot move it.
-  other <- cier_longstring(resp[201:300, ],
-                           cutoff = cier_cutoff("conformal", calib = calib_ls))
-  expect_identical(other$cutoff, upper$cutoff)
-})
-
-test_that("an unattainable alpha reaches the index as a cutoff, not as unresolved", {
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  calib <- cier_longstring(resp[1:40, ], cutoff = "none")$value
-  spec <- cier_cutoff("conformal", alpha = 0.01, calib = calib)
-  expect_warning(out <- cier_longstring(resp[201:394, ], cutoff = spec),
-                 class = "cier_warning_unattainable_alpha")
-  expect_identical(out$cutoff, Inf)
-  expect_false(anyNA(out$flagged))               # everyone was evaluated
-  expect_identical(sum(out$flagged), 0L)
-  expect_false(is_score_only(out))
-  expect_null(no_cutoff_cause(out))              # NOT "cutoff unresolved"
-  txt <- withr::with_options(list(cli.width = 200, cli.unicode = FALSE),
-                             paste(capture.output(print(out)), collapse = " "))
-  expect_match(txt, "Cutoff: Inf -- no finite score reaches it", fixed = TRUE)
-  expect_match(txt, "split-conformal calibration (alpha = 0.01)", fixed = TRUE)
-})
 
 test_that("conformal and a percentile at the same level are near-identical sets", {
   # The comparison a reviewer will ask for, asserted rather than only documented: on a
@@ -339,33 +271,4 @@ test_that("print names the calibration set by size and the fixed comparator", {
   # A thousand calibration scores would bury every other line, so it prints the size.
   expect_match(txt, "Set: calib = <250 scores>.", fixed = TRUE)
   expect_match(txt, "strict (fixed -- the rule is only valid with it)", fixed = TRUE)
-})
-
-# ---- one index per spec -----------------------------------------------------
-
-test_that("a conformal spec cuts one index, never the battery", {
-  resp <- as.matrix(bfi_careless[seq_len(120L), 1:44])
-  storage.mode(resp) <- "double"
-  nm <- names(bfi_careless)[1:44]
-  items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
-                      reverse_keyed = grepl("_R$", nm), max = 5L,
-                      stringsAsFactors = FALSE)
-  set.seed(4L)
-  spec <- cier_cutoff("conformal", calib = as.numeric(sample(1:8, 100L,
-                                                             replace = TRUE)))
-  # Calibration scores live on ONE index's scale, so a battery-wide spec is refused for
-  # the same reason a bare threshold is -- and refused before any index runs.
-  err <- expect_error(
-    cier_screen(resp, items, methods = "cier_longstring", cutoff = spec),
-    class = "cier_error_input"
-  )
-  expect_match(conditionMessage(err), "one index's scale")
-  # Through `control` it is exactly one index's rule, and the rest keep their own.
-  out <- suppressMessages(suppressWarnings(
-    cier_screen(resp, items, methods = c("cier_longstring", "cier_irv"), seed = 1,
-                control = list(cier_longstring = list(cutoff = spec)))
-  ))
-  expect_identical(out$indices$cier_longstring$cutoff_method, "conformal")
-  expect_identical(out$indices$cier_irv$cutoff_method, "percentile")
-  expect_identical(nrow(out$unresolved), 0L)
 })

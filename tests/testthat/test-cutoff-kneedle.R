@@ -221,23 +221,6 @@ test_that("resolve_kneedle_cutoff warns and records no grid on every abstention"
   }
 })
 
-test_that("an abstention's counts are counts of the thing it abstained on", {
-  # cier_screen() renders these as "(n_used available, n_required needed)", so the two
-  # have to be the same quantity. The grid abstention is about POINTS: reporting the 60
-  # finite scores beside a 4-point requirement reads as "60 available, 4 needed".
-  w <- tryCatch(resolve_kneedle_cutoff(rep(c(1, 2, 3), each = 20L), grid = "unique"),
-                cier_warning_insufficient_items = function(w) w)
-  data <- cier_condition_data(w)
-  expect_identical(data$n_used, 3L)             # the points the unique grid realised
-  expect_identical(data$n_required, 4L)
-  expect_identical(data$grid, "unique")
-  expect_lt(data$n_used, data$n_required)
-  # The score floor, by contrast, counts scores.
-  scores <- tryCatch(resolve_kneedle_cutoff(c(1, 2, 3)),
-                     cier_warning_insufficient_items = function(w) w)
-  expect_identical(cier_condition_data(scores)$n_used, 3L)
-  expect_identical(cier_condition_data(scores)$n_required, 4L)
-})
 
 test_that("a flattened spline is told apart from a walk that found nothing", {
   # Both abstain as "no_knee", but the fix differs: a smaller `spar` against a smaller
@@ -270,17 +253,6 @@ test_that("a grid below the selector's own point floor is refused up front", {
   expect_identical(cier_cutoff("chord", grid = "thin", n_grid = 3L)$n_grid, 3L)
 })
 
-test_that("the no-knee warning says the sample has no break, not that cier failed", {
-  # The reason phrase is what cier_screen() prints in $unresolved, so it is the sentence
-  # a user actually reads when the rule declines.
-  w <- tryCatch(resolve_kneedle_cutoff(as.numeric(1:50)),
-                cier_warning_insufficient_items = function(w) w)
-  msg <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_message(w)))
-  expect_match(msg, "no knee clears the sensitivity margin", fixed = TRUE)
-  expect_match(msg, "finding about the sample", fixed = TRUE)
-  expect_identical(cier_condition_data(w)$reason,
-                   "no knee clears the sensitivity margin")
-})
 
 test_that("resolve_kneedle_cutoff warns but resolves when the knee flags a majority", {
   # Shared with chord: a knee at or below the careful bulk of a bimodal sample flags a
@@ -295,39 +267,4 @@ test_that("resolve_kneedle_cutoff warns but resolves when the knee flags a major
                 cier_warning_saturated_cutoff = function(w) w)
   msg <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_message(w)))
   expect_match(msg, "The Kneedle knee", fixed = TRUE)
-})
-
-test_that("kneedle cuts a real index through a spec, recording grid and provenance", {
-  resp <- as.matrix(bfi_careless[seq_len(200L), 1:44])
-  storage.mode(resp) <- "double"
-  out <- suppressWarnings(
-    cier_lazr(resp, cutoff = cier_cutoff("kneedle", spar = 0.05, grid = "unique"))
-  )
-  expect_identical(out$cutoff_method, "kneedle")
-  expect_true(is.na(out$cutoff_rate))            # the rule reads a shape, not a level
-  expect_identical(out$grid, "unique")
-  expect_identical(out$n_grid, length(unique(out$value[is.finite(out$value)])))
-  # The spec path reaches the same number as the resolver called directly.
-  direct <- suppressWarnings(
-    resolve_kneedle_cutoff(out$value, spar = 0.05, grid = "unique")
-  )
-  expect_identical(out$cutoff, direct$cutoff)
-  expect_identical(out$flagged,
-                   apply_flag(out$value, out$cutoff, "upper", out$tie))
-})
-
-test_that("kneedle is refused on a lower-tail index, and its knobs are validated", {
-  resp <- as.matrix(bfi_careless[seq_len(60L), 1:44])
-  storage.mode(resp) <- "double"
-  # Declared an upper-tail rule, like chord: on the lower tail the knee would sit at the
-  # far end of the curve from the respondents being flagged.
-  expect_error(cier_irv(resp, cutoff = cier_cutoff("kneedle")),
-               class = "cier_error_input")
-  # A negative sensitivity would invert the rule; an unknown curve shape is not a shape.
-  expect_error(cier_cutoff("kneedle", S = -1), class = "cier_error_input")
-  expect_error(cier_cutoff("kneedle", curve = "wiggly"), class = "cier_error_input")
-  expect_error(cier_cutoff("kneedle", spar = Inf), class = "cier_error_input")
-  # ... and a level of any name, since the rule reads the shape of the scores.
-  expect_error(cier_cutoff("kneedle", share = 0.05), class = "cier_error_input")
-  expect_identical(cier_cutoff("kneedle", S = 2)$params$S, 2)
 })

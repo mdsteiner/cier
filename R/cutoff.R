@@ -1,19 +1,20 @@
-# The cutoff -> flag -> assemble tail of the percentile indices: resolve_cutoff() turns
-# index values into one numeric cutoff, apply_flag() into logical flags,
-# resolve_index_cutoff() composes both with new_cier_index().
+# The cutoff -> flag tail: resolve_cutoff() turns a score vector into one numeric cutoff,
+# apply_flag() turns that cutoff into logical flags. They are two steps and stay two --
+# scoring and cutting are separate decisions taken by separate verbs, so nothing here
+# assembles a record or reads one.
 #
-# These resolvers TRUST their inputs (the wrapper validated the rate and literal
-# `cutoff`; method/direction come from the method spec). The only conditions are the
-# runtime abstention (cier_warning_insufficient_items; cutoff is NA_real_, so every
-# flag is NA) and the saturation diagnostic (cier_warning_saturated_cutoff; warns but
-# resolves).
+# These resolvers TRUST their inputs (the caller validated the rate and literal `cutoff`;
+# method/direction come from the method spec). The only conditions are the runtime
+# abstention (cier_warning_insufficient_items; cutoff is NA_real_, so every flag is NA)
+# and the saturation diagnostic (cier_warning_saturated_cutoff; warns but resolves).
 #
 # PAYLOAD CONTRACT -- every cier_warning_insufficient_items raised anywhere in the package
 # (here, the person-fit null resolvers, warn_no_pairs) must carry `reason`: a short lower-
-# case cause phrase, printed verbatim by cier_screen() as "* <method>: <reason>" and stored
-# in $unresolved. Add `n_used` / `n_required` only when the cause IS a score count, since
-# print renders them as "(n_used available, n_required needed)" beside the reason. Omitting
-# `reason` is not an error -- it silently degrades to a generic string.
+# case cause phrase, rendered as "<method>: <reason>". A warning naming SEVERAL methods
+# carries one phrase per method, aligned with `method`; every other raiser carries one.
+# Add `n_used` / `n_required` only when the cause IS a score count, since it renders as
+# "(n_used available, n_required needed)" beside the reason. Omitting `reason` is not an
+# error -- it silently degrades to a generic string.
 
 # Finite scores a `share` tail needs before a percentile cutoff exists. Vectorised over
 # `share`, because cier_prepare() asks it of a whole grid of review budgets before any score
@@ -40,9 +41,9 @@ resolve_percentile_cutoff <- function(values, direction, share, call) {
          finite score{?s} (at least {min_n} are needed for a {share} tail).",
         "i" = "Returning {.val NA} as the cutoff; no respondent is evaluated \\
                against it, so every flag is {.val NA}."),
-      # `reason` is the short machine-readable cause cier_screen() records in
-      # $unresolved; `status` is the same cause in the selector's declared abstention
-      # vocabulary (cier_cutoff_specs()$abstains); the counts travel alongside them.
+      # `reason` is the short machine-readable cause a caller records beside the
+      # unresolved cutoff; `status` is the same cause in the selector's declared
+      # abstention vocabulary (cier_cutoff_specs()$abstains); the counts travel alongside.
       data = list(reason = "too few finite scores to cut the share tail",
                   status = "too_few_scores",
                   n_used = n_used, n_required = min_n, share = share), call = call
@@ -135,8 +136,8 @@ is_unset <- function(x) {
 
 # The realised-grid pair of a selector that walked no curve. One definition, because every
 # record carrying the pair -- a resolver's return, an abstention, a provenance record, a
-# spec for a selector with no curve -- has to agree on what "no grid" looks like, and
-# new_cier_index() rejects a half-filled one.
+# spec for a selector with no curve -- has to agree on what "no grid" looks like; a
+# half-filled pair would report a grid nobody walked.
 no_grid <- function() {
   list(grid = NA_character_, n_grid = NA_integer_)
 }
@@ -250,7 +251,7 @@ warn_saturated_cutoff <- function(cutoff, finite, direction, what, tie, call) {
 #
 #   * An iterative fit that exhausts its iteration budget has landed wherever the last
 #     sweep left it. That cutoff is a function of the budget rather than of the sample,
-#     so it is an abstention even where the study-side original substitutes the last
+#     so it is an abstention even where the published procedure substitutes the last
 #     iterate.
 #   * A rule looking for a boundary between two fitted components must abstain when
 #     there is no boundary -- one component containing the other rather than sitting
@@ -289,7 +290,7 @@ has_engine <- function(pkg) {
 }
 
 # The one warning an abstaining selector owes the user. Each selector supplies only its
-# own `cause` -- `reason`, the short phrase cier_screen() prints in $unresolved; `hint`,
+# own `cause` -- `reason`, the short phrase printed beside an unresolved cutoff; `hint`,
 # the sentence explaining it; and `count`, the pair of counts to render beside it when
 # the cause IS a count (see the payload contract at the top of this file) -- so the
 # message shape, the `status` the registry validates, and the payload keys are written
@@ -621,16 +622,15 @@ spec_cutoff_record <- function(resolved, spec, spec_row) {
 }
 
 # The comparator a resolved spec asks for, or the package default when it names none
-# (and when there was no spec at all). For the wrappers that flag outside
-# resolve_index_cutoff().
+# (and when there was no spec at all).
 resolved_tie <- function(resolved) {
   resolved$tie %||% cier_flag_ties()[[1L]]
 }
 
-# The comparator a (direction, tie) pair flags with: `fn` applies it, `symbol` is how
-# print / summary render it. One row per pair, each pairing the operator with its own
-# rendering, so the flags and the sentence describing them cannot drift apart. A missing
-# `tie` (a hand-built cier_index) reads as the default, "inclusive".
+# The comparator a (direction, tie) pair flags with: `fn` applies it, `symbol` is how it
+# is rendered. One row per pair, each pairing the operator with its own rendering, so the
+# flags and the sentence describing them cannot drift apart. An unset `tie` reads as the
+# default, "inclusive".
 flag_comparator <- function(direction, tie) {
   strict <- identical(tie, "strict")
   if (identical(direction, "upper")) {
@@ -645,10 +645,11 @@ flag_comparator <- function(direction, tie) {
 # respondent sitting exactly on it, `"strict"` does not. Returns a logical vector the
 # length of `values`. NA values are never flagged.
 #
-# An NA cutoff -- the resolver abstained -- leaves every flag NA, not FALSE: nobody was
-# evaluated, and an all-FALSE vector is indistinguishable from "evaluated everyone,
-# flagged nobody". The two are told apart by `cutoff_method` (an abstaining resolver
-# keeps its provenance), never by the flags.
+# THIS IS THE ONLY PRODUCER OF FLAGS in the package, which is what keeps the abstention
+# doctrine in one place. An NA cutoff -- the resolver abstained -- leaves every flag NA,
+# not FALSE: nobody was evaluated, and an all-FALSE vector is indistinguishable from
+# "evaluated everyone, flagged nobody". The two are told apart by the provenance recorded
+# beside the cutoff, never by the flags.
 apply_flag <- function(values, cutoff, direction, tie = cier_flag_ties()[[1L]],
                        call = rlang::caller_env()) {
   check_choice(direction, "direction", cier_flag_directions(), call = call)
@@ -660,111 +661,11 @@ apply_flag <- function(values, cutoff, direction, tie = cier_flag_ties()[[1L]],
   !is.na(values) & comparator(values, cutoff)
 }
 
-# Score-only mode: `cutoff = "none"` asks an index for values and nothing else, so no
-# resolver runs. That is NOT an abstention. Both leave every flag NA -- nobody was
-# evaluated either way -- and the provenance is what separates them: "the cutoff could
-# not be resolved" keeps the strategy it tried (`cutoff_method` / `cutoff_rate` / `tie`),
-# score-only records none at all. cier_screen() tells the two apart the same way
-# (is_score_only), so an unrequested cutoff is never reported as unresolved.
-#
-# WHERE THE SENTINEL IS CAUGHT. A wrapper that assigns its cutoff to a local
-# (`cutoff_value` / `override`) returns via score_only_index() BEFORE that assignment, so
-# no numeric-typed local ever holds the string -- R would compare it silently rather than
-# error (`"none" <= 2` is FALSE). The wrappers that hand `cutoff` straight to
-# resolve_index_cutoff() are caught by its guard instead.
-cutoff_none <- function(cutoff) {
-  identical(cutoff, "none")
-}
-
-score_only_index <- function(value, row) {
-  new_cier_index(value, rep(NA, length(value)), row$method, NA_real_,
-                 row$flag_direction)
-}
-
-# The cutoff provenance record every cier_index carries: how the cutoff was cut, at what
-# rate, and off which sorted curve. The grid pair defaults to NA because only a selector
-# that walks a curve has one to declare -- built here rather than inline so a wrapper
-# cannot hand new_cier_index() a record missing half of it.
+# The cutoff provenance record that travels with a resolved cutoff: how it was cut, at
+# what rate, and off which sorted curve. The grid pair defaults to NA because only a
+# selector that walks a curve has one to declare -- built here rather than inline so a
+# caller cannot assemble a record missing half of it.
 cutoff_provenance <- function(method, rate, grid = no_grid()$grid,
                               n_grid = no_grid()$n_grid) {
   list(method = method, rate = rate, grid = grid, n_grid = n_grid)
-}
-
-# The provenance of a wrapper's own cutoff: a literal `cutoff` override is "literal" (no
-# rate), otherwise the index's default strategy + rate. Neither walks a curve.
-index_provenance <- function(cutoff, default_method, default_rate) {
-  if (!is.null(cutoff)) {
-    cutoff_provenance("literal", NA_real_)
-  } else {
-    cutoff_provenance(default_method, default_rate)
-  }
-}
-
-# Assemble a cier_index for a wrapper that resolved its own cutoff: derive the
-# provenance (literal override vs default strategy) and construct. `provenance` is the
-# already-derived pair a caller that cut some other way supplies -- a cier_cutoff_spec,
-# or one of the override resolvers -- and wins over the derivation.
-new_cier_index_provenance <- function(value, flagged, method, cutoff_value,
-                                      direction, cutoff, default_method,
-                                      default_rate, tie = cier_flag_ties()[[1L]],
-                                      provenance = NULL) {
-  prov <- provenance %||% index_provenance(cutoff, default_method, default_rate)
-  new_cier_index(value, flagged, method, cutoff_value, direction,
-                 cutoff_method = prov$method, cutoff_rate = prov$rate, tie = tie,
-                 grid = prov$grid, n_grid = prov$n_grid)
-}
-
-# Flag via apply_flag() then assemble with provenance: the shared flag -> assemble tail
-# of the wrappers that resolve their own cutoff. (cier_page_time and cier_attention keep
-# an explicit apply_flag(): their all-flagged warning reads `flagged` before assembly.)
-flag_and_assemble <- function(value, cutoff_value, row, cutoff,
-                              default_method, default_rate, tie = cier_flag_ties()[[1L]],
-                              provenance = NULL, call = rlang::caller_env()) {
-  # Backstop only: every wrapper reaching here already returned on `cutoff = "none"`.
-  if (cutoff_none(cutoff)) {
-    return(score_only_index(value, row))
-  }
-  flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
-  new_cier_index_provenance(value, flagged, row$method, cutoff_value,
-                            row$flag_direction, cutoff, default_method,
-                            default_rate, tie = tie, provenance = provenance)
-}
-
-# Resolve the cutoff and assemble the cier_index for a percentile index -- the shared
-# cutoff -> flag -> assemble tail of cier_irv, cier_even_odd, cier_person_total,
-# cier_personal_reliability. A `cier_cutoff_spec` cuts by the rule it names, a literal
-# `cutoff` passes through verbatim, otherwise the empirical percentile cuts a `share`
-# tail. `provenance` optionally overrides the recorded label/rate (total_time / lazr
-# pass it for their median-relative / chord overrides, which arrive as `cutoff`);
-# `bridges` carries the index-bound resolvers a spec may name (see spec_cutoff).
-resolve_index_cutoff <- function(value, row, share, cutoff, provenance = NULL,
-                                 tie = cier_flag_ties()[[1L]], bridges = list(),
-                                 call = rlang::caller_env()) {
-  # Score-only for the wrappers that pass `cutoff` straight through (irv, even-odd,
-  # person-total, personal reliability, psychsyn, psychant, autocorrelation); the rest
-  # return before they assign a cutoff local.
-  if (cutoff_none(cutoff)) {
-    return(score_only_index(value, row))
-  }
-  resolved <- spec_cutoff(cutoff, value, row, bridges, call = call)
-  if (!is.null(resolved)) {
-    # A spec carries its own comparator; an unset one leaves the index's default.
-    cutoff_value <- resolved$cutoff
-    provenance <- resolved$provenance
-    tie <- resolved$tie %||% tie
-  } else {
-    rate <- if (is.null(share)) row$default_cutoff_value else share
-    cutoff_value <- if (!is.null(cutoff)) {
-      cutoff
-    } else {
-      resolve_cutoff(values = value, direction = row$flag_direction,
-                     method = row$default_cutoff_method, share = rate, call = call)
-    }
-    provenance <- provenance %||%
-      index_provenance(cutoff, row$default_cutoff_method, rate)
-  }
-  flagged <- apply_flag(value, cutoff_value, row$flag_direction, tie, call = call)
-  new_cier_index(value, flagged, row$method, cutoff_value, row$flag_direction,
-                 cutoff_method = provenance$method, cutoff_rate = provenance$rate,
-                 tie = tie, grid = provenance$grid, n_grid = provenance$n_grid)
 }

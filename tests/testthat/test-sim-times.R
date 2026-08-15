@@ -241,21 +241,26 @@ test_that("default timing is page-flaggable and lands in the published AUC band"
   #   (a) total-time rank-AUC inside the published [.66, .92] band -- never 1.0
   #       (overlap is by construction; a perfectly separable simulator is wrong by
   #       spec);
-  #   (b) the cited Bowling et al. (2023) 2 s/item page rule -- the shipped
-  #       cier_page_time() default -- flags at least half the careless rows (the
-  #       archive's mu_car = log(4) flagged essentially none);
+  #   (b) the cited Bowling et al. (2023) 2 s/item page rule -- the rapid-page
+  #       score's default -- flags at least half the careless rows (the archive's
+  #       mu_car = log(4) flagged essentially none);
   #   (c) attentive rows keep a real but bounded false-flag rate (<= 0.25).
   items <- data.frame(scale = rep(c("E", "A", "C", "N"), each = 5L), max = 5)
   sim <- cier_simulate(4000L, items, prevalence = 0.5,
                        patterns = c(random = 1), seed = 20260612L)
   careless <- sim$truth$careless
-  total <- cier_total_time(sim$seconds)
-  auc <- ref_rank_auc(-total$value, careless)             # lower totals flag
+  scored <- suppressWarnings(cier_score(
+    sim$responses, sim$items, methods = c("cier_total_time", "cier_page_time"),
+    seconds = sim$seconds, page_seconds = sim$page_seconds,
+    items_per_page = sim$items_per_page
+  ))
+  auc <- ref_rank_auc(-scored$value[, "cier_total_time"], careless)  # lower flags
   expect_gte(auc, 0.66)
   expect_lte(auc, 0.92)
-  page <- cier_page_time(sim$page_seconds, sim$items_per_page)
-  sensitivity <- mean(page$flagged[careless])
-  false_flag <- mean(page$flagged[!careless])
+  # The rule is a count of rapid pages, so "flagged" is at least one of them.
+  rapid <- scored$value[, "cier_page_time"] >= 1
+  sensitivity <- mean(rapid[careless])
+  false_flag <- mean(rapid[!careless])
   expect_gte(sensitivity, 0.5)
   expect_lte(false_flag, 0.25)
   expect_gt(sensitivity, false_flag)                      # the rule is informative

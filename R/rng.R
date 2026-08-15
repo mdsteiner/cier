@@ -26,14 +26,13 @@ with_local_seed <- function(seed, fn) {
   fn()
 }
 
-# ---- Per-index substreams ---------------------------------------------------
+# ---- Substreams -------------------------------------------------------------
 #
-# One seed covering a battery must not put its members on ONE sequential stream: they would
-# draw in run order, so dropping an index moves every later member's draws and with them its
-# cutoff -- two runs of the same package version, differing only in which indices were asked
-# for, would disagree. Each member instead gets a substream derived from (seed, method id)
-# alone: independent of run order, of which other members ran, and of how many draws anything
-# else made.
+# One seed covering several stochastic pieces must not put them on ONE sequential stream:
+# they would draw in run order, so dropping one moves every later one's draws. Each instead
+# gets a substream derived from (seed, key) alone: independent of run order, of which other
+# pieces ran, and of how many draws anything else made. The scoring verb splices one per
+# method (splice_stream_seeds); a generated administration order takes its own.
 
 # Exact 32-bit multiply in doubles. A 16-bit split keeps every partial product below 2^48,
 # where a double is still an exact integer; a plain a * b would lose bits past 2^53. Both
@@ -66,21 +65,4 @@ derive_stream_seed <- function(seed, key) {
   x <- mul32(xor32(x, x %/% 65536), 2246822519)
   x <- xor32(x, x %/% 8192)
   1 + x %% 2147483647
-}
-
-# Give each of `methods` its own substream off `seed`, spliced into that index's `control`
-# entry. An explicit per-index `seed` wins, and an index with no `seed` argument is left
-# alone. A NULL `seed` splices nothing: there is no reproducible run to protect.
-splice_stream_seeds <- function(control, methods, seed) {
-  if (is.null(seed)) {
-    return(control)
-  }
-  for (m in methods) {
-    if (!is.null(control[[m]]$seed) ||
-          !"seed" %in% names(formals(match.fun(m)))) {
-      next
-    }
-    control[[m]] <- c(control[[m]], list(seed = derive_stream_seed(seed, m)))
-  }
-  control
 }

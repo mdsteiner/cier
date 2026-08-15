@@ -1,5 +1,5 @@
 # Coercers / validators for user response payloads (response matrix, completion-time
-# vector and matrix, attention-check pass-sets). Abort with `cier_error_input` on bad
+# vector and matrix). Abort with `cier_error_input` on bad
 # input; return the coerced payload on success. Scalar / argument validators are in
 # R/checks-args.R; `items`-frame validators in R/checks-items.R.
 
@@ -165,69 +165,6 @@ check_items_per_page <- function(items_per_page, n_pages,
     )
   }
   as.integer(items_per_page)
-}
-
-# Validate cier_attention's per-check pass-set spec: a positional list, one element per
-# column of `checks` (pass[[j]] applies to column j). Each pass-set must be a non-empty
-# vector of finite passing values (an empty set would fail everyone). A named pass is
-# cross-checked against check_names (see check_pass_alignment).
-check_pass <- function(pass, n_checks, check_names = NULL, arg = "pass",
-                       call = rlang::caller_env()) {
-  if (!is.list(pass) || length(pass) != n_checks) {
-    cier_abort(
-      "cier_error_input",
-      c("{.arg {arg}} must be a list with one pass-set per check column.",
-        "x" = "Need a length-{n_checks} list (one element per column of \\
-               {.arg checks})."),
-      data = list(arg = arg, expected = n_checks), call = call
-    )
-  }
-  ok <- all(vapply(
-    pass,
-    function(p) is.numeric(p) && length(p) >= 1L && all(is.finite(p)),
-    logical(1L)
-  ))
-  if (!ok) {
-    cier_abort(
-      "cier_error_input",
-      c("Each {.arg {arg}} element must be a non-empty vector of finite \\
-         passing values.",
-        "i" = "{.arg {arg}}[[j]] lists the value(s) that pass check j; an \\
-               answered response outside it is a failure."),
-      data = list(arg = arg), call = call
-    )
-  }
-  check_pass_alignment(pass, check_names, arg, call)
-  pass
-}
-
-# Cross-check a named `pass` against the columns of `checks`. `pass` binds by position
-# (pass[[j]] -> column j), not by name, so names in a different order would silently score
-# the wrong column. Engages only when a `pass` name matches a column; then the names must
-# equal the column names position by position, else abort (no auto-reorder). Decorative
-# labels referencing no column are ignored.
-check_pass_alignment <- function(pass, check_names, arg, call) {
-  pn <- names(pass)
-  references_columns <- !is.null(pn) && !is.null(check_names) &&
-    any(nzchar(pn)) && any(pn %in% check_names)
-  if (!references_columns) {
-    return(invisible(NULL))
-  }
-  mism <- which(is.na(pn) | is.na(check_names) | pn != check_names)
-  if (length(mism) > 0L) {
-    cier_abort(
-      "cier_error_input",
-      c("{.arg {arg}} names do not match the columns of {.arg checks}.",
-        "x" = "Mismatch at {cli::qty(length(mism))}position{?s} {.val {mism}}: \\
-               {.arg {arg}} {.val {pn[mism]}} vs {.arg checks} \\
-               {.val {check_names[mism]}}.",
-        "i" = "{.arg {arg}} binds to {.arg checks} by position, not by name. \\
-               Order {.arg {arg}} to match the columns (same order), or drop \\
-               the names."),
-      data = list(arg = arg, observed = mism), call = call
-    )
-  }
-  invisible(NULL)
 }
 
 # Require integer-coded responses: every non-NA value must be whole. cier_lazr scores a

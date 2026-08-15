@@ -81,11 +81,12 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #' attention checks -- in which a known share of respondents answer carelessly
 #' with a known pattern, extent, and onset. Attentive responses come from a
 #' graded response model over the scales in `items`; careless rows are overwritten
-#' on their planted span and answer faster there. The returned object feeds the
-#' shipped indices directly: `cier_screen(x$responses, x$items)`,
-#' [cier_total_time()]`(x$seconds)`,
-#' [cier_page_time()]`(x$page_seconds, x$items_per_page)`, and
-#' [cier_attention()]`(x$checks, x$pass)`, each scored against `x$truth`.
+#' on their planted span and answer faster there. The returned object feeds
+#' [cier_score()] directly:
+#' `cier_score(x$responses, x$items, seconds = x$seconds, page_seconds = x$page_seconds,
+#' items_per_page = x$items_per_page)`, scored against `x$truth`. The attention checks in
+#' `x$checks` are yours to score with your own rule -- most instruments carry several and
+#' combine them their own way, which no single index can express.
 #'
 #' @details
 #' **Scope.** For power analysis, study design, method comparison on planted patterns,
@@ -100,7 +101,7 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #' indices reverse-score internally from `items`. Thresholds come from `marginals` (presets or
 #' probability vectors; default `"peaked"`, an as-clicked target) or raw `thresholds`
 #' (mutually exclusive). Default loadings can leave synonym / antonym pairs below
-#' [cier_psychsyn()] / [cier_psychant()]'s `critical_r`; raise `loadings` toward 0.8 or lower
+#' [cier_psychsyn] / [cier_psychant]'s `critical_r`; raise `loadings` toward 0.8 or lower
 #' `critical_r`.
 #'
 #' **Patterns.** `patterns` weights the eight styles: `random`, `straightline`, `midpoint`,
@@ -250,18 +251,17 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #' Identifying the onset of careless responding. *arXiv:2303.07167*.
 #' \doi{10.48550/arXiv.2303.07167}
 #'
-#' @seealso [cier_screen()] to score the responses; [cier_total_time()],
-#'   [cier_page_time()], [cier_attention()] for the timing and direct slots.
+#' @seealso [cier_score()] to score the responses, [cier_total_time] and
+#'   [cier_page_time] for the timing slots.
 #' @export
 #' @examples
 #' items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
 #' sim <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026)
 #' sim
 #'
-#' # Score planted rows with a content index and the timing family.
-#' table(flagged = cier_longstring(sim$responses)$flagged,
-#'       truth = sim$truth$careless)
-#' cier_total_time(sim$seconds)
+#' # Score the planted rows against the truth the generator recorded.
+#' scores <- cier_score(sim$responses, sim$items, seconds = sim$seconds)
+#' tapply(scores$value[, "cier_longstring"], sim$truth$careless, median)
 cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                           pattern_params = list(), prop_partial = 0,
                           prop_temporary = 0, prop_speeded = 1,

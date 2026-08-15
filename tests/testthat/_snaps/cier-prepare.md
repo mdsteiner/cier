@@ -4,12 +4,11 @@
       print(cier_prepare(responses, mixed_items()))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 11 of 15, over 120 respondents x 44 items.
+      Indices this data can support: 11 of 14, over 120 respondents x 44 items.
         cier_gnormed               no -- mixed response-category counts (Gnormed
                                          scores a single Ncat)
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 71 cells over 11 indices.
         11 eligible, 8 ruled out, 52 undecided.
@@ -73,10 +72,9 @@
       print(cier_prepare(prep_responses(), prep_items()))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 12 of 15, over 394 respondents x 44 items.
+      Indices this data can support: 12 of 14, over 394 respondents x 44 items.
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 79 cells over 12 indices.
         15 eligible, 0 ruled out, 64 undecided.
@@ -122,7 +120,7 @@
       Presentation was randomised and not recorded, so the indices that read the
         response sequence cannot be scored on this data at all.
       
-      Indices this data can support: 9 of 15, over 120 respondents x 44 items.
+      Indices this data can support: 9 of 14, over 120 respondents x 44 items.
         cier_longstring            no -- administration order randomised and not
                                          recorded (order = "lost")
         cier_autocorrelation       no -- administration order randomised and not
@@ -131,7 +129,6 @@
                                          recorded (order = "lost")
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 58 cells over 9 indices.
         10 eligible, 8 ruled out, 40 undecided.
@@ -169,14 +166,13 @@
       print(cier_prepare(prep_responses(1:120)))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 8 of 15, over 120 respondents x 44 items.
+      Indices this data can support: 8 of 14, over 120 respondents x 44 items.
         cier_even_odd              no -- needs item metadata (items = NULL)
         cier_personal_reliability  no -- needs item metadata (items = NULL)
         cier_gnormed               no -- needs item metadata (items = NULL)
         cier_ht                    no -- needs item metadata (items = NULL)
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 51 cells over 8 indices.
         7 eligible, 8 ruled out, 36 undecided.
@@ -223,10 +219,9 @@
       print(cier_prepare(holed, ordered))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 12 of 15, over 30 respondents x 44 items.
+      Indices this data can support: 12 of 14, over 30 respondents x 44 items.
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 79 cells over 12 indices.
         13 eligible, 8 ruled out, 58 undecided.
@@ -280,14 +275,13 @@
       print(cier_prepare(prep_responses(1:30), prep_items()[1:5, ]))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 8 of 15, over 30 respondents x 44 items.
+      Indices this data can support: 8 of 14, over 30 respondents x 44 items.
         cier_even_odd              no -- item metadata has 5 rows for 44 items
         cier_personal_reliability  no -- item metadata has 5 rows for 44 items
         cier_gnormed               no -- item metadata has 5 rows for 44 items
         cier_ht                    no -- item metadata has 5 rows for 44 items
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
         Fix the `items` frame before scoring: an index blocked by metadata raises a
           typed error rather than being skipped.
       

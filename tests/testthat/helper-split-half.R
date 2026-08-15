@@ -35,39 +35,33 @@ prescore <- function(x, items) {
 
 # Shared input-validation contract for the split-half consistency indices
 # (cier_even_odd, cier_personal_reliability): both reject the same bad scale structure
-# / items frame / payload and the same malformed share / cutoff overrides (a value is a
-# [-1, 1] correlation), the rejection firing before any scoring (so resample / seed do
-# not matter and need not be passed). Each test passes its own wrapper; the fixtures
-# are built inline (rand_matrix is file-local) and any valid-shaped numeric matrix
-# triggers the error paths under test.
-expect_split_half_input_rejected <- function(fn) {
+# A malformed `items` frame or response payload is a typed input error, fired before any
+# scoring. Each test passes its own method id; the fixtures are built inline and any
+# valid-shaped numeric matrix reaches the error paths under test.
+#
+# The single-scale case is NOT here: an instrument that really does administer one
+# undifferentiated pool is a design property rather than a mistake, so it abstains with
+# a reason instead of raising.
+expect_split_half_input_rejected <- function(method) {
   it  <- blocked_items(3L, 4L, reverse_keyed = FALSE)             # 3 scales, 12 items
   x12 <- matrix(as.double(rep_len(1:5, 120L)), nrow = 10L, ncol = 12L)
-  # Structural: fewer than two scales, missing / misaligned items, non-numeric payload.
-  it_one <- data.frame(scale = rep("A", 4L), reverse_keyed = FALSE, max = 5L)
-  x_two  <- matrix(c(1, 2, 3, 4, 5, 4, 3, 2), nrow = 2L, byrow = TRUE)
-  storage.mode(x_two) <- "double"
-  expect_error(fn(x_two, it_one), class = "cier_error_input")
   it_noscale <- it
   it_noscale$scale <- NULL
-  expect_error(fn(x12, it_noscale), class = "cier_error_input")
-  expect_error(fn(matrix(as.double(rep_len(1:5, 50L)), 5L, 10L), it),  # 10 cols vs 12
+  expect_error(score_of(method, x12, it_noscale), class = "cier_error_input")
+  expect_error(score_of(method, matrix(as.double(rep_len(1:5, 50L)), 5L, 10L), it),
+               class = "cier_error_input")                        # 10 cols vs 12
+  expect_error(score_of(method, 1:10, it), class = "cier_error_input")
+  expect_error(score_of(method, matrix(letters[1:12], nrow = 1L), it),
                class = "cier_error_input")
-  expect_error(fn(1:10, it), class = "cier_error_input")
-  expect_error(fn(matrix(letters[1:12], nrow = 1L), it), class = "cier_error_input")
-  # Overrides: share outside (0, 1) / non-scalar / non-numeric; cutoff outside [-1, 1] /
-  # non-scalar / non-numeric; and share + cutoff supplied together.
-  expect_error(fn(x12, it, share = 0), class = "cier_error_input")
-  expect_error(fn(x12, it, share = 1), class = "cier_error_input")
-  expect_error(fn(x12, it, share = -0.1), class = "cier_error_input")
-  expect_error(fn(x12, it, share = NA_real_), class = "cier_error_input")
-  expect_error(fn(x12, it, share = c(0.05, 0.1)), class = "cier_error_input")
-  expect_error(fn(x12, it, share = "x"), class = "cier_error_input")
-  expect_error(fn(x12, it, cutoff = c(0.5, 1)), class = "cier_error_input")
-  expect_error(fn(x12, it, cutoff = NA_real_), class = "cier_error_input")
-  expect_error(fn(x12, it, cutoff = "x"), class = "cier_error_input")
-  expect_error(fn(x12, it, cutoff = -1.5), class = "cier_error_input")
-  expect_error(fn(x12, it, cutoff = 1.5), class = "cier_error_input")
-  expect_error(fn(x12, it, share = 0.1, cutoff = 0.5), class = "cier_error_input")
+  invisible(NULL)
+}
+
+# A single-scale instrument abstains for everyone, with the reason naming the scale count.
+expect_single_scale_abstains <- function(method) {
+  it_one <- data.frame(scale = rep("A", 4L), reverse_keyed = FALSE, max = 5L)
+  x <- matrix(as.double(rep_len(1:5, 40L)), nrow = 10L, ncol = 4L)
+  out <- suppressWarnings(score_of(method, x, it_one))
+  expect_true(all(is.na(out$value)))
+  expect_match(out$reason[[1L]], "scale")
   invisible(NULL)
 }

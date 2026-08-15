@@ -5,7 +5,7 @@
 # an uninstalled package is a reason not to evaluate anyone, never an error. A missing
 # engine is an `engine_unavailable` abstention with an NA cutoff and NA flags, the
 # degenerate-data abstentions still come out under their own names because they run BEFORE
-# the engine guard, and cier_screen() still returns a screen.
+# the engine guard.
 #
 # The tier is driven off `cier_cutoff_specs()$engine`, so a selector added with an engine
 # is covered here the day it lands rather than the day someone remembers to add it. Two
@@ -114,29 +114,4 @@ test_that("the registry declares an engine exactly where a selector can abstain 
   bad$abstains[bad$method == "max_gap"] <-
     paste0(bad$abstains[bad$method == "max_gap"], ";engine_unavailable")
   expect_error(validate_cier_cutoff_specs(bad), class = "cier_error_state")
-})
-
-test_that("a screen survives an installation with none of the engines", {
-  # End to end: a battery-wide spec naming an engine-backed rule leaves every index
-  # unresolved rather than aborting the screen, and says so once per index.
-  resp <- as.matrix(bfi_careless[seq_len(150L), 1:44])
-  storage.mode(resp) <- "double"
-  nm <- names(bfi_careless)[1:44]
-  items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
-                      reverse_keyed = grepl("_R$", nm), max = 5L,
-                      stringsAsFactors = FALSE)
-  local_mocked_bindings(has_engine = function(pkg) FALSE)
-  local_engines_trapped()
-  screen <- suppressWarnings(
-    cier_screen(resp, items, methods = c("cier_lazr", "cier_longstring"), seed = 1,
-                cutoff = cier_cutoff("adjbox"))
-  )
-  expect_s3_class(screen, "cier_screen")
-  for (index in screen$indices) {
-    expect_identical(index$cutoff, NA_real_)
-    expect_identical(index$cutoff_method, "adjbox") # the strategy it TRIED is kept
-    expect_true(all(is.na(index$flagged)))
-    expect_false(is_score_only(index))
-  }
-  expect_true(all(c("cier_lazr", "cier_longstring") %in% screen$unresolved$method))
 })

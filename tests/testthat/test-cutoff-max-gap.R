@@ -153,23 +153,6 @@ test_that("resolve_max_gap_cutoff warns with the declared status on each abstent
   }
 })
 
-test_that("max_gap cuts either tail through a spec, and records grid provenance", {
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  upper <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("max_gap")))
-  lower <- suppressWarnings(cier_irv(resp, cutoff = cier_cutoff("max_gap")))
-  for (out in list(upper, lower)) {
-    expect_identical(out$cutoff_method, "max_gap")
-    expect_true(is.na(out$cutoff_rate))
-    expect_identical(out$grid, "all")
-    expect_identical(out$n_grid, sum(is.finite(out$value)))
-  }
-  # On this sample the detached group the rule is built to find really is there: the 18
-  # perfect straightliners sit ten longest-string points clear of everyone else.
-  ls <- suppressWarnings(cier_longstring(resp, cutoff = cier_cutoff("max_gap")))
-  expect_identical(ls$cutoff, 39)
-  expect_identical(sum(ls$flagged, na.rm = TRUE), 18L)
-})
 
 test_that("region is validated as a fraction, not smuggled in as a rate", {
   expect_error(cier_cutoff("max_gap", share = 0.05), class = "cier_error_input")

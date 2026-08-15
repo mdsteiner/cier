@@ -1,6 +1,9 @@
-# Attention-check kernel for cier_simulate(). Builds a checks matrix + pass-set list shaped
-# for cier_attention(checks, pass): each check is a five-point instructed item whose single
-# passing value travels in `pass`. Careless rows fail each check with p_fail_careless,
+# Attention-check kernel for cier_simulate(). Builds a checks matrix plus the pass-set
+# list that says which value passes each one, so a caller can apply their OWN rule for
+# combining them -- cier scores no direct attention-check index, because instruments
+# carry several checks and combine them in ways one index cannot express. Each check is a
+# five-point instructed item whose single passing value travels in `pass`. Careless rows
+# fail each check with p_fail_careless,
 # attentive rows with p_fail_attentive, so the failed-check count across several checks
 # separates the groups. Frozen draw order per check (RNG reproducibility): key, then n
 # failure draws, then one non-key value per failing row; n_checks = 0 draws nothing.

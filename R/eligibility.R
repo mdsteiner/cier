@@ -47,7 +47,7 @@
 # quantisation lattice, so a "knee" is a tie-block artefact rather than a break in the
 # data, and the widest spacing is a multiple of the lattice step rather than a space the
 # careless left behind them. Conformal survives there precisely because it is rank-based,
-# and that is a finding rather than a footnote. Measured across the study corpus: longest
+# and that is a finding rather than a footnote. Measured across an archived corpus: longest
 # string takes 8 to 45 distinct values where every continuous index takes 317 to 2477.
 
 # rule -> the status a failure reports. Frozen, and deliberately reusing two statuses the
@@ -219,7 +219,7 @@ dimension_adequacy <- function(n = NULL, k = NULL, ratio = cier_dimension_ratio(
 
 # The rules one (index x selector) cell is subject to: the INDEX's -- what its score needs
 # from the design -- and the SELECTOR's -- what its cut needs from the score. Both come
-# off the registries, never a table here: study plan §D4's matrix reads as row constraints
+# off the registries, never a table here: the matrix reads as row constraints
 # times column constraints, and this is that product. Either side may be omitted to ask
 # about a whole row or column.
 cell_eligibility_rules <- function(index = NULL, selector = NULL) {

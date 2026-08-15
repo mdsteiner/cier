@@ -2,66 +2,36 @@
 % Please edit documentation in R/cier-flagged-cases.R
 \name{cier_flagged_cases}
 \alias{cier_flagged_cases}
-\alias{cier_flagged_cases.cier_index}
-\alias{cier_flagged_cases.cier_screen}
 \alias{cier_flagged_cases.default}
-\title{Extract the flagged respondents from a cier index or screen}
+\title{Extract the flagged respondents}
 \usage{
 cier_flagged_cases(x, ...)
-
-\method{cier_flagged_cases}{cier_index}(x, ...)
-
-\method{cier_flagged_cases}{cier_screen}(x, min_votes = 1L, ...)
 
 \method{cier_flagged_cases}{default}(x, ...)
 }
 \arguments{
-\item{x}{A \code{cier_index} (e.g. from \code{\link[=cier_irv]{cier_irv()}}) or a \code{\link[=cier_screen]{cier_screen()}}.}
+\item{x}{A flagging result.}
 
-\item{...}{Ignored.}
-
-\item{min_votes}{For a \code{cier_screen}, the minimum construct-votes a respondent
-must receive to be returned. Positive whole number, default \code{1}. Ignored for
-a single \code{cier_index}.}
+\item{...}{Passed to methods.}
 }
 \value{
-Integer vector of respondent row positions (ascending), \code{integer(0)}
-when none qualify.
+Integer vector of respondent row positions (ascending), \code{integer(0)} when none
+qualify.
 }
 \description{
-Returns the 1-based row positions (into the original \code{responses}) of the
-respondents a \code{cier_index} flagged, or -- for a \code{\link[=cier_screen]{cier_screen()}} -- of those
-flagged by at least \code{min_votes} \emph{constructs}.
+Returns the 1-based row positions -- into the response matrix the flags were produced
+from -- of the respondents a flagging result marked.
 }
 \details{
-For a single index, a respondent is flagged when their value falls past the
-cutoff; abstaining respondents (value \code{NA}) are never flagged. An index with no
-cutoff at all evaluated nobody, so it returns \code{integer(0)} however careless the
-sample is -- check \verb{$cutoff} before reading that as "nobody is careless"
-(\code{\link[=cier_screen]{cier_screen()}} lists such indices in \verb{$unresolved}).
-
-For a screen the threshold counts collapsed votes, not raw per-index flags:
-correlated indices sharing a construct count once. Two pairs fuse by default --
-even-odd + personal reliability into \code{consistency}, and longstring + IRV into
-\code{straightlining} -- so a straightliner both catch does not reach \code{min_votes = 2}
-on that pair alone. See \code{\link[=cier_screen]{cier_screen()}} for the grouping and how to override it.
-
-An abstaining vote is a no-vote, so a short result can mean the battery cleared
-those respondents or that it could not evaluate them. \verb{$evidence} is the
-per-respondent answer -- \code{n_eligible} votes able to fire, and a \code{status} that reads
-\code{"partial_evidence"} rather than cleared when too few could.
-}
-\examples{
-irv <- cier_irv(bfi_careless[, 1:44])
-head(cier_flagged_cases(irv))
-
-# `seed` fixes both randomised pieces (RPR, Gnormed's Monte-Carlo null).
-nm <- names(bfi_careless)[1:44]
-items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\\\1", nm),
-                    reverse_keyed = grepl("_R$", nm), max = 5L)
-screen <- cier_screen(bfi_careless[, 1:44], items, seed = 1)
-cier_flagged_cases(screen, min_votes = 3)
+A respondent who could not be evaluated is never returned, so a short result can mean
+the rule cleared those respondents or that nothing could speak to them. The two are
+different answers and the flagging result tells them apart; an empty result in
+particular is absent evidence, not evidence of attentiveness.
 }
 \seealso{
-\code{\link[=cier_screen]{cier_screen()}}, \code{\link[=cier_irv]{cier_irv()}}, \code{\link[=cier_longstring]{cier_longstring()}}
+Other orchestration:
+\code{\link[=cier_cutoff]{cier_cutoff()}},
+\code{\link[=cier_prepare]{cier_prepare()}},
+\code{\link[=cier_score]{cier_score()}}
 }
+\concept{orchestration}

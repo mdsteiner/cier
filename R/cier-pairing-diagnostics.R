@@ -75,11 +75,10 @@ inform_no_pairs <- function(strictest, strongest, antonym) {
   )
 }
 
-# Typed warning when an index call (cier_psychsyn / cier_psychant) discovers no qualifying
-# pairs, naming the cause (critical_r too strict for this inventory) and remedy that the
-# shared percentile abstention omits. Carries cier_warning_insufficient_items alongside
-# its own subclass so cier_screen()'s targeted muffler still silences it; a direct call
-# sees the actionable message.
+# Typed warning when a pairing index discovers no qualifying pairs, naming the cause
+# (critical_r too strict for this inventory) and the remedy. Returns the short cause
+# phrase, which is what the score record carries as the abstention reason -- the warning
+# and the recorded reason are then one derivation.
 warn_no_pairs <- function(pairing, critical_r, cor_mat,
                           call = rlang::caller_env()) {
   antonym <- identical(pairing, "ant")
@@ -96,34 +95,19 @@ warn_no_pairs <- function(pairing, critical_r, cor_mat,
     "Strongest in-tail inter-item r = {strongest_disp}. Lower {.arg critical_r}, \\
      or sweep candidate thresholds with {.fun cier_psychsyn_critval}."
   }
+  reason <- paste("no", noun, "pairs clear critical_r")
   cier_warn(
     c("cier_warning_no_pairs", "cier_warning_insufficient_items"),
     c("No {noun} pairs clear {.arg critical_r} = {critical_r}; every \\
        respondent abstains.",
       "i" = hint),
-    # `antonym` in the payload lets cier_screen's no-pairs note phrase the noun + sweep
-    # hint from the condition itself, without re-deriving the pairing; `reason` is the
-    # short cause it records in $unresolved.
-    data = list(reason = paste("no", noun, "pairs clear critical_r"),
-                critical_r = critical_r, strongest_r = strongest,
+    # `antonym` in the payload lets a caller phrase the noun and the sweep hint from the
+    # condition itself, without re-deriving the pairing.
+    data = list(reason = reason, critical_r = critical_r, strongest_r = strongest,
                 antonym = antonym, n_used = 0L),
     call = call
   )
-}
-
-# Shared cutoff tail for the two pair-based indices. With qualifying pairs it is the
-# ordinary percentile tail; with none it swaps the generic percentile abstention for the
-# actionable no-pairs warning above (muffling the redundant generic one).
-resolve_pair_index_cutoff <- function(value, row, share, cutoff, no_pairs,
-                                      pairing, critical_r, cor_mat, call) {
-  if (!no_pairs) {
-    return(resolve_index_cutoff(value, row, share, cutoff, call = call))
-  }
-  warn_no_pairs(pairing, critical_r, cor_mat, call = call)
-  withCallingHandlers(
-    resolve_index_cutoff(value, row, share, cutoff, call = call),
-    cier_warning_insufficient_items = function(w) invokeRestart("muffleWarning")
-  )
+  reason
 }
 
 # ---- Clean-reference pairing ------------------------------------------------
@@ -236,7 +220,7 @@ resolve_reference_mask <- function(reference, n, call) {
 
 #' List the synonym (or antonym) item pairs and their inter-item correlations
 #'
-#' Surfaces the whole-sample inter-item correlations that [cier_psychsyn()] (and the
+#' Surfaces the whole-sample inter-item correlations that [cier_psychsyn] (and the
 #' antonyms index) use to discover item pairs, so you can see which pairs qualify at a
 #' candidate `critical_r` -- or the full distribution -- and choose a threshold. On broad
 #' inventories the strongest correlations can fall below the default `0.60`, leaving no
@@ -245,7 +229,7 @@ resolve_reference_mask <- function(reference, n, call) {
 #' @details
 #' Pairs are the lower triangle of the whole-sample correlation matrix, each appearing once
 #' with the larger item index first (`item_i > item_j`). With `critical_r` set, the result
-#' is exactly the pairs [cier_psychsyn()] discovers from the whole sample at that threshold;
+#' is exactly the pairs [cier_psychsyn] discovers from the whole sample at that threshold;
 #' `critical_r = NULL` lists every non-missing pair. No `reference` argument, so to inspect a
 #' `cier_psychsyn(reference = ...)` run pass that subset/sample as `responses`. A constant
 #' (zero-variance) item is omitted; a threshold no pair clears returns a zero-row frame.
@@ -266,7 +250,7 @@ resolve_reference_mask <- function(reference, n, call) {
 #' Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 #' data. *Psychological Methods*, 17(3), 437–455. \doi{10.1037/a0028085}
 #'
-#' @seealso [cier_psychsyn_critval()] for the coverage sweep, [cier_psychsyn()] for the
+#' @seealso [cier_psychsyn_critval()] for the coverage sweep, [cier_psychsyn] for the
 #'   index.
 #' @family pairing diagnostics
 #' @export
@@ -287,7 +271,7 @@ cier_synonym_pairs <- function(responses, critical_r = NULL, antonym = FALSE) {
 #'
 #' Evaluates a grid of candidate `critical_r` values, reporting for each how many synonym
 #' (or antonym) item pairs qualify and how many respondents become scorable by
-#' [cier_psychsyn()]. Lowering `critical_r` admits more pairs, usually scoring more
+#' [cier_psychsyn]. Lowering `critical_r` admits more pairs, usually scoring more
 #' respondents at the cost of weaker pairs -- this table makes that trade legible.
 #'
 #' @details
@@ -318,7 +302,7 @@ cier_synonym_pairs <- function(responses, critical_r = NULL, antonym = FALSE) {
 #' Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 #' data. *Psychological Methods*, 17(3), 437–455. \doi{10.1037/a0028085}
 #'
-#' @seealso [cier_synonym_pairs()] to list the pairs themselves, [cier_psychsyn()] for
+#' @seealso [cier_synonym_pairs()] to list the pairs themselves, [cier_psychsyn] for
 #'   the index.
 #' @family pairing diagnostics
 #' @export

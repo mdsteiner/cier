@@ -1,13 +1,13 @@
 # Tests for the attention-check injection -- the direct half of cier_simulate().
-# Checks are generated OUTSIDE the response matrix, shaped exactly for the shipped
-# cier_attention(checks, pass) contract; failure is probabilistic on BOTH sides
-# (careless rows fail at p_fail_careless = 0.75, attentive at p_fail_attentive =
-# 0.05 -- documented conventions, not estimates), so neither group separates
-# perfectly.
+# Checks are generated OUTSIDE the response matrix, as a checks x pass pair a researcher
+# scores with their own rule: cier ships no attention-check index, because a direct check
+# is computed on the researcher's own data and usually combined with several others.
+# Failure is probabilistic on BOTH sides (careless rows fail at p_fail_careless = 0.75,
+# attentive at p_fail_attentive = 0.05 -- documented conventions, not estimates), so
+# neither group separates perfectly.
 #
-# Trust model: oracle-only. The oracle (ref-sim-times.R) re-derives the injection by
-# hand with a coordinated draw order; the deterministic p_fail edges are pinned
-# THROUGH the shipped cier_attention.
+# Trust model: oracle-only. The oracle (ref-sim-times.R) re-derives the injection by hand
+# with a coordinated draw order, including the deterministic p_fail = 0 / 1 edges.
 
 source(test_path("..", "reference", "ref-sim-times.R"))
 
@@ -17,23 +17,6 @@ source(test_path("..", "reference", "ref-sim-times.R"))
 
 # ---- Shape + membership contract --------------------------------------------
 
-test_that("checks and pass are shaped for cier_attention, values in 1..5", {
-  careless <- rep(c(TRUE, FALSE), c(10L, 30L))
-  out <- withr::with_seed(8L, sim_direct_checks(40L, careless, 3L))
-  expect_true(is.matrix(out$checks))
-  expect_identical(dim(out$checks), c(40L, 3L))
-  expect_true(is.integer(out$checks))
-  expect_true(all(out$checks >= 1L & out$checks <= 5L))
-  expect_true(is.list(out$pass))
-  expect_length(out$pass, 3L)
-  for (j in seq_len(3L)) {
-    expect_true(is.integer(out$pass[[j]]) && length(out$pass[[j]]) == 1L)
-    expect_true(out$pass[[j]] >= 1L && out$pass[[j]] <= 5L)
-  }
-  # consumable by the shipped wrapper as-is.
-  att <- cier_attention(out$checks, out$pass)
-  expect_length(att$value, 40L)
-})
 
 test_that("n_checks = 0 returns NULL slots and consumes no RNG", {
   out <- sim_direct_checks(5L, rep(FALSE, 5L), 0L)
@@ -69,35 +52,6 @@ test_that("oracle parity holds under overridden failure probabilities", {
                            p_fail_careless = 0.4, p_fail_attentive = 0.2)
   expect_identical(prod$checks, ref$checks)
   expect_identical(prod$pass, ref$pass)
-})
-
-# ---- Deterministic p_fail edges, pinned through cier_attention --------------
-
-test_that("p_fail 1 / 0 splits the groups exactly through cier_attention", {
-  careless <- rep(c(TRUE, FALSE), c(7L, 13L))
-  out <- withr::with_seed(
-    21L, sim_direct_checks(20L, careless, 3L,
-                           p_fail_careless = 1, p_fail_attentive = 0)
-  )
-  value <- cier_attention(out$checks, out$pass)$value
-  expect_true(all(value[careless] == 3))                  # every check failed
-  expect_true(all(value[!careless] == 0))                 # every check passed
-  # failure semantics: a failing response is never the key, a passing one is.
-  for (j in seq_len(3L)) {
-    expect_true(all(out$checks[careless, j] != out$pass[[j]]))
-    expect_true(all(out$checks[!careless, j] == out$pass[[j]]))
-  }
-})
-
-test_that("flipped edge: attentive can be forced to fail and careless to pass", {
-  careless <- rep(c(TRUE, FALSE), c(4L, 6L))
-  out <- withr::with_seed(
-    22L, sim_direct_checks(10L, careless, 2L,
-                           p_fail_careless = 0, p_fail_attentive = 1)
-  )
-  value <- cier_attention(out$checks, out$pass)$value
-  expect_true(all(value[careless] == 0))
-  expect_true(all(value[!careless] == 2))
 })
 
 # ---- Input validation --------------------------------------------------------

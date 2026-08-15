@@ -29,8 +29,8 @@ kernel_longstring <- function(responses) {
 # matrixStats::rowSds() shares stats::sd na.rm semantics: a row with fewer than two present
 # values yields NA (never NaN), so abstention falls out with no extra guard.
 kernel_irv <- function(responses) {
-  # unname(): rowSds carries input row names into the score; the cier_index value /
-  # flagged must be bare positional vectors.
+  # unname(): rowSds carries input row names into the score, and a kernel returns a bare
+  # positional vector -- the record names its own rows.
   unname(matrixStats::rowSds(responses, na.rm = TRUE))
 }
 

@@ -10,7 +10,7 @@
 # their chord rule after this paper; the two are different procedures, which is why cier
 # ships both under their own names.
 #
-# NO `concavity` ARGUMENT, deliberately -- the kneed port the study runs has one. cier
+# NO `concavity` ARGUMENT, deliberately, although the reference `kneed` port has one. cier
 # always sorts ascending, so the transform's "decreasing" readings describe a curve that
 # never arrives: both make the difference curve monotone by construction, and any local
 # maximum left in them is spline wiggle. Measured over 400 samples, they declared a knee
@@ -60,8 +60,8 @@ kneedle_knee <- function(values, S = 1, spar = NULL,
   n <- length(points)
   # The realised grid is recorded even on the abstention below: the point count IS the
   # cause there, and the resolver has no other way to report how many points it got.
-  # It reaches the diagnostics only -- abstain_record() still leaves the grid pair on the
-  # cier_index empty, because no cutoff was read off that curve.
+  # It reaches the diagnostics only -- abstain_record() still leaves the recorded grid
+  # pair empty, because no cutoff was read off that curve.
   realised <- list(grid = grid, n_grid = n)
   if (n < 4L) {
     return(result("too_few_grid_points", realised = realised))

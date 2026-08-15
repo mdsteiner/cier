@@ -1,5 +1,6 @@
-# Fast-tier contracts for inst/extdata/published-results.csv -- the committed table
-# behind the published-results vignette. No network, no recomputation: this file pins
+# Fast-tier contracts for inst/extdata/published-results.csv -- the committed table of
+# what this package reproduces from the source papers. No network, no recomputation:
+# this file pins
 # (1) the schema, (2) the transcribed paper values (digest + verbatim spot checks
 # against the cited source tables), (3) the row inventory, (4) the status /
 # empty-cell / explanation contracts, and (5) a few coarse direction floors that a
@@ -325,33 +326,4 @@ test_that("the shared statistics pin their definitions on fixtures", {
   # would flag none; the upper-tail mutant flags neither)
   v <- c(1, 1, 2:10)
   expect_identical(pubres_flag_irv(v), c(TRUE, TRUE, rep(FALSE, 9)))
-})
-
-test_that("the shipped vignette displays the committed values (anti-drift)", {
-  tab <- pubres_table()
-  rmd <- file.path(testthat::test_path("..", ".."), "vignettes",
-                   "published-results.Rmd")
-  skip_if(!file.exists(rmd), "vignette source not present")
-  text <- paste(readLines(rmd, warn = FALSE), collapse = "\n")
-  sentinel <- function(...) {
-    row <- pubres_cell(tab, ...)
-    expect_identical(nrow(row), 1L)
-    skip_if(is.na(row$cier_value), "sentinel cell not filled yet")
-    expect_match(text, sub("^0", "", sprintf("%.3f", row$cier_value)),
-                 fixed = TRUE)
-  }
-  sentinel(c("study", "1"), c("design", "BS"), c("level", "full"),
-           c("index", "RPR"))
-  sentinel(c("study", "1"), c("design", "BS"), c("level", "full"),
-           c("index", "Time"))
-  sentinel(c("paper", "goldammer_rpr_2024"), c("level", "23 facets"),
-           c("index", "RPR25"), c("paper_statistic", "AUC"))
-  sentinel(c("paper", "schroeders_2022"), c("index", "Mahalanobis"),
-           c("paper_statistic", "sensitivity"))
-  bru <- pubres_cell(tab, c("paper", "bruhlmann_2020"), c("index", "Longstring"))
-  skip_if(is.na(bru$cier_value), "sentinel cell not filled yet")
-  expect_match(text, as.character(bru$cier_value), fixed = TRUE)
-  bog <- pubres_cell(tab, c("paper", "bruhlmann_2020"), c("index", "Bogus item"))
-  skip_if(is.na(bog$cier_value), "sentinel cell not filled yet")
-  expect_match(text, as.character(bog$cier_value), fixed = TRUE)
 })

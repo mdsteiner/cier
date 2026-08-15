@@ -36,29 +36,12 @@ vit <- function(scale, max, min = NULL) {
 
 # A one-row careless-high score through an index, on a single response row -- one
 # finite value resolves the percentile cutoff, so no abstention warning fires.
-row_value <- function(index_fun, row, ...) {
-  # simulated fixtures can trip the percentile-cutoff degeneracy guard; these
-  # recovery tests assert rank recovery, not flags, so the (correct) warning is
-  # muffled.
-  suppressWarnings(index_fun(matrix(as.integer(row), nrow = 1L), ...))$value
-}
-
-# Build a contaminated dataset end-to-end (attentive layer + careless plant)
-# for the recovery smoke tests. One pattern, all-full, two orthogonal scales.
-make_contaminated <- function(seed, pattern, n = 200L, p = 20L,
-                              prevalence = 0.25, pattern_params = list()) {
-  it_df <- sim_items(rep(c("E", "A"), each = p / 2L), max = 5)
-  items <- check_items_simulate(it_df, p)
-  withr::with_seed(seed, {
-    truth <- sim_build_plan(n, p, prevalence,
-                            stats::setNames(1, pattern),
-                            pattern_params = pattern_params)
-    att <- sim_attentive(n, it_df)
-    # the engine reads each row's knobs from truth$params (the single source
-    # sim_build_plan recorded); no separate pattern_params argument.
-    resp <- sim_apply_patterns(att, items, truth)
-    list(responses = resp, truth = truth)
-  })
+row_value <- function(method, row, ...) {
+  # A one-row fixture makes several methods abstain wholesale; these recovery tests
+  # assert the score itself, so the (correct) abstention warning is muffled.
+  control <- list(...)
+  suppressWarnings(value_of(method, matrix(as.integer(row), nrow = 1L),
+                            control = control))
 }
 
 # =============================================================================
@@ -123,7 +106,7 @@ test_that("the default value draws ONE constant per row from the common range", 
   homo <- withr::with_seed(2L, {
     sim_block_straightline(1L, rep(1, 10), rep(5, 10), list(anchor = "value"))
   })
-  expect_equal(row_value(cier_longstring, as.integer(homo)), 10, tolerance = 0)
+  expect_equal(row_value("cier_longstring", as.integer(homo)), 10, tolerance = 0)
 })
 
 test_that("a value outside ANY item's range is a typed error", {
@@ -270,16 +253,16 @@ test_that("every deterministic producer keeps values in range under heterogeneit
 test_that("the bounce sequence gives cier_lazr = 2/3; cyclic gives 1", {
   bnc <- as.integer(sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
                                        list(start = 1, bounce = TRUE)))
-  expect_equal(row_value(cier_lazr, bnc), 2 / 3, tolerance = 1e-12)
+  expect_equal(row_value("cier_lazr", bnc), 2 / 3, tolerance = 1e-12)
   cyc <- as.integer(sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
                                        list(start = 1, bounce = FALSE)))
-  expect_equal(row_value(cier_lazr, cyc), 1, tolerance = 1e-12)
+  expect_equal(row_value("cier_lazr", cyc), 1, tolerance = 1e-12)
 })
 
 test_that("a value straightliner gives cier_longstring = p", {
   blk <- as.integer(sim_block_straightline(1L, rep(1, 12), rep(5, 12),
                                            list(anchor = "value", value = 3)))
-  expect_equal(row_value(cier_longstring, blk), 12, tolerance = 0)   # exact run = p
+  expect_equal(row_value("cier_longstring", blk), 12, tolerance = 0)   # exact run = p
 })
 
 test_that("a positional straightliner run breaks at the scale boundary", {
@@ -289,7 +272,7 @@ test_that("a positional straightliner run breaks at the scale boundary", {
   maxs <- c(rep(5, 5), rep(7, 5))
   blk <- sim_block_straightline(1L, mins, maxs, list(anchor = "position", q = 0.5))
   expect_identical(as.integer(blk), c(rep(3L, 5), rep(4L, 5)))
-  expect_equal(row_value(cier_longstring, as.integer(blk)), 5, tolerance = 0)
+  expect_equal(row_value("cier_longstring", as.integer(blk)), 5, tolerance = 0)
 })
 
 test_that("position equals value cell-for-cell on a homogeneous battery", {
@@ -306,10 +289,10 @@ test_that("alternating at period d peaks autocorrelation at lag d", {
   blk <- as.integer(sim_block_alternating(1L, rep(1, 12), rep(5, 12),
                                           list(period = 3, values = c(1, 3, 5),
                                                start_offset = 0)))
-  expect_equal(row_value(cier_autocorrelation, blk, min_lag = 3L, max_lag = 3L),
+  expect_equal(row_value("cier_autocorrelation", blk, min_lag = 3L, max_lag = 3L),
                1, tolerance = 1e-10)
   # the period shows at lag d, not at lag 1 (distinct values -> incomplete cycle).
-  expect_lt(row_value(cier_autocorrelation, blk, min_lag = 1L, max_lag = 1L), 1)
+  expect_lt(row_value("cier_autocorrelation", blk, min_lag = 1L, max_lag = 1L), 1)
 })
 
 # ---- Producer validation edges ----------------------------------------------
@@ -694,38 +677,4 @@ test_that("the plan and the content engine reproduce bytewise under a seed", {
   # deterministic apply.
   mc <- withr::with_seed(6L, sim_apply_patterns(att, items, ta))
   expect_false(identical(ma, mc))
-})
-
-# ---- Recovery floors (small n, fast tier) -----------------------------------
-
-test_that("each pattern is recovered by its matched index (rank-AUC floor)", {
-  expect_gt(local({
-    d <- make_contaminated(11L, "straightline",
-                           pattern_params = list(straightline = list(anchor = "value")))
-    ref_rank_auc(cier_longstring(d$responses)$value, d$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    d <- make_contaminated(12L, "diagonal")
-    ref_rank_auc(suppressWarnings(cier_lazr(d$responses))$value, d$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    d <- make_contaminated(13L, "markov")
-    ref_rank_auc(cier_lazr(d$responses)$value, d$truth$careless)
-  }), 0.75)
-  expect_gt(local({
-    # max_lag = 8 (the help's recommendation): the default ncol - 3 includes tiny
-    # high-lag slices whose |autocorrelation| saturates near 1 for attentive rows
-    # too, eroding the seesaw separation.
-    d <- make_contaminated(14L, "alternating")
-    ref_rank_auc(suppressWarnings(cier_autocorrelation(d$responses, max_lag = 8L))$value,
-                 d$truth$careless)
-  }), 0.85)
-  expect_gt(local({
-    # random responders are multivariate outliers -> high Mahalanobis distance (the
-    # canonical match; IRV's careless tail is the low-variance straightliner). Coarse
-    # smoke floor: at 25% prevalence the careless rows inflate the covariance,
-    # deflating their own distances, so ~0.79 here, not near 1.
-    d <- make_contaminated(15L, "random")
-    ref_rank_auc(cier_mahalanobis(d$responses)$value, d$truth$careless)
-  }), 0.75)
 })

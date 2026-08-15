@@ -86,13 +86,14 @@ every reverse-keyed item reflected onto the trait direction, \code{(min + max) -
 \verb{$order} is what is known about the sequence each respondent was shown, and \verb{$scales}
 maps each item scale to its columns. Which matrix an index reads is a property of the index
 and not a choice you make -- the two are different statistics, so the same row gets a
-different verdict from each. The sequence indices (\code{\link[=cier_longstring]{cier_longstring()}},
-\code{\link[=cier_autocorrelation]{cier_autocorrelation()}}, \code{\link[=cier_lazr]{cier_lazr()}}) score \verb{$raw}, and must score it in presentation
+different verdict from each. The sequence indices (\link{cier_longstring},
+\link{cier_autocorrelation}, \link{cier_lazr}) score \verb{$raw}, and must score it in presentation
 order: key reversal destroys the straightlining signature they look for, and stored
 column order is not presented order wherever presentation was randomised. \verb{$keyed} is
-what the indices that reverse-score work on -- \code{\link[=cier_even_odd]{cier_even_odd()}},
-\code{\link[=cier_personal_reliability]{cier_personal_reliability()}}, \code{\link[=cier_gnormed]{cier_gnormed()}} and \code{\link[=cier_ht]{cier_ht()}} -- reflected exactly as
-each of them reflects it. \code{\link[=cier_person_total]{cier_person_total()}} scores \verb{$raw}, and that is a
+the matrix the indices that reverse-score work on -- \link{cier_even_odd},
+\link{cier_personal_reliability}, \link{cier_gnormed} and \link{cier_ht} -- reflected through the same
+step each of them applies, so what you can inspect here is what they score.
+\link{cier_person_total} scores \verb{$raw}, and that is a
 citation-following decision rather than an oversight: the raw-input and keyed-input
 versions are different statistics, and it is the raw one that reproduces the published
 results this package is checked against (Curran, 2016; Goldammer et al., 2024;
@@ -122,19 +123,19 @@ them -- a 5-point personality block beside a 9-point affect block -- and what th
 depends entirely on the index, so \verb{$indices$lattice} says which of four things happens:
 \itemize{
 \item \code{"none"} -- nothing: the score does not change with a per-item change of range.
-\code{\link[=cier_mahalanobis]{cier_mahalanobis()}}, whose metric absorbs one, and the timing and attention indices,
+\link{cier_mahalanobis}, whose metric absorbs one, and the timing and attention indices,
 which never read the response lattice.
 \item \code{"weighted"} -- the score pools raw response values across items, so an item with
-more options contributes larger deviations and carries more weight. \code{\link[=cier_irv]{cier_irv()}}, the
-consistency family, \code{\link[=cier_ht]{cier_ht()}} and \code{\link[=cier_autocorrelation]{cier_autocorrelation()}}.
+more options contributes larger deviations and carries more weight. \link{cier_irv}, the
+consistency family, \link{cier_ht} and \link{cier_autocorrelation}.
 \item \code{"alphabet"} -- response codes are read as symbols from one pooled alphabet, so the
 same code on a 5-point and a 9-point item is the same symbol -- different positions
-on the two scales. \code{\link[=cier_longstring]{cier_longstring()}} and \code{\link[=cier_lazr]{cier_lazr()}}.
+on the two scales. \link{cier_longstring} and \link{cier_lazr}.
 \item \code{"refuses"} -- the index needs one category count and cannot be scored on a mixed
-battery at all. \code{\link[=cier_gnormed]{cier_gnormed()}}.
+battery at all. \link{cier_gnormed}.
 }
 
-\code{\link[=cier_irv]{cier_irv()}} is the case to know, because the damage runs the wrong way. On a battery
+\link{cier_irv} is the case to know, because the damage runs the wrong way. On a battery
 mixing 5- and 9-point items the wide items carry roughly twice the per-item standard
 deviation, but worse, the respondent's own mean sits \emph{between} the two blocks, so the
 format gap enters every score as variability. A respondent choosing the same relative
@@ -144,8 +145,8 @@ percentile and outside it. The straightliner the index exists to catch is the on
 stops catching. Score each same-format block in its own call.
 
 \strong{Administration order, and the three states it can be in.} Three indices read the
-response columns as a sequence (\code{\link[=cier_longstring]{cier_longstring()}} counts runs of adjacent answers,
-\code{\link[=cier_autocorrelation]{cier_autocorrelation()}} and \code{\link[=cier_lazr]{cier_lazr()}} read consecutive ones), so their scores
+response columns as a sequence (\link{cier_longstring} counts runs of adjacent answers,
+\link{cier_autocorrelation} and \link{cier_lazr} read consecutive ones), so their scores
 depend on which order that is. \verb{$design$order_mode} says which of three you are in:
 \itemize{
 \item \code{"recorded"} -- the positions are known, either from an integer \code{order} column on
@@ -194,22 +195,25 @@ exact under is on \verb{$design$layout_onset}. The two are not monotone in each 
 taken on the covered sub-block where coverage is partial.
 
 \strong{\verb{$indices}: computable or not, with a reason.} One row per index. \code{computable} is
-\code{FALSE} for four kinds of obstacle, told apart by \code{cause}, because they are fixed
+\code{FALSE} for five kinds of obstacle, told apart by \code{cause}, because they are fixed
 differently:
 \itemize{
 \item \code{"payload"} -- data the index needs was not supplied (\code{items}, \code{seconds},
-\code{page_seconds}). Supply it and the index runs. \code{\link[=cier_attention]{cier_attention()}} is always in this
-state here: its checks are not part of the response matrix, so there is nothing about
-them for this report to say.
+\code{page_seconds}). Supply it and the index runs.
 \item \code{"backend_limit"} -- otherwise-valid data a backend cannot score, which today is
-\code{\link[=cier_gnormed]{cier_gnormed()}} on a mixed lattice.
+\link{cier_gnormed} on a mixed lattice.
 \item \code{"order_lost"} -- a sequence index on a battery whose presentation order was lost.
 Nothing fixes this after the fact; it is a property of how the survey was run.
+\item \code{"single_scale"} -- an instrument that administers one undifferentiated pool, which
+the split-half pair cannot correlate across. A design property, not a mistake.
 \item \code{"metadata"} -- an \code{items} frame that cannot serve this index (wrong number of rows,
-or fewer than two item scales for the split-half pair). A malformed metadata frame is
-a mistake to correct rather than an index to leave out, so the index raises its own
+no readable \code{scale} column for the split-half pair). A malformed metadata frame is a
+mistake to correct rather than an index to leave out, so the index raises its own
 typed error when it runs. This is where you find out first.
 }
+
+The first four abstain with their reason and the rest of the panel is still scored; the
+last is the one that raises.
 
 \code{note} carries what is worth knowing about an index that \emph{is} computable -- its
 mixed-lattice exposure, or a two-scale design whose consistency correlation can only be
@@ -222,7 +226,7 @@ another index, is not a cell. \code{eligible} is three-valued:
 \itemize{
 \item \code{TRUE} -- every structural rule the cell carries was checked and holds.
 \item \code{FALSE} -- one failed; \code{status} and \code{rule} name it. Before anything is scored the only
-rule that can fail is R-DIM, which is why an under-powered \code{\link[=cier_mahalanobis]{cier_mahalanobis()}}
+rule that can fail is R-DIM, which is why an under-powered \link{cier_mahalanobis}
 design shows up here first.
 \item \code{NA} -- \strong{undecided}, because a rule could not be evaluated yet. Two of the four
 structural rules read the \emph{scores}: R-SUPPORT asks whether the score's support is fine
@@ -261,16 +265,14 @@ cier_prepare(bfi_careless[, 1:44])
 # The cells the structural rules read the scores for are undecided above. Score once
 # and hand the values back to decide them -- on these data the longest string clears
 # the support rule and the same index over the first 120 respondents does not.
-scores <- list(cier_longstring =
-                 cier_longstring(bfi_careless[, 1:44], cutoff = "none")$value)
-prepared <- cier_prepare(bfi_careless[, 1:44], items, scores = scores)
+ls_of <- function(rows) {
+  list(cier_longstring = cier_score(bfi_careless[rows, 1:44],
+                                    methods = "cier_longstring")$value[, 1L])
+}
+prepared <- cier_prepare(bfi_careless[, 1:44], items, scores = ls_of(1:394))
 subset(prepared$cells, index == "cier_longstring" & !eligible)  # none: all 394 cut it
 
-thin <- cier_prepare(
-  bfi_careless[1:120, 1:44], items,
-  scores = list(cier_longstring =
-                  cier_longstring(bfi_careless[1:120, 1:44], cutoff = "none")$value)
-)
+thin <- cier_prepare(bfi_careless[1:120, 1:44], items, scores = ls_of(1:120))
 subset(thin$cells, index == "cier_longstring" & !eligible)      # every shape rule
 
 # An administration order that is not the column order. Each entry is the POSITION its
@@ -300,6 +302,7 @@ measures. \emph{Behavior Research Methods}, 56, 8422-8449.
 
 Other orchestration:
 \code{\link[=cier_cutoff]{cier_cutoff()}},
-\code{\link[=cier_screen]{cier_screen()}}
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}},
+\code{\link[=cier_score]{cier_score()}}
 }
 \concept{orchestration}

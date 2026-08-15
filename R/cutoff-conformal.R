@@ -116,7 +116,7 @@ warn_unattainable_alpha <- function(diagnostics, cutoff, call) {
       "i" = "This is the cutoff, not a failure to find one: everyone was evaluated \\
              against it, so the flags are {.val FALSE} rather than {.val NA}."),
     # Deliberately NOT the abstention payload's `reason` / `n_used` / `n_required`: those
-    # keys are what cier_screen() renders as an unresolved-cutoff line, and this cutoff
+    # keys are what an unresolved-cutoff line renders from, and this cutoff
     # resolved.
     data = list(status = "alpha_unattainable", cutoff = cutoff,
                 alpha = diagnostics$alpha, m_calib = diagnostics$m_calib,

@@ -419,16 +419,6 @@ test_that("an all-NA logical data.frame is accepted and abstains", {
   expect_true(is.double(out) && all(is.na(out)))
 })
 
-test_that("all-NA logical and double matrices reach the same index abstention", {
-  # Reconciles with the cross-index all-NA invariant: the coerced all-NA matrix flows to the SAME
-  # abstention as a double all-NA matrix (no score, flags none) -- an error here would mean
-  # matrix(NA) and matrix(NA_real_) diverge.
-  a <- suppressWarnings(cier_irv(matrix(NA, nrow = 4L, ncol = 6L)))
-  b <- suppressWarnings(cier_irv(matrix(NA_real_, nrow = 4L, ncol = 6L)))
-  expect_identical(a$value, b$value)
-  expect_identical(a$flagged, b$flagged)
-  expect_true(all(is.na(a$value)) && all(is.na(a$flagged)))
-})
 
 test_that("an empty all-NA input is still rejected", {
   # all(is.na()) is vacuously TRUE on an empty matrix; the coercion is guarded by a length check
@@ -530,8 +520,8 @@ test_that("a logical matrix with observed values is still rejected (locked)", {
 # (a) arg-aware, softened fix-it hint ------------------------------------------
 
 test_that("the non-numeric hint names the failing argument, not responses", {
-  # check_page_seconds / cier_attention / the reference= path all route through check_responses with
-  # a non-default arg; the hint must reference {arg}.
+  # check_page_seconds and the reference= path both route through check_responses with a
+  # non-default arg; the hint must reference {arg}.
   df <- data.frame(label = c("x", "y"), q1 = c(1, 2), stringsAsFactors = FALSE)
   msg <- cnd_text(tryCatch(check_responses(df, arg = "page_seconds"),
                            error = function(e) e))

@@ -4,10 +4,9 @@
       print(cier_prepare(responses, items))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 12 of 15, over 40 respondents x 20 items.
+      Indices this data can support: 12 of 14, over 40 respondents x 20 items.
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 79 cells over 12 indices.
         13 eligible, 8 ruled out, 58 undecided.
@@ -57,10 +56,9 @@
       print(cier_prepare(responses, items, order = mask))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 12 of 15, over 40 respondents x 20 items.
+      Indices this data can support: 12 of 14, over 40 respondents x 20 items.
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 79 cells over 12 indices.
         13 eligible, 8 ruled out, 58 undecided.
@@ -119,7 +117,7 @@
       Presentation was randomised and not recorded, so the indices that read the
         response sequence cannot be scored on this data at all.
       
-      Indices this data can support: 9 of 15, over 40 respondents x 20 items.
+      Indices this data can support: 9 of 14, over 40 respondents x 20 items.
         cier_longstring            no -- administration order randomised and not
                                          recorded (order = "lost")
         cier_autocorrelation       no -- administration order randomised and not
@@ -128,7 +126,6 @@
                                          recorded (order = "lost")
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
-        cier_attention             no -- needs attention checks (checks = NULL)
       
       Cutoff rules (index x selector): 58 cells over 9 indices.
         10 eligible, 8 ruled out, 40 undecided.

@@ -191,8 +191,8 @@ test_that("a lost presentation order withdraws the sequence family", {
   expect_true(all(blocked$cause %in% cier_design_causes()))
   # The verdict the report prints and the skip the score path will take are one lookup, so
   # they cannot come apart.
-  expect_identical(design_skip_reason(prepared, "cier_lazr"), order_lost_reason())
-  expect_true(is.na(design_skip_reason(prepared, "cier_irv")))
+  expect_identical(design_structural_reason(prepared, "cier_lazr"), order_lost_reason())
+  expect_true(is.na(design_structural_reason(prepared, "cier_irv")))
   # No cells for an index that cannot be scored, and no sequence to offer: seq_len(k)
   # would assert the one order known to be wrong.
   expect_false(any(prepared$cells$index %in% blocked$index))
@@ -250,70 +250,7 @@ test_that("the raw matrix is the responses as they will be scored", {
                    from_frame$fingerprint)
 })
 
-test_that("the keyed matrix reflects exactly the reverse-keyed items", {
-  # Against the oracle's cell-by-cell reflection, on a battery whose two blocks reflect
-  # about different centres.
-  responses <- mixed_responses(60L)
-  items <- mixed_items()
-  prepared <- cier_prepare(responses, items)
-  expect_identical(prepared$keyed, ref_keyed(responses, items))
-  expect_true(is.na(prepared$design$keyed_reason))
-  # The forward items are untouched, and the reverse ones are not. (Cell by cell they can
-  # agree -- a response at the midpoint reflects onto itself -- so the block is what is
-  # compared.)
-  rk <- items$reverse_keyed
-  expect_identical(prepared$keyed[, !rk], prepared$raw[, !rk])
-  expect_false(identical(prepared$keyed[, rk], prepared$raw[, rk]))
-  # It is the same matrix the indices that key build for themselves, so a prepared matrix
-  # and an index's own keying cannot come apart.
-  expect_identical(
-    prepared$keyed,
-    apply_split_half_keying(responses, check_items_ht(items, 44L), forward_range = FALSE)
-  )
-  # With nothing reverse-keyed there is nothing to reflect.
-  forward <- items
-  forward$reverse_keyed <- FALSE
-  expect_identical(cier_prepare(responses, forward)$keyed, responses)
-  # And the reflection range-checks the REVERSE items only, because a forward item's
-  # declared range never enters its keyed value. So the keyed matrix exists on data the
-  # split-half family's own input check refuses, and reading `$keyed` is not a licence to
-  # skip that check -- the index still makes it.
-  stray <- responses
-  stray[1L, which(!rk)[[1L]]] <- 99
-  expect_false(is.null(cier_prepare(stray, items)$keyed))
-  expect_error(suppressWarnings(suppressMessages(cier_even_odd(stray, items))),
-               class = "cier_error_input")
-})
 
-test_that("an unknowable keying leaves no keyed matrix, with the reason", {
-  responses <- prep_responses(1:60)
-  # No metadata at all: no keying is declared, so there is nothing to key by.
-  bare <- cier_prepare(responses)
-  expect_null(bare$keyed)
-  expect_match(bare$design$keyed_reason, "No `items` frame", fixed = TRUE)
-  # A frame that cannot be read carries the reason it cannot.
-  unusable <- cier_prepare(responses, prep_items()[1:5, ])
-  expect_null(unusable$keyed)
-  expect_match(unusable$design$keyed_reason, "5 rows for 44 items")
-  # A reverse-keyed item with no `max` cannot be reflected -- and the reason is the
-  # validator's own sentence, not a paraphrase of it.
-  no_max <- prep_items()
-  no_max$max <- NULL
-  missing_max <- cier_prepare(responses, no_max)
-  expect_null(missing_max$keyed)
-  expect_match(missing_max$design$keyed_reason, "Reverse-keyed items need an integer max")
-  # As is a response outside the range the reflection is taken in.
-  out_of_range <- responses
-  out_of_range[1L, which(prep_items()$reverse_keyed)[[1L]]] <- 99
-  expect_match(cier_prepare(out_of_range, prep_items())$design$keyed_reason,
-               "must lie within the declared scale range")
-  # None of it pre-empts the index: a missing keyed matrix is not a computability verdict,
-  # and the index still raises for itself.
-  expect_true(all(missing_max$indices$computable[missing_max$indices$index %in%
-                                                   c("cier_even_odd", "cier_ht")]))
-  expect_error(suppressMessages(cier_even_odd(responses, no_max)),
-               class = "cier_error_input")
-})
 
 test_that("the scale map and the administration order are the ones a scorer needs", {
   responses <- prep_responses(1:60)
@@ -431,7 +368,7 @@ test_that("an absent payload is the only reason the default battery cannot run",
   prepared <- cier_prepare(prep_responses(), prep_items())
   out <- prepared$indices[!prepared$indices$computable, , drop = FALSE]
   expect_identical(out$index,
-                   c("cier_total_time", "cier_page_time", "cier_attention"))
+                   c("cier_total_time", "cier_page_time"))
   expect_true(all(out$cause == "payload"))
   # Supplying a payload makes its index computable, and nothing else moves.
   with_times <- cier_prepare(prep_responses(), prep_items(), seconds = rep(300, 394L))
@@ -442,91 +379,23 @@ test_that("an absent payload is the only reason the default battery cannot run",
                    sum(prepared$indices$computable) + 1L)
 })
 
-test_that("the three kinds of obstacle are told apart, because they are fixed differently", {
-  # A payload nobody supplied.
-  bare <- cier_prepare(prep_responses())
-  expect_identical(bare$indices$cause[bare$indices$index == "cier_gnormed"], "payload")
-  # A backend that can read the metadata and still cannot score it.
-  mixed <- cier_prepare(mixed_responses(), mixed_items())
-  gnormed <- mixed$indices[mixed$indices$index == "cier_gnormed", , drop = FALSE]
-  expect_identical(gnormed$cause, "backend_limit")
-  expect_identical(gnormed$reason, single_ncat_reason())
-  # A metadata frame that cannot serve the index. A battery does NOT skip these -- the
-  # index's typed error surfaces -- which is why they carry their own cause.
-  one_scale <- prep_items()
-  one_scale$scale <- "only"
-  prepared <- cier_prepare(prep_responses(1:60), one_scale)
-  blocked <- prepared$indices[prepared$indices$cause == "metadata", , drop = FALSE]
-  expect_setequal(blocked$index,
-                  c("cier_even_odd", "cier_personal_reliability"))
-  expect_error(
-    suppressWarnings(suppressMessages(
-      cier_screen(prep_responses(1:60), one_scale, methods = "cier_even_odd")
-    )),
-    class = "cier_error_input"
-  )
-})
 
-test_that("the scale-count obstacle names exactly the indices that raise on one scale", {
+test_that("the scale-count obstacle names exactly the indices it withdraws", {
   # cier_methods_requiring_scales() is a two-row list rather than a registry column, so it
-  # is pinned behaviourally: every metadata index is run against a one-scale frame, and the
-  # ones that raise must be exactly the ones the report blocks.
+  # is pinned behaviourally: every metadata index is scored against a one-scale frame, and
+  # the ones that answer for nobody must be exactly the ones the report blocks. A
+  # single-scale instrument is a design property, so they abstain rather than raising.
   responses <- prep_responses(1:60)
   one_scale <- prep_items()
   one_scale$scale <- "only"
-  raised <- vapply(cier_methods_requiring_items(), function(method) {
-    out <- tryCatch(
-      suppressWarnings(suppressMessages(
-        do.call(method, list(responses, one_scale, cutoff = "none"))
-      )),
-      cier_error = function(e) e
-    )
-    inherits(out, "cier_error")
-  }, logical(1L))
-  expect_setequal(names(raised)[raised], cier_methods_requiring_scales())
+  scored <- suppressWarnings(suppressMessages(
+    cier_score(responses, one_scale, methods = cier_methods_requiring_items())
+  ))
+  empty <- colnames(scored$value)[colSums(!is.na(scored$value)) == 0L]
+  expect_setequal(empty, cier_methods_requiring_scales())
+  expect_true(all(grepl("scale", scored$reason[1L, empty])))
 })
 
-test_that("a design-level skip never pre-empts an error the index would raise", {
-  # The invariant behind the three causes: `backend_limit` lets a battery skip an index
-  # BEFORE it runs, so anything read to reach that verdict must be data the index's own
-  # validators would have accepted. Two ways to get that wrong, both regressions once the
-  # battery stopped calling the index to find out.
-  responses <- prep_responses(1:60)
-  colnames(responses) <- names(bfi_careless)[1:44]
-  mixed <- prep_items()
-  mixed$max <- c(rep(5L, 22L), rep(9L, 22L))
-
-  # (1) A `max` check_items_max_personfit() rejects (max < min + 1) must leave the lattice
-  # UNKNOWN, or Gnormed's mixed-battery refusal is reported in place of the input error
-  # that actually stops it.
-  degenerate <- mixed
-  degenerate$max[[1L]] <- 1L
-  prepared <- cier_prepare(responses, degenerate)
-  expect_true(is.na(prepared$design$mixed_lattice))
-  expect_identical(prepared$indices$cause[prepared$indices$index == "cier_gnormed"], "ok")
-  expect_error(suppressWarnings(suppressMessages(
-    cier_screen(responses, degenerate, methods = "cier_gnormed")
-  )), class = "cier_error_input")
-
-  # (2) A misaligned `items` frame is check_items_frame()'s error, and the frame must be
-  # seen as unusable rather than have a lattice read off it.
-  misaligned <- mixed
-  misaligned$item <- paste0("not_", names(bfi_careless)[1:44])
-  prepared <- cier_prepare(responses, misaligned)
-  expect_identical(prepared$design$items, "unusable")
-  expect_identical(prepared$indices$cause[prepared$indices$index == "cier_gnormed"],
-                   "metadata")
-  expect_error(suppressWarnings(suppressMessages(
-    cier_screen(responses, misaligned, methods = "cier_gnormed")
-  )), class = "cier_error_input")
-
-  # And with an aligned frame the refusal is reported, which is the case the pair guards.
-  aligned <- mixed
-  aligned$item <- names(bfi_careless)[1:44]
-  prepared <- cier_prepare(responses, aligned)
-  expect_identical(prepared$indices$cause[prepared$indices$index == "cier_gnormed"],
-                   "backend_limit")
-})
 
 test_that("a stray wide-range column neither warns nor vanishes from the report", {
   # `responses` is meant to hold option codes, but nothing stops a numeric id or epoch
@@ -540,24 +409,6 @@ test_that("a stray wide-range column neither warns nor vanishes from the report"
   expect_gt(max(observed), .Machine$integer.max)
 })
 
-test_that("an items frame that cannot be read is reported, not raised", {
-  # The report is a report: refusing to produce one because the metadata is malformed would
-  # withhold the answer for the six matrix-only indices, which is exactly the answer a
-  # caller with a broken `items` frame needs.
-  responses <- prep_responses(1:60)
-  for (bad in list(prep_items()[1:5, ], "nope", list(scale = "a"))) {
-    prepared <- cier_prepare(responses, bad)
-    expect_identical(prepared$design$items, "unusable")
-    expect_true(nzchar(prepared$design$items_reason))
-    expect_true(all(prepared$indices$computable[prepared$indices$index %in%
-                                                  c("cier_irv", "cier_longstring")]))
-    expect_true(all(prepared$indices$cause[prepared$indices$index ==
-                                             "cier_even_odd"] == "metadata"))
-  }
-  # And the index validators still raise on it when they run.
-  expect_error(cier_even_odd(responses, prep_items()[1:5, ]),
-               class = "cier_error_input")
-})
 
 # ---- the no-keys path --------------------------------------------------------
 
@@ -570,7 +421,7 @@ test_that("a bare matrix is prepared in full, and says what it cannot carry", {
                    "cier_ht")
   blocked <- prepared$indices[!prepared$indices$computable, , drop = FALSE]
   expect_setequal(blocked$index,
-                  c(needs_items, "cier_total_time", "cier_page_time", "cier_attention"))
+                  c(needs_items, "cier_total_time", "cier_page_time"))
   expect_true(all(blocked$cause == "payload"))
   expect_true(all(grepl("needs item metadata", blocked$reason[blocked$index %in%
                                                                 needs_items])))
@@ -716,115 +567,11 @@ test_that("scores decide the cells, and the longest string is the case that show
   expect_identical(full$indices$n_distinct[full$indices$index == "cier_longstring"], 25L)
 })
 
-test_that("an ineligible cell is a cut the cutoff layer withdraws", {
-  # The invariant the whole module exists for, checked end to end rather than by reading
-  # the registry: a cell called ineligible is one the wrapper declines to cut.
-  #
-  # The STATUS need not match the cell's. A selector's own abstention is more specific and
-  # is better advice, so it wins where it fires first -- a curve selector finds too few
-  # grid points, a robust fence a zero scale -- and only a selector that would otherwise
-  # have resolved reports the rule. What must hold everywhere is the withdrawal itself,
-  # and that the status is one the selector declares.
-  responses <- prep_responses(1:120)
-  prepared <- cier_prepare(responses, prep_items(),
-                           scores = list(cier_longstring = kernel_longstring(responses)))
-  refused <- prepared$cells[prepared$cells$index == "cier_longstring" &
-                              !is.na(prepared$cells$eligible) &
-                              !prepared$cells$eligible, ]
-  expect_gt(nrow(refused), 0L)
-  specs <- cier_cutoff_specs()
-  seen <- character(0L)
-  for (i in seq_len(nrow(refused))) {
-    selector <- refused$selector[[i]]
-    row <- specs[specs$method == selector, , drop = FALSE]
-    # An engine-backed selector abstains `engine_unavailable` where its Suggests package
-    # is absent, so those rows are checked only where the engine is installed.
-    if (!is.na(row$engine) && !requireNamespace(row$engine, quietly = TRUE)) {
-      next
-    }
-    warned <- tryCatch(cier_longstring(responses, cutoff = cier_cutoff(selector)),
-                       cier_warning_insufficient_items = function(w) w)
-    out <- suppressWarnings(cier_longstring(responses, cutoff = cier_cutoff(selector)))
-    expect_true(is.na(out$cutoff), info = selector)
-    expect_true(all(is.na(out$flagged)), info = selector)
-    status <- cier_condition_data(warned)$status
-    expect_true(status %in% split_registry_field(row$abstains), info = selector)
-    seen <- c(seen, status)
-  }
-  # And the rule is demonstrably what withdrew them, not an incidental agreement with
-  # selectors that would have declined anyway. Asserted as a share of what was refused
-  # rather than as a count, so cutting a selector cannot silently weaken it.
-  expect_gt(length(seen), 0L)
-  expect_gt(sum(seen == "insufficient_support_resolution"), length(seen) / 2)
-})
 
-test_that("R-DIM rules out every Mahalanobis cell and still lets the index cut", {
-  # The one rule that can fail before anything is scored, and the one whose failure is
-  # deliberately not an abstention: it impugns the score, so the cut still happens.
-  responses <- prep_responses(1:100)                     # n = 100, k = 44, so 5k = 220
-  prepared <- cier_prepare(responses, prep_items())
-  cells <- prepared$cells[prepared$cells$index == "cier_mahalanobis", , drop = FALSE]
-  expect_true(all(!cells$eligible))
-  expect_true(all(cells$rule == "R-DIM"))
-  expect_true(all(cells$status == "singular_or_illconditioned"))
-  out <- suppressWarnings(cier_mahalanobis(responses))
-  expect_false(is.na(out$cutoff))
-  expect_false(anyNA(out$flagged))
-  # And at n >= 5k the same cells come back undecided rather than refused.
-  ok <- cier_prepare(prep_responses(), prep_items())$cells
-  ok <- ok[ok$index == "cier_mahalanobis", , drop = FALSE]
-  expect_false(any(!is.na(ok$eligible) & !ok$eligible))
-})
 
 # ---- the battery wiring ------------------------------------------------------
 
-test_that("a battery's skips are exactly the rows the skip accessor names", {
-  # One derivation, so `$skipped` and the prepared record cannot tell different stories
-  # about what ran. The expected set is read through design_skip_reason() rather than
-  # restated here, so a cause added to the skip set cannot leave this test behind.
-  responses <- mixed_responses(120L)
-  ran <- c("cier_irv", "cier_gnormed", "cier_ht", "cier_total_time")
-  sc <- suppressWarnings(suppressMessages(
-    cier_screen(responses, mixed_items(), methods = ran)
-  ))
-  prepared <- sc$design
-  skipped <- !is.na(vapply(prepared$indices$index,
-                           function(m) design_skip_reason(prepared, m), character(1L)))
-  expected <- prepared$indices[skipped & prepared$indices$index %in% ran, , drop = FALSE]
-  expect_setequal(sc$skipped$method, expected$index)
-  expect_identical(sc$skipped$reason[match(expected$index, sc$skipped$method)],
-                   expected$reason)
-  # Gnormed is the backend limit, and the reason is the backend's own words.
-  expect_identical(sc$skipped$reason[sc$skipped$method == "cier_gnormed"],
-                   single_ncat_reason())
-})
 
-test_that("a battery leaves a prepared record whose score-dependent cells are decided", {
-  items <- prep_items()
-  sc <- suppressWarnings(suppressMessages(
-    cier_screen(prep_responses(), items, methods = c("cier_longstring", "cier_irv"),
-                cutoff = "none")
-  ))
-  prepared <- sc$design
-  expect_s3_class(prepared, "cier_data")
-  # The two that ran have their evidence; the rest keep the NA an unscored index has.
-  ran <- prepared$indices$index %in% c("cier_longstring", "cier_irv")
-  expect_false(anyNA(prepared$indices$n_distinct[ran]))
-  expect_true(all(is.na(prepared$indices$n_distinct[!ran & prepared$indices$computable &
-                                                      prepared$indices$index !=
-                                                        "cier_longstring"])))
-  decided <- prepared$cells[prepared$cells$index %in% c("cier_longstring", "cier_irv"), ]
-  expect_true(all(is.na(decided$eligible) == (decided$rule %in% "R-CALIB")))
-  # A record taken off a battery is the record cier_prepare() builds from the same inputs
-  # plus those scores -- one object, two ways in.
-  direct <- cier_prepare(prep_responses(), items,
-                         scores = lapply(sc$indices, function(ix) ix$value))
-  expect_identical(direct$cells, prepared$cells)
-  expect_identical(direct$indices, prepared$indices)
-  expect_identical(direct$design, prepared$design)
-  expect_identical(direct$fingerprint, prepared$fingerprint)
-  expect_identical(direct$keyed, prepared$keyed)
-})
 
 test_that("cier_prepare validates its inputs", {
   responses <- prep_responses(1:60)

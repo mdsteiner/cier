@@ -272,7 +272,7 @@ single_ncat_reason <- function() {
 # Ncat = max - min + 1 across all items (bases may differ: 1..5 and 0..4 both have five
 # options). A heterogeneous span on otherwise-valid metadata is accurate metadata for
 # genuinely mixed-format data Gnormed cannot score, not a malformed frame -- so the abort
-# carries cier_error_backend_limit and cier_screen() records the index as
+# carries cier_error_backend_limit and the scoring verb records the index as
 # skipped-with-reason. Takes the validated `maxs`, so a malformed max cannot be
 # misclassified as a backend limit. Returns the shared Ncat.
 check_items_span_homogeneous <- function(maxs, mins, arg, call) {

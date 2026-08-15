@@ -1,7 +1,7 @@
 # Shared fixtures for the person-fit index tests (cier_gnormed, cier_ht). Both
 # score a complete-case polytomous block, so they share the same generators.
 
-# Reproducible polytomous matrix in 1..ncat coding (the wrappers zero-base). Uniform
+# Reproducible polytomous matrix in 1..ncat coding (the scorers zero-base). Uniform
 # sampling spreads the person-fit values (needed for the direction / percentile tests).
 poly_matrix <- function(n = 60L, p = 12L, ncat = 5L, seed = 21L) {
   withr::with_seed(seed, {

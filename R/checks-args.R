@@ -1,8 +1,7 @@
-# Scalar / argument validators and cutoff-override guards for the public wrappers.
-# Each raises `cier_error_input` on a bad argument and returns its input invisibly on
-# success. Payload coercers live in R/checks-data.R; `items`-frame validators in
-# R/checks-items.R. The check_* helpers wrap checkmate's predicates so diagnostics stay
-# typed cier_error_input with the package's cli phrasing.
+# Scalar / argument validators. Each raises `cier_error_input` on a bad argument and
+# returns its input invisibly on success. Payload coercers live in R/checks-data.R;
+# `items`-frame validators in R/checks-items.R. The check_* helpers wrap checkmate's
+# predicates so diagnostics stay typed cier_error_input with the package's cli phrasing.
 
 check_string <- function(x, arg, call = rlang::caller_env()) {
   if (!isTRUE(checkmate::check_string(x, min.chars = 1L))) {
@@ -26,25 +25,9 @@ check_choice <- function(x, arg, choices, call = rlang::caller_env()) {
   invisible(x)
 }
 
-# Abort when more than one mutually-exclusive cutoff knob is supplied. `args` is a named
-# list of knob values (NULL where unset); the message names the offenders.
-assert_single_cutoff <- function(args, call = rlang::caller_env()) {
-  supplied <- names(args)[!vapply(args, is.null, logical(1L))]
-  if (length(supplied) > 1L) {
-    cier_abort(
-      "cier_error_input",
-      c("Supply only one of {.arg {supplied}}.",
-        "i" = "They are different ways to set the same cutoff."),
-      data = list(args = supplied), call = call
-    )
-  }
-  invisible(NULL)
-}
-
 check_number <- function(x, arg, lower = -Inf, upper = Inf, whole = FALSE,
                          call = rlang::caller_env()) {
-  # whole = TRUE requires an integer (count cutoffs of cier_page_time /
-  # cier_attention), rejecting a fractional 2.5.
+  # whole = TRUE requires an integer (a count threshold), rejecting a fractional 2.5.
   ok <- if (whole) {
     isTRUE(checkmate::check_int(x, lower = lower, upper = upper))
   } else {
@@ -198,46 +181,6 @@ reject_unknown_keys <- function(nms, allowed, arg, label,
       }),
     data = list(arg = arg, observed = extra), call = call
   )
-}
-
-# Validate a wrapper's `cutoff`, which takes four forms: `NULL` (use the index default),
-# the score-only sentinel `"none"` (skip the cutoff entirely), a cier_cutoff() spec
-# naming a cutoff rule, or a literal threshold on the score -- a finite number in
-# `[lower, upper]`, whole when the score is a count. The bounds apply to the literal form
-# only; a spec resolves its own cutoff and is checked against the index by
-# check_spec_for_index().
-check_cutoff <- function(cutoff, lower = -Inf, upper = Inf, whole = FALSE,
-                         call = rlang::caller_env()) {
-  if (is.null(cutoff) || cutoff_none(cutoff) || is_cier_cutoff_spec(cutoff)) {
-    return(invisible(cutoff))
-  }
-  # Catch a misspelled sentinel here: check_number()'s numeric message would not
-  # mention that a string is accepted at all.
-  if (is.character(cutoff)) {
-    cier_abort(
-      "cier_error_input",
-      c("{.arg cutoff} must be a number, the string {.val none}, or a \\
-         {.fn cier_cutoff} spec.",
-        "i" = "{.code cutoff = \"none\"} returns the scores and resolves no \\
-               cutoff, so nobody is flagged."),
-      data = list(arg = "cutoff", observed = cutoff), call = call
-    )
-  }
-  check_number(cutoff, "cutoff", lower = lower, upper = upper, whole = whole,
-               call = call)
-}
-
-# Validate the two mutually-exclusive cutoff-override knobs every percentile index
-# exposes: `share` (tail mass in the open unit interval) and a `cutoff` on the score.
-# Run before the kernel to fail early. Indices that cut some other way spell their own
-# three calls out (cier_lazr / cier_total_time have a third knob; cier_gnormed's rate is
-# a calibrated `alpha`, not a share).
-check_percentile_overrides <- function(share, cutoff, lower = -Inf, upper = Inf,
-                                       call = rlang::caller_env()) {
-  if (!is.null(share)) check_open_unit(share, "share", call = call)
-  check_cutoff(cutoff, lower = lower, upper = upper, call = call)
-  assert_single_cutoff(list(share = share, cutoff = cutoff), call = call)
-  invisible(NULL)
 }
 
 # Predicate: a numeric vector of finite whole numbers (no NA / NaN / Inf, every element

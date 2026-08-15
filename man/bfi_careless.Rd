@@ -34,9 +34,9 @@ two careless indicators are retained; no value was altered.
 Keying caveat: the authors' analysis script applies an extra transformation to one
 openness item after the usual \verb{_R} reverse-coding (\code{v_BFI_OP9_R <- 8 - v_BFI_OP9_R},
 "wrong item"). The bundled responses are as-is, so name-based reverse-keying
-(\code{reverse_keyed = grepl("_R$", ...)}) follows the item names, not the authors'
-corrected analysis; \code{vignette("published-results", package = "cier")} shows the
-difference.
+(\code{reverse_keyed = grepl("_R$", ...)}) follows the item names rather than the authors'
+corrected analysis, and the consistency indices differ from their published counts by
+that one item.
 }
 \examples{
 # The 44 BFI items are the first 44 columns; the last two are the labels.

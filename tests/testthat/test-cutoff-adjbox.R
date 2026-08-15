@@ -189,43 +189,7 @@ test_that("resolve_adjbox_cutoff warns with the declared status on each abstenti
   }
 })
 
-test_that("adjbox cuts either tail through a spec, and records its provenance", {
-  skip_if_not_installed("robustbase")
-  resp <- as.matrix(bfi_careless[seq_len(200L), 1:44])
-  storage.mode(resp) <- "double"
-  upper <- suppressWarnings(cier_lazr(resp, cutoff = cier_cutoff("adjbox")))
-  lower <- suppressWarnings(cier_irv(resp, cutoff = cier_cutoff("adjbox")))
-  for (out in list(upper, lower)) {
-    expect_identical(out$cutoff_method, "adjbox")
-    expect_true(is.na(out$cutoff_rate))       # a whisker, not a rate
-    expect_identical(out$grid, NA_character_) # walks no curve
-    expect_identical(out$cutoff, resolve_adjbox_cutoff(out$value, out$direction))
-  }
-  expect_gt(upper$cutoff, stats::median(upper$value, na.rm = TRUE))
-  expect_lt(lower$cutoff, stats::median(lower$value, na.rm = TRUE))
-  expect_identical(cier_cutoff("adjbox", k = 3)$params$k, 3)
-})
 
-test_that("mad and adjbox are not one rule with a knob moved", {
-  # The claim ?cier_cutoff makes, asserted rather than only written down: at their own
-  # papers' defaults the two flag shares that differ by an order of magnitude, and which
-  # of them flags more depends on the direction of the skew.
-  skip_if_not_installed("robustbase")
-  set.seed(20260804L)
-  share <- function(fn, x) mean(x >= fn(x, "upper"), na.rm = TRUE)
-  normal <- stats::rnorm(4000L)
-  lognormal <- stats::rlnorm(4000L)
-  expect_lt(share(resolve_mad_cutoff, normal), share(resolve_adjbox_cutoff, normal))
-  expect_gt(share(resolve_mad_cutoff, lognormal),
-            share(resolve_adjbox_cutoff, lognormal))
-  # ... and on the bundled Laz.R scores the documented example holds: the MAD fence flags
-  # respondents where the skew-adjusted one clears the score maximum and flags nobody.
-  resp <- as.matrix(bfi_careless[, 1:44])
-  storage.mode(resp) <- "double"
-  lz <- suppressWarnings(cier_lazr(resp, cutoff = "none"))$value
-  expect_gt(sum(lz >= resolve_mad_cutoff(lz, "upper"), na.rm = TRUE), 0L)
-  expect_gt(resolve_adjbox_cutoff(lz, "upper"), max(lz, na.rm = TRUE))
-})
 
 test_that("k is validated as a whisker, not smuggled in as a rate", {
   expect_error(cier_cutoff("adjbox", share = 0.05), class = "cier_error_input")

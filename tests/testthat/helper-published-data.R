@@ -123,7 +123,7 @@ pubres_orient <- function(v, dir) if (dir == "lower") -as.numeric(v) else as.num
 
 # Score every respondent on a fixed pair list (Meade & Craig per-person correlation
 # across stacked pairs) -- used for the careful-reference synonym / antonym companion
-# cells, where pair discovery and scoring run on different row sets so the wrapper's
+# cells, where pair discovery and scoring run on different row sets so the scorer's
 # whole-sample pairing does not apply.
 pubres_score_pairs <- function(m, pairs) {
   if (is.null(pairs) || !nrow(pairs)) return(rep(NA_real_, nrow(m)))
@@ -180,47 +180,62 @@ pubres_battery_wave <- function(d, suffix = "") {
                           max = 6L))
 }
 
+# One method's score vector through cier_score(). Every parity cell reaches an index this
+# way -- the scorers are internal, so the verb is the only entry point. A per-method
+# `seed` in `control` beats the verb's substream splice, which is what keeps a seeded
+# reproduction pinned to the same draws the committed table was recorded with.
+pubres_value <- function(m, items = NULL, method, control = list(), ...) {
+  out <- suppressWarnings(suppressMessages(cier_score(
+    m, items, methods = method,
+    control = if (length(control)) stats::setNames(list(control), method) else list(),
+    ...
+  )))
+  unname(out$value[, 1L])
+}
+
 # All per-respondent index values for one wave: the five matrix-only indices,
 # facet-split RPR, per-domain pooled Gnormed / Ht, whole-sample synonym / antonym
 # scores at the paper's critical_r = .60, and the total completion time (fast totals
 # careless, so direction lower).
 pubres_battery_values <- function(w) {
-  pooled <- function(fn) {
+  pooled <- function(method) {
     dom <- substr(w$items$scale, 1, 1)
     out <- matrix(NA_real_, nrow(w$m), length(unique(dom)))
     for (k in seq_along(unique(dom))) {
       sel <- dom == unique(dom)[k]
       im <- w$items[sel, , drop = FALSE]
       im$scale <- substr(im$scale, 1, 1)
-      # only typed cier errors (e.g. a backend span limit) abstain a domain; anything
-      # else is a defect and propagates
-      na_domain <- function(e) rep(NA_real_, nrow(w$m))
-      out[, k] <- tryCatch(suppressWarnings(fn(w$m[, sel, drop = FALSE], im)),
-                           cier_error = na_domain)
+      # a domain a backend cannot score is now an abstention with a reason rather than a
+      # typed error, so the all-NA column arrives on its own; anything else propagates
+      out[, k] <- pubres_value(w$m[, sel, drop = FALSE], im, method)
     }
     g <- rowMeans(out, na.rm = TRUE)
     g[is.nan(g)] <- NA_real_
     g
   }
-  # no tryCatch on the pairing wrappers: a zero-pair sample must ABSTAIN (NA values),
-  # never error -- an error here is a real defect and must fail the test loudly
-  rpr <- cier_personal_reliability(w$m, w$items, seed = pubres_seed)$value
+  # a zero-pair sample must ABSTAIN (NA values), never error -- an error here is a real
+  # defect and must fail the test loudly
   vals <- list()
-  vals$RPR <- list(v = rpr, dir = "upper")
-  vals$MD <- list(v = suppressWarnings(cier_mahalanobis(w$m)$value), dir = "upper")
-  vals$r_pbis <- list(v = cier_person_total(w$m)$value, dir = "lower")
-  vals$Longstring <- list(v = cier_longstring(w$m)$value, dir = "upper")
-  vals$IRV <- list(v = cier_irv(w$m)$value, dir = "lower")
-  vals$Time <- list(v = cier_total_time(w$seconds)$value, dir = "lower")
-  vals$Gnormed <- list(v = pooled(function(m, im) {
-    cier_gnormed(m, im, seed = pubres_seed)$value
-  }), dir = "upper")
-  vals$Ht <- list(v = pooled(function(m, im) cier_ht(m, im)$value),
-                  dir = "lower")
-  syn <- suppressWarnings(cier_psychsyn(w$m, critical_r = 0.60)$value)
-  ant <- suppressWarnings(cier_psychant(w$m, critical_r = 0.60)$value)
-  vals$Synonyms <- list(v = syn, dir = "lower")
-  vals$Antonyms <- list(v = ant, dir = "upper")
+  vals$RPR <- list(v = pubres_value(w$m, w$items, "cier_personal_reliability",
+                                    control = list(seed = pubres_seed)),
+                   dir = "upper")
+  vals$MD <- list(v = pubres_value(w$m, method = "cier_mahalanobis"), dir = "upper")
+  vals$r_pbis <- list(v = pubres_value(w$m, method = "cier_person_total"),
+                      dir = "lower")
+  vals$Longstring <- list(v = pubres_value(w$m, method = "cier_longstring"),
+                          dir = "upper")
+  vals$IRV <- list(v = pubres_value(w$m, method = "cier_irv"), dir = "lower")
+  vals$Time <- list(v = pubres_value(w$m, method = "cier_total_time",
+                                     seconds = w$seconds),
+                    dir = "lower")
+  vals$Gnormed <- list(v = pooled("cier_gnormed"), dir = "upper")
+  vals$Ht <- list(v = pooled("cier_ht"), dir = "lower")
+  vals$Synonyms <- list(v = pubres_value(w$m, method = "cier_psychsyn",
+                                         control = list(critical_r = 0.60)),
+                        dir = "lower")
+  vals$Antonyms <- list(v = pubres_value(w$m, method = "cier_psychant",
+                                         control = list(critical_r = 0.60)),
+                        dir = "upper")
   vals
 }
 
@@ -349,11 +364,12 @@ pubres_rpr_cells <- function(d) {
     storage.mode(m) <- "double"
     im <- data.frame(scale = rep(fs, lengths(facets[fs])),
                      reverse_keyed = its %in% rev_items, max = 5L)
-    vals <- list(PR = cier_even_odd(m, im)$value)
+    vals <- list(PR = pubres_value(m, im, "cier_even_odd"))
     for (nr in c(25L, 50L, 100L)) {
-      vals[[paste0("RPR", nr)]] <-
-        cier_personal_reliability(m, im, n_resamples = nr,
-                                  seed = pubres_seed)$value
+      vals[[paste0("RPR", nr)]] <- pubres_value(
+        m, im, "cier_personal_reliability",
+        control = list(n_resamples = nr, seed = pubres_seed)
+      )
     }
     for (nm in names(vals)) {
       rows[[length(rows) + 1L]] <-
@@ -406,6 +422,14 @@ pubres_schroeders_data <- function() {
 # 18 careless respondents; per draw, each index is computed within the draw and
 # binarised with the authors' published rule; the reported cell is the mean metric
 # across draws.
+#
+# ONE MATRIX FOR THE WHOLE DRAW. The authors fed different indices different matrices --
+# the archive's reverse-scored copy to Mahalanobis, antonyms, even-odd and IRV, and an
+# un-recoded, question-ordered copy to LongString. That is not something one prepared data
+# set can express, because which matrix an index reads is a property of the index rather
+# than of the call. What goes in is therefore the responses as COLLECTED, in question
+# order, with the keying declared: the indices that key recover the reverse-scored values
+# for themselves, and the ones that do not read the responses as given.
 pubres_schroeders_cells <- function(d, iterations = 1000L) {
   he <- grep("^HE01_", names(d), value = TRUE)
   recoded <- as.matrix(d[, he])
@@ -415,23 +439,31 @@ pubres_schroeders_cells <- function(d, iterations = 1000L) {
   unrec[, rcols] <- 6 - unrec[, rcols]
   qorder <- order(as.integer(sub("^HE01_(\\d+).*$", "\\1", colnames(unrec))))
   unrec <- unrec[, qorder]
-  eo_items <- pubres_schroeders_eo_items()
-  eo_meta <- data.frame(scale = rep(c("hh", "em", "ex", "ag", "co", "op"),
-                                    each = 10),
-                        reverse_keyed = FALSE, max = 5L)
+  # The authors' own scale blocking, carried onto the question-ordered columns.
+  scale_of <- stats::setNames(rep(c("hh", "em", "ex", "ag", "co", "op"), each = 10L),
+                              pubres_schroeders_eo_items())
+  items <- data.frame(scale = unname(scale_of[colnames(unrec)]),
+                      reverse_keyed = grepl("_r$", colnames(unrec)),
+                      max = 5L)
   careless <- which(d$Careless == 1L)
   regular <- which(d$Careless == 0L)
+  methods <- c("cier_mahalanobis", "cier_psychant", "cier_even_odd",
+               "cier_longstring", "cier_irv")
+  # The authors flag Mahalanobis at the conventional chi-square .05 tail; the cutoff layer
+  # is a separate verb, so the rule is applied here with the package's own resolver.
+  md_cutoff <- resolve_cutoff(method = "chisq", df = ncol(unrec), alpha = 0.05)
   flags <- function(rows) {
-    m <- recoded[rows, , drop = FALSE]
-    eo <- cier_even_odd(m[, eo_items, drop = FALSE], eo_meta)$value
-    ls <- cier_longstring(unrec[rows, , drop = FALSE])$value
+    scored <- suppressWarnings(suppressMessages(cier_score(
+      unrec[rows, , drop = FALSE], items, methods = methods,
+      control = list(cier_psychant = list(critical_r = 0.20))
+    )))
+    v <- function(m) unname(scored$value[, m])
     fl <- list()
-    fl$Mahalanobis <- cier_mahalanobis(m, alpha = 0.05)$flagged %in% TRUE
-    fl$Antonyms <-
-      pubres_flag_antonyms(cier_psychant(m, critical_r = 0.20)$value)
-    fl[["Even-odd"]] <- pubres_flag_evenodd(eo)
-    fl$Longstring <- pubres_flag_longstring(ls)
-    fl$IRV <- pubres_flag_irv(cier_irv(m)$value)
+    fl$Mahalanobis <- apply_flag(v("cier_mahalanobis"), md_cutoff, "upper") %in% TRUE
+    fl$Antonyms <- pubres_flag_antonyms(v("cier_psychant"))
+    fl[["Even-odd"]] <- pubres_flag_evenodd(v("cier_even_odd"))
+    fl$Longstring <- pubres_flag_longstring(v("cier_longstring"))
+    fl$IRV <- pubres_flag_irv(v("cier_irv"))
     fl
   }
   metric_names <- c("accuracy", "sensitivity", "specificity", "precision",
@@ -464,24 +496,29 @@ pubres_schroeders_cells <- function(d, iterations = 1000L) {
 
 # Flagged counts at the authors' literal cutoffs, on the bundled BFI-44 plus the two
 # bundled attention checks. Their pass/fail rules treat an undefined (NA) consistency
-# value as flagged; the check pass-sets follow their analysis script (bogus fails at
-# agreement >= 3, instructed fails off the directed 0). A missing check abstains
-# (cier_attention returns NA) and is not a failure, matching Bruhlmann's
-# missing-is-pass rule -- hence na.rm on the check counts.
+# value as flagged.
+#
+# The two check counts are computed inline in base R. cier ships no attention-check
+# index: a direct check is something a researcher computes on their own data, and they
+# usually have several checks and their own rule for combining them, which no single
+# index can express. This IS that rule, written out -- an answered response outside the
+# passing set fails the check, and an unanswered one is neither pass nor failure, which
+# is Bruhlmann's own missing-is-pass convention.
 pubres_bruhlmann_cells <- function() {
   bfi <- as.matrix(cier::bfi_careless[, 1:44])
   items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1",
                                   colnames(bfi)),
                       reverse_keyed = grepl("_R$", colnames(bfi)),
                       max = 5L)
-  ls <- cier_longstring(bfi)$value
-  oec <- cier_even_odd(bfi, items)$value
-  rir <- cier_personal_reliability(bfi, items, n_resamples = 100L,
-                                   seed = pubres_seed)$value
-  ptc <- cier_person_total(bfi)$value
-  bog <- cier_attention(cier::bfi_careless["v_Bogus_Item"],
-                        pass = list(c(1, 2)))$value
-  iri <- cier_attention(cier::bfi_careless["v_IRI"], pass = list(0))$value
+  ls <- pubres_value(bfi, method = "cier_longstring")
+  oec <- pubres_value(bfi, items, "cier_even_odd")
+  rir <- pubres_value(bfi, items, "cier_personal_reliability",
+                      control = list(n_resamples = 100L, seed = pubres_seed))
+  ptc <- pubres_value(bfi, method = "cier_person_total")
+  failed <- function(column, pass) {
+    x <- cier::bfi_careless[[column]]
+    sum(!is.na(x) & !(x %in% pass))
+  }
   data.frame(index = c("Longstring", "Odd-even consistency",
                        "Resampled individual reliability",
                        "Person-total correlation", "Bogus item",
@@ -490,7 +527,7 @@ pubres_bruhlmann_cells <- function() {
                             sum(oec > 0 | is.na(oec)),
                             sum(rir > 0 | is.na(rir)),
                             sum(ptc < 0 | is.na(ptc)),
-                            sum(bog >= 1, na.rm = TRUE),
-                            sum(iri >= 1, na.rm = TRUE)),
+                            failed("v_Bogus_Item", c(1, 2)),
+                            failed("v_IRI", 0)),
              stringsAsFactors = FALSE)
 }
