@@ -98,6 +98,17 @@ test_that("the filtered pair set equals the production find_item_pairs() set", {
                   paste(fip[, 1L], fip[, 2L], sep = "-"))
 })
 
+test_that("the default lists the pairs the index scores, not every pair", {
+  # `critical_r = NULL` is choose(J, 2) rows -- 104,653 on a 458-item battery -- so the
+  # DEFAULT is the published threshold the index itself uses, and the full listing is
+  # asked for explicitly.
+  x <- syn_matrix_d(n = 30L)
+  expect_identical(cier_synonym_pairs(x), cier_synonym_pairs(x, critical_r = 0.60))
+  fip <- find_item_pairs(x, 0.60, "syn")
+  expect_setequal(pair_keys(cier_synonym_pairs(x)),
+                  paste(fip[, 1L], fip[, 2L], sep = "-"))
+})
+
 test_that("critical_r = NULL lists every non-NA lower-triangle pair", {
   x <- syn_matrix_d(n = 30L)
   out <- cier_synonym_pairs(x, critical_r = NULL)

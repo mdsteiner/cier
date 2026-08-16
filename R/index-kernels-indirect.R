@@ -131,31 +131,66 @@ pairing_cor <- function(responses) {
   suppressWarnings(stats::cor(responses, use = "pairwise.complete.obs"))
 }
 
-# Discover the item pairs whose whole-sample inter-item correlation clears the `critical_r`
-# magnitude. Returns a 2-column integer matrix with pairs[, 1] > pairs[, 2] (lower-triangle
-# indices, larger item first), or a 0-row matrix when none qualify. `pairing` selects the
-# tail: "syn" keeps r > critical_r, "ant" keeps r < -critical_r. `cor_mat` optionally
-# injects a precomputed pairing_cor() so a caller sweeping thresholds builds the p x p
-# matrix once; NULL (default) computes it here.
+# THE CANDIDATE POOL, in one place and in one order: the positions in `cor_mat` of the
+# lower-triangle pairs whose correlation is defined, column-major. A constant item
+# correlates with nothing, so it forms no candidate; on a p-item block with none this is
+# choose(p, 2). Both pair rules select from this sequence and the pairing diagnostics list
+# it, so a shared accessor is what MAKES cier_synonym_pairs()'s first m rows the same set
+# as top_pairs = m, rather than only usually the same set.
+pairing_candidates <- function(cor_mat) {
+  which(lower.tri(cor_mat, diag = FALSE) & !is.na(cor_mat))
+}
+
+# Candidate positions -> the pair matrix every consumer takes: 2 columns, larger item
+# index first, a 0-row matrix when empty.
+pairing_pair_matrix <- function(flat_idx, p) {
+  matrix(c(((flat_idx - 1L) %% p) + 1L, ((flat_idx - 1L) %/% p) + 1L), ncol = 2L)
+}
+
+# THE ABSOLUTE PAIR RULE, and the package's primary. Discover the item pairs whose
+# whole-sample inter-item correlation clears the `critical_r` magnitude, or a 0-row matrix
+# when none qualify. `pairing` selects the tail: "syn" keeps r > critical_r, "ant" keeps
+# r < -critical_r. `cor_mat` optionally injects a precomputed pairing_cor() so a caller
+# sweeping thresholds builds the p x p matrix once; NULL (default) computes it here, and
+# is then the only thing `responses` is read for.
 find_item_pairs <- function(responses, critical_r, pairing, cor_mat = NULL) {
   critical_r <- abs(critical_r)
   if (is.null(cor_mat)) {
     cor_mat <- pairing_cor(responses)
   }
-  p <- ncol(cor_mat)
-  diag(cor_mat) <- NA_real_
-  cor_mat[upper.tri(cor_mat, diag = FALSE)] <- NA_real_
-  flat_idx <- if (identical(pairing, "syn")) {
-    which(cor_mat > critical_r)
-  } else {
-    which(cor_mat < -critical_r)
+  flat_idx <- pairing_candidates(cor_mat)
+  r <- cor_mat[flat_idx]
+  keep <- if (identical(pairing, "syn")) r > critical_r else r < -critical_r
+  pairing_pair_matrix(flat_idx[keep], ncol(cor_mat))
+}
+
+# THE RELATIVE PAIR RULE, opt-in and never the default. The `m` strongest candidate pairs
+# in the chosen tail, whatever their strength, so two instruments can be compared at equal
+# pair counts rather than at equal thresholds. It CANNOT DECLINE: with m candidates
+# available it returns m pairs even when the best of them is r = .2, which is the one
+# property the absolute rule has and this one gives up. order() is stable, so ties break
+# on the candidate pool's own column-major order -- the pair set is a function of the
+# items and not of the respondent order.
+top_item_pairs <- function(m, pairing, cor_mat) {
+  flat_idx <- pairing_candidates(cor_mat)
+  if (length(flat_idx) == 0L || m < 1L) {
+    return(pairing_pair_matrix(integer(0L), ncol(cor_mat)))
   }
-  if (length(flat_idx) == 0L) {
-    return(matrix(integer(0L), ncol = 2L))
-  }
-  row_idx <- ((flat_idx - 1L) %% p) + 1L
-  col_idx <- ((flat_idx - 1L) %/% p) + 1L
-  matrix(c(row_idx, col_idx), ncol = 2L)
+  ord <- order(cor_mat[flat_idx], decreasing = !identical(pairing, "ant"))
+  pairing_pair_matrix(flat_idx[ord][seq_len(min(m, length(flat_idx)))], ncol(cor_mat))
+}
+
+# The matched pair count: 5% of the candidate pool, floored at 5 and capped at 30.
+#
+# THE FLOOR IS NOT COSMETIC, AND IT BINDS ON A DIFFERENT QUANTITY FROM THE ABSTENTION
+# RULE. Without it, 5% of a 10-item scale's 45 candidates selects 3 pairs and an 8-item
+# scale's 28 selects 2 -- and a within-person correlation over two points is +/-1 with
+# probability 1. The minimum-pairs abstention counts SELECTED pairs, so the floor is what
+# keeps the two from disagreeing; counting candidates there (45, 28) would never fire.
+# The cap keeps the comparator a comparator: on a 60-item inventory 5% is 89 pairs, which
+# is a different statistic from the handful the absolute rule finds.
+matched_pair_count <- function(n_candidate) {
+  as.integer(min(n_candidate, 30L, max(5L, ceiling(0.05 * n_candidate))))
 }
 
 # Psychometric-synonyms / antonyms kernel: discover the qualifying pairs on the whole

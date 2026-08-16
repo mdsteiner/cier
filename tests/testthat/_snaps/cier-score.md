@@ -46,7 +46,10 @@
       1 method on 120 respondents; no cutoff resolved.
         cier_psychsyn: 0 / 120 scored (0.0%)
       Abstentions:
-        cier_psychsyn: 120 -- only 1 pair clear critical_r; a within-person correlation needs three
+        cier_psychsyn: 120 -- only 1 pair clears critical_r; a within-person correlation needs three
+      Pair evidence, per method:
+        cier_psychsyn: 1 pair of 946 candidates (critical_r 0.6); strongest in-tail r
+          0.642
       i Scores in `$value`; `as.data.frame()` for the long form.
       
 

@@ -19,7 +19,9 @@ pairing diagnostics so one threshold means the same pair strength either way.
 
 If no two items oppose each other strongly enough, every respondent abstains with a
 warning; so does a respondent with fewer than three complete pairs or zero-variance pair
-values. \code{reference} moves pair discovery to a clean source, as for \link{cier_psychsyn}.
+values. \code{reference} moves pair discovery to a clean source, as for \link{cier_psychsyn}. The
+realised pair count and the strongest in-tail correlation are reported beside every
+result, so an all-\code{NA} column can be told from a scoring failure.
 }
 \section{Control arguments}{
 
@@ -29,6 +31,8 @@ Set these through \code{\link[=cier_score]{cier_score()}}'s \code{control}.
 \code{0.60} (Meade & Craig, 2012).
 \item \code{reference} -- optional clean source for pair discovery only, as for
 \link{cier_psychsyn}.
+\item \code{top_pairs} -- the relative pair rule applied to the negative tail, off by default
+and unable to decline, as for \link{cier_psychsyn}.
 }
 }
 

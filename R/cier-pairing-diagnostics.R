@@ -4,6 +4,17 @@
 # index default reference = NULL); neither takes a `reference`, so to mirror a
 # cier_psychsyn(reference = ...) run pass that subset/sample as `responses`. One `antonym`
 # switch routes the synonym (positive) or antonym (negative) tail.
+#
+# THE SWEEP IS OVER FIXED THRESHOLDS AND STAYS THAT WAY. It is what makes an absolute pair
+# rule choosable in advance -- one row per candidate threshold, with the pairs and the
+# coverage each would buy. Rebuilding it around the relative rule (R/score-methods.R's
+# `top_pairs`) would answer a different question: a relative selection always finds its
+# pairs, so a sweep over it has no coverage trade to show. The relative rule belongs
+# BESIDE this shape if it is offered here at all, never in place of it.
+#
+# Both report the pair count and the strongest in-tail correlation, which is the same pair
+# of diagnostics the scorer carries, for the same reason: without them an empty result is
+# indistinguishable from a broken one.
 
 # Validate the sweep grid: non-empty numeric, every element finite and in (0, 1).
 check_critical_r_grid <- function(grid, call = rlang::caller_env()) {
@@ -20,25 +31,24 @@ check_critical_r_grid <- function(grid, call = rlang::caller_env()) {
   invisible(grid)
 }
 
-# Sorted lower-triangle pair table from the whole-sample pairing correlation. `antonym`
-# selects tail and sort: synonyms keep r > critical_r (descending), antonyms keep
-# r < -critical_r (ascending). critical_r = NULL lists every non-NA pair; constant-item
-# (NA) pairs drop out. Column order matches find_item_pairs (item_i > item_j).
+# The candidate pool sorted strongest-first, optionally filtered to a threshold.
+# `antonym` selects tail and sort: synonyms keep r > critical_r (descending), antonyms
+# keep r < -critical_r (ascending). critical_r = NULL lists the whole pool. Same accessor
+# and same sort as top_item_pairs(), which is why the first m rows of the unfiltered table
+# ARE that rule's selection rather than merely agreeing with it.
 build_pair_table <- function(responses, critical_r, antonym) {
   cor_mat <- pairing_cor(responses)
-  low <- lower.tri(cor_mat)
-  idx <- which(low, arr.ind = TRUE)
-  r <- cor_mat[low]
-  keep <- !is.na(r)
+  flat_idx <- pairing_candidates(cor_mat)
+  r <- cor_mat[flat_idx]
   if (!is.null(critical_r)) {
-    keep <- keep & (if (antonym) r < -critical_r else r > critical_r)
+    keep <- if (antonym) r < -critical_r else r > critical_r
+    flat_idx <- flat_idx[keep]
+    r <- r[keep]
   }
-  item_i <- as.integer(idx[keep, 1L])
-  item_j <- as.integer(idx[keep, 2L])
-  r <- r[keep]
   ord <- order(r, decreasing = !antonym)
-  item_i <- item_i[ord]
-  item_j <- item_j[ord]
+  pairs <- pairing_pair_matrix(flat_idx[ord], ncol(cor_mat))
+  item_i <- pairs[, 1L]
+  item_j <- pairs[, 2L]
   nm <- colnames(responses)
   data.frame(
     item_i = item_i,
@@ -51,15 +61,14 @@ build_pair_table <- function(responses, critical_r, antonym) {
   )
 }
 
-# Strongest in-tail inter-item correlation over the lower triangle: max for synonyms,
-# min (most negative) for antonyms, ignoring NA; NA when none.
+# Strongest in-tail inter-item correlation over the candidate pool: max for synonyms, min
+# (most negative) for antonyms; NA when no pair has a defined correlation.
 strongest_pairing_cor <- function(cor_mat, antonym) {
-  low <- cor_mat[lower.tri(cor_mat)]
-  low <- low[!is.na(low)]
-  if (length(low) == 0L) {
+  r <- cor_mat[pairing_candidates(cor_mat)]
+  if (length(r) == 0L) {
     return(NA_real_)
   }
-  if (antonym) min(low) else max(low)
+  if (antonym) min(r) else max(r)
 }
 
 # Guidance message when the strictest threshold tested still finds no pairs.
@@ -78,12 +87,13 @@ inform_no_pairs <- function(strictest, strongest, antonym) {
 # Typed warning when a pairing index discovers no qualifying pairs, naming the cause
 # (critical_r too strict for this inventory) and the remedy. Returns the short cause
 # phrase, which is what the score record carries as the abstention reason -- the warning
-# and the recorded reason are then one derivation.
-warn_no_pairs <- function(pairing, critical_r, cor_mat,
+# and the recorded reason are then one derivation. `strongest` is passed in rather than
+# re-derived, so the number the warning quotes and the one the record carries are the same
+# number and not merely the same formula.
+warn_no_pairs <- function(pairing, critical_r, strongest,
                           call = rlang::caller_env()) {
   antonym <- identical(pairing, "ant")
   noun <- if (antonym) "antonym" else "synonym"
-  strongest <- strongest_pairing_cor(cor_mat, antonym)
   strongest_disp <- round(strongest, 3)
   # Tail-aware sweep hint: the antonym index sweeps the negative tail. Branched because cli
   # does not re-process inline markup inside an interpolated value.
@@ -218,6 +228,48 @@ resolve_reference_mask <- function(reference, n, call) {
   )
 }
 
+# ---- which pair rule this call used -----------------------------------------
+
+# `top_pairs`: NULL (the published absolute rule), "matched" (the matched pair count), or
+# a single positive whole number of pairs, returned coerced to integer. A mistyped string
+# must be an error rather than a silent fall-back to the default, because the two rules
+# answer different questions and only one of them can decline.
+resolve_top_pairs <- function(top_pairs, call = rlang::caller_env()) {
+  if (is.null(top_pairs) || identical(top_pairs, "matched")) {
+    return(top_pairs)
+  }
+  if (!isTRUE(checkmate::check_count(top_pairs, positive = TRUE))) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg top_pairs} must be {.code NULL}, {.val matched}, or a single whole \\
+         number of pairs (>= 1).",
+        "i" = "{.code NULL} keeps every pair clearing {.arg critical_r} -- the \\
+               published rule, and the only one that can decline."),
+      data = list(arg = "top_pairs", observed = top_pairs), call = call
+    )
+  }
+  as.integer(top_pairs)
+}
+
+# The pair set this call scores over, and WHICH RULE PRODUCED IT -- recorded rather than
+# assumed, because the same score means a different thing under each.
+resolve_pair_set <- function(cor_mat, critical_r, pairing, top_pairs) {
+  n_candidate <- length(pairing_candidates(cor_mat))
+  if (is.null(top_pairs)) {
+    # `responses = NULL`: with the correlation matrix in hand find_item_pairs() reads no
+    # responses at all, and passing them would suggest discovery still looks at them.
+    return(list(pairs = find_item_pairs(NULL, critical_r, pairing, cor_mat = cor_mat),
+                rule = "absolute", n_candidate = n_candidate))
+  }
+  m <- if (identical(top_pairs, "matched")) {
+    matched_pair_count(n_candidate)
+  } else {
+    min(top_pairs, n_candidate)
+  }
+  list(pairs = top_item_pairs(m, pairing, cor_mat), rule = "relative",
+       n_candidate = n_candidate)
+}
+
 #' List the synonym (or antonym) item pairs and their inter-item correlations
 #'
 #' Surfaces the whole-sample inter-item correlations that [cier_psychsyn] (and the
@@ -228,16 +280,23 @@ resolve_reference_mask <- function(reference, n, call) {
 #'
 #' @details
 #' Pairs are the lower triangle of the whole-sample correlation matrix, each appearing once
-#' with the larger item index first (`item_i > item_j`). With `critical_r` set, the result
-#' is exactly the pairs [cier_psychsyn] discovers from the whole sample at that threshold;
-#' `critical_r = NULL` lists every non-missing pair. No `reference` argument, so to inspect a
-#' `cier_psychsyn(reference = ...)` run pass that subset/sample as `responses`. A constant
-#' (zero-variance) item is omitted; a threshold no pair clears returns a zero-row frame.
+#' with the larger item index first (`item_i > item_j`). The result is exactly the pairs
+#' [cier_psychsyn] discovers from the whole sample at that threshold. No `reference`
+#' argument, so to inspect a `cier_psychsyn(reference = ...)` run pass that subset/sample
+#' as `responses`. A constant (zero-variance) item is omitted; a threshold no pair clears
+#' returns a zero-row frame, which is the answer rather than a failure.
+#'
+#' `critical_r = NULL` lists **every** pair, which is one row per item pair: 1,225 rows on
+#' a 50-item inventory and 104,653 on a 458-item battery. Useful for plotting the
+#' distribution, not for reading. It is also how you see the relative rule's selection:
+#' the table is sorted strongest-first, so its first *m* rows are exactly the pairs
+#' [cier_psychsyn]'s `top_pairs = m` scores over.
 #'
 #' @param responses Numeric matrix (or data.frame / tibble coerced internally),
 #'   one row per respondent, one column per item.
-#' @param critical_r `NULL` (default) to list every pair, or a single number in
-#'   `(0, 1)` to keep only pairs whose inter-item correlation clears that magnitude.
+#' @param critical_r A single number in `(0, 1)`: keep only pairs whose inter-item
+#'   correlation clears that magnitude. Defaults to `0.60`, the published threshold
+#'   [cier_psychsyn] uses. `NULL` lists every pair -- see above for how many that is.
 #' @param antonym Single logical. `FALSE` (default) lists positive synonym pairs
 #'   descending by correlation; `TRUE` lists negative antonym pairs ascending (most
 #'   negative first).
@@ -257,7 +316,7 @@ resolve_reference_mask <- function(reference, n, call) {
 #' @examples
 #' # BFI correlations fall below 0.60, so list pairs qualifying at a lower threshold:
 #' head(cier_synonym_pairs(bfi_careless[, 1:44], critical_r = 0.5))
-cier_synonym_pairs <- function(responses, critical_r = NULL, antonym = FALSE) {
+cier_synonym_pairs <- function(responses, critical_r = 0.60, antonym = FALSE) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(antonym, "antonym", call = call)
@@ -280,10 +339,18 @@ cier_synonym_pairs <- function(responses, critical_r = NULL, antonym = FALSE) {
 #' whole sample, so coverage is exactly what the index produces under its default
 #' `reference = NULL`. No `reference` argument; to weigh coverage for a
 #' `cier_psychsyn(reference = ...)` run, pass that subset/sample as `responses`.
-#' `strongest_r` is the strongest in-tail inter-item correlation, constant across the grid
-#' (most positive for synonyms, most negative for antonyms), so it gives the lowest
-#' threshold that can find any pair. When even the strictest grid value finds no pairs, a
-#' typed message (`cier_message_no_pairs`) points you to lower `critical_r`.
+#' `n_pairs` and `strongest_r` are the two diagnostics [cier_psychsyn] reports beside every
+#' score, here at every rung. `strongest_r` is the strongest in-tail inter-item correlation
+#' (most positive for synonyms, most negative for antonyms) and is constant across the
+#' grid, because it is a property of the inventory rather than of the threshold -- so it
+#' gives the lowest threshold that can find any pair. When even the strictest grid value
+#' finds no pairs, a typed message (`cier_message_no_pairs`) points you to lower
+#' `critical_r`.
+#'
+#' **Use this to choose a threshold in advance, not to find one that works.** The `0.60`,
+#' `0.50` and `0.40` rungs are the sensitivity ladder described in [cier_psychsyn]: read
+#' what each buys, decide, and re-score there. Taking whichever rung first yields pairs is
+#' a search, and it turns a refusal into a number without saying so.
 #'
 #' @param responses Numeric matrix (or data.frame / tibble coerced internally),
 #'   one row per respondent, one column per item.

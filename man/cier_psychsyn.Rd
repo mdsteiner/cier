@@ -16,17 +16,41 @@ reverse-keyed item is never a synonym -- it may be an antonym instead (see
 \link{cier_psychant}). The score is the single correlation across all qualifying pairs'
 stacked values.
 
-\code{critical_r} is a property of the inventory: on broad personality inventories the
-strongest inter-item correlations can fall below \code{0.60}, so no pair qualifies and every
-respondent abstains with a warning. A respondent with fewer than three complete pairs,
-or with zero-variance pair values, also abstains.
+\code{critical_r} is a property of the inventory, and \code{0.60} is Meade & Craig's published
+number applied verbatim. \strong{Expect it to refuse on a broad inventory, and read that as
+an answer.} Items loading around \code{0.60} on their factor correlate at about \code{0.36}, so
+a perfectly well-behaved scale can contain no qualifying pair at all -- and the refusal
+gets \emph{more} likely as your sample grows, because sampling noise stops pushing marginal
+pairs over the threshold. A respondent with fewer than three complete pairs, or with
+zero-variance pair values, abstains for a different reason, and the two are reported
+apart.
 
-\strong{On a contaminated sample} the inter-item correlations shrink and no pair clears
-\code{critical_r}, so the index abstains exactly when carelessness is highest. \code{reference}
-discovers the pairs on a clean source while every respondent is still scored on the
-full sample. Because \code{0.60} is strict, such workflows usually relax \code{critical_r} too.
+\strong{Why the index does not simply lower \code{critical_r} until pairs appear.} Lowering it
+does not buy signal, it buys \emph{pairs}: pairs at \code{0.40} share at most 16\% of their
+variance, and a within-person correlation over pairs like that cannot be told from
+noise -- so an automatic relaxation would trade an honest refusal for a number that
+looks like an answer. It would also be a search wearing a constant's clothes, and a
+fixed published number is what makes your result comparable with the studies that used
+it. Run \code{0.50} and \code{0.40} as a \strong{sensitivity ladder you choose in advance} instead:
+\code{\link[=cier_psychsyn_critval]{cier_psychsyn_critval()}} shows what each rung buys, and \code{control} re-scores at the one
+you decide on.
+
+\strong{On a contaminated sample} the inter-item correlations shrink and fewer pairs clear
+\code{critical_r}, so the index abstains most readily exactly when carelessness is highest.
+\code{reference} discovers the pairs on a clean source while every respondent is still
+scored on the full sample. Pairs are estimated from the sample either way, so a data
+set stacking two administrations by one person lets that person shape the pairs they
+are judged against; cier holds no respondent id, so de-duplicate before scoring. The
+same caveat applies to every index that estimates a reference from the sample.
 \code{\link[=cier_synonym_pairs]{cier_synonym_pairs()}} lists the qualifying pairs and \code{\link[=cier_psychsyn_critval]{cier_psychsyn_critval()}} sweeps
 the threshold.
+
+\strong{Reported beside every score} (\code{\link[=cier_score]{cier_score()}}'s \verb{$diagnostics}, and its \code{print()} /
+\code{summary()}): the realised pair count and the strongest in-tail inter-item correlation.
+Without them an all-\code{NA} column cannot be told from a scoring failure. The \emph{strongest}
+correlation is the one reported because it is defined even when no pair qualifies --
+which is the case the diagnostic exists for. \code{pair_rule} records which of the two rules
+below produced the score.
 }
 \section{Control arguments}{
 
@@ -38,6 +62,16 @@ Default \code{0.60} (Meade & Craig, 2012).
 discovers pairs on the scored sample. Otherwise a logical mask or integer row
 indices selecting a clean subset, or a separate clean sample with the same items and
 at least three rows.
+\item \code{top_pairs} -- the \strong{relative} pair rule, off by default. \code{NULL} (default) uses
+\code{critical_r}. A whole number takes that many strongest pairs whatever their strength;
+\code{"matched"} takes 5\% of the candidate pairs, floored at 5 and capped at 30. Use it to
+compare two instruments at equal pair counts rather than at equal thresholds. \strong{It
+cannot decline}: with pairs available it returns them even when the best is
+\code{r = 0.2}, so it never tells you the inventory has no synonyms. Report it as a
+comparator beside the \code{critical_r} result, never in place of it. \code{"matched"} counts
+the pairs of the unit being scored, so under \code{by = "scale"} a short scale and a long
+one get different counts -- give a whole number instead when the columns of one call
+are what you want held equal.
 }
 }
 
@@ -50,6 +84,13 @@ Random, and partial or changepoint responding.
 
 Invariant responding -- a constant row abstains rather than scoring. It also needs
 genuine synonym pairs to exist. Pair it with \link{cier_longstring} and \link{cier_irv}.
+}
+
+\section{Outside the evidence base}{
+
+\code{top_pairs} alone. The evidence base behind this package's defaults scores the index at
+\code{critical_r}; nothing in it measures how a top-\emph{m} pair set behaves under
+contamination. The index at its default is inside that evidence base.
 }
 
 \references{

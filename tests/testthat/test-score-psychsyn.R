@@ -176,6 +176,144 @@ test_that("a straightliner (zero-variance pair side) abstains, not a resampled v
 })
 
 
+# ---- The two diagnostics ----------------------------------------------------
+
+test_that("the pair count and the strongest in-tail r travel with EVERY result", {
+  # The point of the pair: an all-NA psychsyn column is otherwise indistinguishable from
+  # a scoring failure. So both numbers must be there on a column that scored everyone, on
+  # one that scored nobody because a single pair qualified, and on one that scored nobody
+  # because none did -- the middle case being the one a threshold-specific warning payload
+  # never reaches.
+  x <- syn_matrix(n = 40L, seed = 11L)
+  strongest <- max(pairing_cor(x)[lower.tri(diag(ncol(x)))], na.rm = TRUE)
+  for (cr in c(0.60, 0.99)) {
+    dg <- suppressWarnings(score_of("cier_psychsyn", x,
+                                    control = list(critical_r = cr)))$diagnostics
+    expect_equal(dg$strongest_r, strongest, tolerance = 1e-12)
+    expect_identical(dg$n_pairs, nrow(find_item_pairs(x, cr, "syn")))
+    expect_identical(dg$pair_rule, "absolute")
+    expect_identical(dg$n_candidate_pairs, as.integer(choose(ncol(x), 2L)))
+  }
+  # The one- and two-pair branch: exactly one pair clears, nobody is scored, and the
+  # diagnostic is still reported. A threshold just under the strongest correlation
+  # isolates it.
+  one <- suppressWarnings(score_of("cier_psychsyn", x,
+                                   control = list(critical_r = strongest - 1e-6)))
+  expect_identical(one$diagnostics$n_pairs, 1L)
+  expect_equal(one$diagnostics$strongest_r, strongest, tolerance = 1e-12)
+  expect_true(all(is.na(one$value)))
+  expect_match(one$reason[[1L]], "only 1 pair clears critical_r")
+})
+
+test_that("strongest_r reports the reference's tail, and the antonym tail is signed", {
+  # Discovery decides the diagnostic: with a `reference` the number must describe where
+  # the pairs were looked for, not where the scores were taken.
+  x <- syn_matrix(n = 40L, seed = 12L)
+  ref <- withr::with_seed(3L, matrix(stats::runif(30L * ncol(x)), 30L, ncol(x)))
+  dg <- suppressWarnings(score_of("cier_psychsyn", x,
+                                  control = list(reference = ref))$diagnostics)
+  expect_equal(dg$strongest_r, max(pairing_cor(ref)[lower.tri(diag(ncol(x)))], na.rm = TRUE),
+               tolerance = 1e-12)
+  # The antonym index reports the most NEGATIVE correlation, so the sign says which tail
+  # was searched rather than needing a second field to say it.
+  ant <- suppressWarnings(score_of("cier_psychant", x))$diagnostics
+  expect_equal(ant$strongest_r, min(pairing_cor(x)[lower.tri(diag(ncol(x)))], na.rm = TRUE),
+               tolerance = 1e-12)
+  expect_lt(ant$strongest_r, 0)
+})
+
+# ---- The relative pair rule (top_pairs), off by default ---------------------
+
+test_that("top_pairs takes the m strongest pairs and records that it did", {
+  x <- syn_matrix(n = 40L, seed = 13L)
+  out <- score_of("cier_psychsyn", x, control = list(top_pairs = 4L))
+  expect_identical(out$diagnostics$n_pairs, 4L)
+  expect_identical(out$diagnostics$pair_rule, "relative")
+  # The selected set is exactly the four strongest pairs of the candidate pool.
+  tbl <- cier_synonym_pairs(x, critical_r = NULL)
+  got <- top_item_pairs(4L, "syn", pairing_cor(x))
+  expect_setequal(paste(got[, 1L], got[, 2L]),
+                  paste(tbl$item_i[1:4], tbl$item_j[1:4]))
+})
+
+test_that("the relative rule cannot decline where the absolute rule does", {
+  # The property it is carried to expose, and the reason it is never the default: at a
+  # threshold no pair clears, the absolute rule refuses and this one still returns pairs.
+  x <- syn_matrix(n = 30L, seed = 14L)
+  absolute <- suppressWarnings(score_of("cier_psychsyn", x,
+                                        control = list(critical_r = 0.99)))
+  expect_true(all(is.na(absolute$value)))
+  relative <- score_of("cier_psychsyn", x,
+                       control = list(critical_r = 0.99, top_pairs = "matched"))
+  expect_gt(sum(!is.na(relative$value)), 0L)
+  expect_identical(relative$diagnostics$pair_rule, "relative")
+})
+
+test_that("the matched count's floor of 5 binds where 5% of the candidates would not", {
+  # THE ARITHMETIC TRAP. The floor binds on SELECTED pairs while the abstention rule
+  # counts them too -- so without it a 10-item scale would score everyone on 3 pairs and
+  # an 8-item scale on 2, where a within-person correlation over two points is +/-1 with
+  # probability 1, and neither would abstain.
+  expect_identical(matched_pair_count(45L), 5L)     # 10 items: 5% of 45 is 3
+  expect_identical(matched_pair_count(28L), 5L)     # 8 items:  5% of 28 is 2
+  expect_identical(matched_pair_count(1770L), 30L)  # 60 items: 5% is 89, capped
+  expect_identical(matched_pair_count(2L), 2L)      # never more than the pool holds
+  for (p in c(8L, 10L)) {
+    x <- syn_matrix(n = 30L, per = p / 2L, seed = 15L)[, seq_len(p), drop = FALSE]
+    out <- score_of("cier_psychsyn", x, control = list(top_pairs = "matched"))
+    expect_identical(out$diagnostics$n_pairs, 5L)
+  }
+})
+
+test_that("the minimum-pairs floor counts SELECTED pairs under the relative rule too", {
+  # Asking for two pairs is asking for a correlation over two points: the index must
+  # abstain and say which count decided it, not score everyone at +/-1.
+  x <- syn_matrix(n = 30L, seed = 16L)
+  out <- suppressWarnings(score_of("cier_psychsyn", x, control = list(top_pairs = 2L)))
+  expect_true(all(is.na(out$value)))
+  expect_identical(out$diagnostics$n_pairs, 2L)
+  expect_match(out$reason[[1L]], "only 2 candidate pairs to select from")
+  # Three is the accept side, from the same fixture.
+  expect_gt(sum(!is.na(score_of("cier_psychsyn", x,
+                                control = list(top_pairs = 3L))$value)), 0L)
+})
+
+test_that("the print block reports pair evidence per scale, and survives an all-NA tail", {
+  # The scale-resolution branch: one line per method with the pair range, the count of
+  # scales that found none, and the strongest-r span. A scale whose items are all constant
+  # has no defined correlation, so the span must degrade to NA rather than to min()'s
+  # empty-vector Inf.
+  x <- cbind(syn_matrix(n = 30L, per = 3L, seed = 18L)[, 1:6], matrix(3, 30L, 3L))
+  items <- data.frame(scale = rep(c("a", "b", "c"), each = 3L),
+                      reverse_keyed = FALSE, max = 5L)
+  out <- suppressWarnings(cier_score(x, items, methods = "cier_psychsyn", by = "scale",
+                                     control = list(cier_psychsyn =
+                                                      list(critical_r = 0.5))))
+  line <- grep("^\\s+cier_psychsyn:", utils::capture.output(print(out)), value = TRUE)
+  expect_match(paste(line, collapse = " "), "pairs over 3 scales")
+  expect_match(paste(line, collapse = " "), "with none")
+  # Scale "c" is constant throughout, so its strongest_r is NA and it is excluded from the
+  # span rather than poisoning it.
+  expect_true(is.na(out$diagnostics[["cier_psychsyn@c"]]$strongest_r))
+  expect_false(any(grepl("Inf", line, fixed = TRUE)))
+  # summary() takes the per-column form, which keys on the column and not the method id.
+  expect_true(any(grepl("cier_psychsyn@a:", utils::capture.output(summary(out)))))
+})
+
+test_that("top_pairs is NULL by default and a mistyped one is a typed error", {
+  x <- syn_matrix(n = 20L, seed = 17L)
+  expect_identical(score_of("cier_psychsyn", x)$diagnostics$pair_rule, "absolute")
+  expect_identical(score_of("cier_psychsyn", x,
+                            control = list(top_pairs = NULL))$diagnostics$pair_rule,
+                   "absolute")
+  # A mistyped string must not fall back on the default: the two rules answer different
+  # questions and only one of them can decline.
+  for (bad in list("Matched", "auto", 0L, -1L, 2.5, c(3L, 4L), NA_integer_, TRUE)) {
+    expect_error(score_of("cier_psychsyn", x, control = list(top_pairs = bad)),
+                 class = "cier_error_input")
+  }
+})
+
 # ---- Edge cases -------------------------------------------------------------
 
 test_that("critical_r too high finds no pairs: every row abstains and flags nobody", {

@@ -392,3 +392,28 @@ test_that("a double (non-integer-typed) index vector is a subset selector, not a
 test_that("a bad payload or critical_r is a typed input error", {
   expect_pairing_payload_rejected("cier_psychant", ant_matrix(n = 10L))
 })
+
+# ---- The relative pair rule on the NEGATIVE tail -----------------------------
+
+test_that("top_pairs selects the most NEGATIVE pairs, not the strongest positive ones", {
+  # The antonym tail is the one place a sign inversion in the relative rule hides: the
+  # synonym path would still look right. Every selected pair must be a genuine antonym
+  # (r < 0) and the set must be the negative extreme of the candidate pool.
+  x <- ant_matrix(n = 40L, seed = 21L)
+  cm <- pairing_cor(x)
+  got <- top_item_pairs(4L, "ant", cm)
+  expect_identical(nrow(got), 4L)
+  expect_true(all(cm[got] < 0))
+  expect_setequal(cm[got], sort(cm[lower.tri(cm)])[1:4])
+  out <- score_of("cier_psychant", x, control = list(top_pairs = 4L))
+  expect_identical(out$diagnostics$n_pairs, 4L)
+  expect_identical(out$diagnostics$pair_rule, "relative")
+  expect_gt(sum(!is.na(out$value)), 0L)
+  # And it cannot decline where the absolute rule does.
+  strict <- suppressWarnings(score_of("cier_psychant", x,
+                                      control = list(critical_r = 0.99))$value)
+  expect_true(all(is.na(strict)))
+  expect_gt(sum(!is.na(score_of("cier_psychant", x,
+                                control = list(critical_r = 0.99,
+                                               top_pairs = "matched"))$value)), 0L)
+})

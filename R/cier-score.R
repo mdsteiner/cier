@@ -1115,6 +1115,78 @@ scores_mahalanobis_lines <- function(x, detail) {
   c("Mahalanobis range, per column:", paste0("  ", body), note)
 }
 
+# The pairing family's evidence, which its value cannot be read without: how many item
+# pairs the rule actually found, and the strongest in-tail inter-item correlation. An
+# all-NA pairing column is a REFUSAL -- the inventory holds no pair this strong -- and in
+# a column of NAs that is indistinguishable from a scoring failure. The strongest
+# correlation is the number reported because it is defined even when no pair qualifies,
+# and it says how far the threshold would have to move.
+#
+# One line per METHOD, not per column: at scale resolution the pair count is the thing
+# that varies across scales, so the range plus the extremes is the report, and summary()
+# gives the per-column detail. `detail` splits the two verbs exactly as it does for
+# Mahalanobis above.
+scores_pairing_lines <- function(x, detail) {
+  has <- vapply(seq_along(x$diagnostics),
+                function(i) !is.null(x$diagnostics[[i]]$strongest_r), logical(1L))
+  if (!any(has)) {
+    return(character(0L))
+  }
+  body <- unlist(lapply(unique(x$methods$method[has]), function(m) {
+    at <- which(has & x$methods$method == m)
+    if (detail && length(at) > 1L) {
+      return(vapply(at, function(i) scores_pairing_one(x, i, x$methods$column[[i]]),
+                    character(1L)))
+    }
+    scores_pairing_group(x, at)
+  }), use.names = FALSE)
+  c("Pair evidence, per method:",
+    unlist(lapply(body, design_wrap), use.names = FALSE))
+}
+
+scores_pairing_one <- function(x, i, label) {
+  dg <- x$diagnostics[[i]]
+  sprintf("%s: %d pair%s of %d candidate%s (%s); strongest in-tail r %s",
+          label, dg$n_pairs, if (dg$n_pairs == 1L) "" else "s", dg$n_candidate_pairs,
+          if (dg$n_candidate_pairs == 1L) "" else "s", pairing_rule_label(dg),
+          signif(dg$strongest_r, 3L))
+}
+
+# Which rule produced the count. The absolute rule's threshold IS that rule, so it is
+# named; under the relative rule `critical_r` never entered the selection, and printing it
+# there would credit a threshold nothing was compared against.
+pairing_rule_label <- function(dg) {
+  if (identical(dg$pair_rule, "absolute")) {
+    sprintf("critical_r %s", signif(dg$critical_r, 3L))
+  } else {
+    "relative rule, critical_r not applied"
+  }
+}
+
+# The same line collapsed over a method's scoring units. The count that scored nothing is
+# named rather than left inside a range: it is the scale where the index refused. A method
+# with ONE unit is labelled by its column, not by its method id, so the line joins to the
+# rest of the record on the same key -- at scale resolution those differ.
+scores_pairing_group <- function(x, at) {
+  if (length(at) == 1L) {
+    return(scores_pairing_one(x, at[[1L]], x$methods$column[[at[[1L]]]]))
+  }
+  pairs <- vapply(at, function(i) x$diagnostics[[i]]$n_pairs, integer(1L))
+  # A scale whose items are all constant has no defined correlation at all, so the range
+  # is over the scales that have one and is NA where none does.
+  strongest <- vapply(at, function(i) x$diagnostics[[i]]$strongest_r, numeric(1L))
+  strongest <- strongest[!is.na(strongest)]
+  span <- if (length(strongest) == 0L) {
+    "NA"
+  } else {
+    sprintf("%s-%s", signif(min(strongest), 3L), signif(max(strongest), 3L))
+  }
+  sprintf(paste("%s: %d-%d pairs over %d scales (%s), %d with none; strongest in-tail",
+                "r %s. Per scale in summary() and `$diagnostics`."),
+          x$methods$method[[at[[1L]]]], min(pairs), max(pairs), length(at),
+          pairing_rule_label(x$diagnostics[[at[[1L]]]]), sum(pairs == 0L), span)
+}
+
 scores_mahalanobis_range <- function(x, at) {
   usable <- vapply(at, function(i) x$diagnostics[[i]]$usable_range, numeric(1L))
   # One bound for every column: (n-1)^2/n reads only n, which no scoring unit changes.
@@ -1208,6 +1280,7 @@ print.cier_scores <- function(x, ...) {
       cli::cli_text("Abstentions:")
       cli::cli_verbatim(paste0("  ", scores_abstention_lines(x, abst)))
     }
+    verbatim_lines(scores_pairing_lines(x, detail = FALSE))
     verbatim_lines(scores_mahalanobis_lines(x, detail = FALSE))
     scores_resolution_report(x)
     if (any(x$certified)) {
@@ -1272,6 +1345,7 @@ summary.cier_scores <- function(object, ...) {
       cli::cli_text("Abstentions, by cause:")
       cli::cli_verbatim(paste0("  ", scores_abstention_lines(x, abst)))
     }
+    verbatim_lines(scores_pairing_lines(x, detail = TRUE))
     verbatim_lines(scores_mahalanobis_lines(x, detail = TRUE))
     scores_resolution_report(x)
     n_cert <- colSums(x$certified)

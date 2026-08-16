@@ -4,14 +4,15 @@
 \alias{cier_synonym_pairs}
 \title{List the synonym (or antonym) item pairs and their inter-item correlations}
 \usage{
-cier_synonym_pairs(responses, critical_r = NULL, antonym = FALSE)
+cier_synonym_pairs(responses, critical_r = 0.6, antonym = FALSE)
 }
 \arguments{
 \item{responses}{Numeric matrix (or data.frame / tibble coerced internally),
 one row per respondent, one column per item.}
 
-\item{critical_r}{\code{NULL} (default) to list every pair, or a single number in
-\verb{(0, 1)} to keep only pairs whose inter-item correlation clears that magnitude.}
+\item{critical_r}{A single number in \verb{(0, 1)}: keep only pairs whose inter-item
+correlation clears that magnitude. Defaults to \code{0.60}, the published threshold
+\link{cier_psychsyn} uses. \code{NULL} lists every pair -- see above for how many that is.}
 
 \item{antonym}{Single logical. \code{FALSE} (default) lists positive synonym pairs
 descending by correlation; \code{TRUE} lists negative antonym pairs ascending (most
@@ -31,11 +32,17 @@ synonym pairs; this makes that visible.
 }
 \details{
 Pairs are the lower triangle of the whole-sample correlation matrix, each appearing once
-with the larger item index first (\code{item_i > item_j}). With \code{critical_r} set, the result
-is exactly the pairs \link{cier_psychsyn} discovers from the whole sample at that threshold;
-\code{critical_r = NULL} lists every non-missing pair. No \code{reference} argument, so to inspect a
-\code{cier_psychsyn(reference = ...)} run pass that subset/sample as \code{responses}. A constant
-(zero-variance) item is omitted; a threshold no pair clears returns a zero-row frame.
+with the larger item index first (\code{item_i > item_j}). The result is exactly the pairs
+\link{cier_psychsyn} discovers from the whole sample at that threshold. No \code{reference}
+argument, so to inspect a \code{cier_psychsyn(reference = ...)} run pass that subset/sample
+as \code{responses}. A constant (zero-variance) item is omitted; a threshold no pair clears
+returns a zero-row frame, which is the answer rather than a failure.
+
+\code{critical_r = NULL} lists \strong{every} pair, which is one row per item pair: 1,225 rows on
+a 50-item inventory and 104,653 on a 458-item battery. Useful for plotting the
+distribution, not for reading. It is also how you see the relative rule's selection:
+the table is sorted strongest-first, so its first \emph{m} rows are exactly the pairs
+\link{cier_psychsyn}'s \code{top_pairs = m} scores over.
 }
 \examples{
 # BFI correlations fall below 0.60, so list pairs qualifying at a lower threshold:

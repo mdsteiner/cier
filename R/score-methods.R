@@ -447,17 +447,41 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #' [cier_psychant]). The score is the single correlation across all qualifying pairs'
 #' stacked values.
 #'
-#' `critical_r` is a property of the inventory: on broad personality inventories the
-#' strongest inter-item correlations can fall below `0.60`, so no pair qualifies and every
-#' respondent abstains with a warning. A respondent with fewer than three complete pairs,
-#' or with zero-variance pair values, also abstains.
+#' `critical_r` is a property of the inventory, and `0.60` is Meade & Craig's published
+#' number applied verbatim. **Expect it to refuse on a broad inventory, and read that as
+#' an answer.** Items loading around `0.60` on their factor correlate at about `0.36`, so
+#' a perfectly well-behaved scale can contain no qualifying pair at all -- and the refusal
+#' gets *more* likely as your sample grows, because sampling noise stops pushing marginal
+#' pairs over the threshold. A respondent with fewer than three complete pairs, or with
+#' zero-variance pair values, abstains for a different reason, and the two are reported
+#' apart.
 #'
-#' **On a contaminated sample** the inter-item correlations shrink and no pair clears
-#' `critical_r`, so the index abstains exactly when carelessness is highest. `reference`
-#' discovers the pairs on a clean source while every respondent is still scored on the
-#' full sample. Because `0.60` is strict, such workflows usually relax `critical_r` too.
+#' **Why the index does not simply lower `critical_r` until pairs appear.** Lowering it
+#' does not buy signal, it buys *pairs*: pairs at `0.40` share at most 16% of their
+#' variance, and a within-person correlation over pairs like that cannot be told from
+#' noise -- so an automatic relaxation would trade an honest refusal for a number that
+#' looks like an answer. It would also be a search wearing a constant's clothes, and a
+#' fixed published number is what makes your result comparable with the studies that used
+#' it. Run `0.50` and `0.40` as a **sensitivity ladder you choose in advance** instead:
+#' [cier_psychsyn_critval()] shows what each rung buys, and `control` re-scores at the one
+#' you decide on.
+#'
+#' **On a contaminated sample** the inter-item correlations shrink and fewer pairs clear
+#' `critical_r`, so the index abstains most readily exactly when carelessness is highest.
+#' `reference` discovers the pairs on a clean source while every respondent is still
+#' scored on the full sample. Pairs are estimated from the sample either way, so a data
+#' set stacking two administrations by one person lets that person shape the pairs they
+#' are judged against; cier holds no respondent id, so de-duplicate before scoring. The
+#' same caveat applies to every index that estimates a reference from the sample.
 #' [cier_synonym_pairs()] lists the qualifying pairs and [cier_psychsyn_critval()] sweeps
 #' the threshold.
+#'
+#' **Reported beside every score** ([cier_score()]'s `$diagnostics`, and its `print()` /
+#' `summary()`): the realised pair count and the strongest in-tail inter-item correlation.
+#' Without them an all-`NA` column cannot be told from a scoring failure. The *strongest*
+#' correlation is the one reported because it is defined even when no pair qualifies --
+#' which is the case the diagnostic exists for. `pair_rule` records which of the two rules
+#' below produced the score.
 #'
 #' @section Control arguments:
 #' Set these through [cier_score()]'s `control`.
@@ -467,6 +491,16 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #'   discovers pairs on the scored sample. Otherwise a logical mask or integer row
 #'   indices selecting a clean subset, or a separate clean sample with the same items and
 #'   at least three rows.
+#' * `top_pairs` -- the **relative** pair rule, off by default. `NULL` (default) uses
+#'   `critical_r`. A whole number takes that many strongest pairs whatever their strength;
+#'   `"matched"` takes 5% of the candidate pairs, floored at 5 and capped at 30. Use it to
+#'   compare two instruments at equal pair counts rather than at equal thresholds. **It
+#'   cannot decline**: with pairs available it returns them even when the best is
+#'   `r = 0.2`, so it never tells you the inventory has no synonyms. Report it as a
+#'   comparator beside the `critical_r` result, never in place of it. `"matched"` counts
+#'   the pairs of the unit being scored, so under `by = "scale"` a short scale and a long
+#'   one get different counts -- give a whole number instead when the columns of one call
+#'   are what you want held equal.
 #'
 #' @section What this catches:
 #' Random, and partial or changepoint responding.
@@ -474,6 +508,11 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #' @section What this misses:
 #' Invariant responding -- a constant row abstains rather than scoring. It also needs
 #' genuine synonym pairs to exist. Pair it with [cier_longstring] and [cier_irv].
+#'
+#' @section Outside the evidence base:
+#' `top_pairs` alone. The evidence base behind this package's defaults scores the index at
+#' `critical_r`; nothing in it measures how a top-*m* pair set behaves under
+#' contamination. The index at its default is inside that evidence base.
 #'
 #' @references
 #' Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
@@ -485,8 +524,8 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #'   [cier_psychsyn_critval()] for the pairing diagnostics
 NULL
 
-score_psychsyn <- function(d, critical_r = 0.60, reference = NULL) {
-  score_pairing(d, critical_r, reference, "syn")
+score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL) {
+  score_pairing(d, critical_r, reference, "syn", top_pairs)
 }
 
 
@@ -507,7 +546,9 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL) {
 #'
 #' If no two items oppose each other strongly enough, every respondent abstains with a
 #' warning; so does a respondent with fewer than three complete pairs or zero-variance pair
-#' values. `reference` moves pair discovery to a clean source, as for [cier_psychsyn].
+#' values. `reference` moves pair discovery to a clean source, as for [cier_psychsyn]. The
+#' realised pair count and the strongest in-tail correlation are reported beside every
+#' result, so an all-`NA` column can be told from a scoring failure.
 #'
 #' @section Control arguments:
 #' Set these through [cier_score()]'s `control`.
@@ -515,6 +556,8 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL) {
 #'   `0.60` (Meade & Craig, 2012).
 #' * `reference` -- optional clean source for pair discovery only, as for
 #'   [cier_psychsyn].
+#' * `top_pairs` -- the relative pair rule applied to the negative tail, off by default
+#'   and unable to decline, as for [cier_psychsyn].
 #'
 #' @section What this catches:
 #' Random, and partial or changepoint responding.
@@ -534,31 +577,54 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL) {
 #'   [cier_psychsyn_critval()] for the pairing diagnostics
 NULL
 
-score_psychant <- function(d, critical_r = 0.60, reference = NULL) {
-  score_pairing(d, critical_r, reference, "ant")
+score_psychant <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL) {
+  score_pairing(d, critical_r, reference, "ant", top_pairs)
 }
 
-# The shared body of the two pairing indices: one correlation matrix serves discovery and
-# scoring, and a zero-pair sample abstains with the actionable no-pairs warning rather
-# than silently returning a vector of NAs. `n_pairs` travels as a diagnostic because it is
-# the number a reader needs to judge the score -- a correlation over three pairs and one
-# over forty are not the same evidence.
-score_pairing <- function(d, critical_r, reference, pairing) {
+# THE PAIRING FAMILY'S CONTRACT, and what a maintainer must not break from elsewhere.
+#
+# THE PAIR RULE IS ABSOLUTE BY DEFAULT AND THE THRESHOLD NEVER RELAXES ITSELF. An
+# automatic fall-back when the published `critical_r` finds nothing is a search wearing a
+# constant's clothes: it converts a refusal into a number and tells nobody. `top_pairs` is
+# off by default for the same reason -- it cannot decline. WHICH rule produced a score is
+# therefore recorded on the diagnostics rather than inferred from the arguments.
+#
+# THE MINIMUM-PAIRS FLOOR COUNTS SELECTED PAIRS, not candidates: a correlation needs three
+# points, and counting the pool would let a two-pair selection through. Its one- and
+# two-pair case carries its own reason, distinct from the zero-pair one, because a caller
+# reading "no score for this respondent" would go looking at their respondents.
+#
+# BOTH DIAGNOSTICS TRAVEL UNCONDITIONALLY (`n_pairs`, `strongest_r`), because without them
+# an all-NA pairing column is indistinguishable from a scoring failure. The STRONGEST
+# in-tail correlation is the one reported rather than the minimum or the median over the
+# qualifying pairs, which are undefined in exactly the zero-pair case it exists for. See
+# ?cier_psychsyn for what a user is told about all of this.
+score_pairing <- function(d, critical_r, reference, pairing, top_pairs = NULL) {
   check_open_unit(critical_r, "critical_r", call = d$call)
+  top_pairs <- resolve_top_pairs(top_pairs, d$call)
   cor_mat <- resolve_pairing_cor(d$responses, reference, d$call)
-  pairs <- find_item_pairs(d$responses, critical_r, pairing, cor_mat = cor_mat)
-  value <- kernel_psychsyn(d$responses, critical_r, pairing, pairs = pairs)
-  reason <- if (nrow(pairs) == 0L) {
-    warn_no_pairs(pairing, critical_r, cor_mat, call = d$call)
-  } else if (nrow(pairs) < 3L) {
-    # A correlation needs three points, so a threshold clearing one or two pairs is a
-    # different failure from clearing none -- and a caller reading "no score for this
-    # respondent" would look at their respondents rather than at `critical_r`.
-    sprintf("only %d pair%s clear critical_r; a within-person correlation needs three",
-            nrow(pairs), if (nrow(pairs) == 1L) "" else "s")
+  strongest <- strongest_pairing_cor(cor_mat, identical(pairing, "ant"))
+  set <- resolve_pair_set(cor_mat, critical_r, pairing, top_pairs)
+  n_pairs <- nrow(set$pairs)
+  value <- kernel_psychsyn(d$responses, critical_r, pairing, pairs = set$pairs)
+  reason <- if (n_pairs == 0L) {
+    if (identical(set$rule, "absolute")) {
+      warn_no_pairs(pairing, critical_r, strongest, call = d$call)
+    } else {
+      "no item pair has a defined correlation, so none can be selected"
+    }
+  } else if (n_pairs < 3L) {
+    detail <- if (identical(set$rule, "absolute")) {
+      if (n_pairs == 1L) "pair clears critical_r" else "pairs clear critical_r"
+    } else {
+      sprintf("candidate pair%s to select from", if (n_pairs == 1L) "" else "s")
+    }
+    sprintf("only %d %s; a within-person correlation needs three", n_pairs, detail)
   }
   list(value = value, reason = reason,
-       diagnostics = list(n_pairs = nrow(pairs), critical_r = critical_r))
+       diagnostics = list(n_pairs = n_pairs, critical_r = critical_r,
+                          strongest_r = strongest, pair_rule = set$rule,
+                          n_candidate_pairs = set$n_candidate))
 }
 
 

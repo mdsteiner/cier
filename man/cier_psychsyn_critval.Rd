@@ -39,10 +39,18 @@ pairs count as near-synonyms. The sweep reuses the production pairing and scorin
 whole sample, so coverage is exactly what the index produces under its default
 \code{reference = NULL}. No \code{reference} argument; to weigh coverage for a
 \code{cier_psychsyn(reference = ...)} run, pass that subset/sample as \code{responses}.
-\code{strongest_r} is the strongest in-tail inter-item correlation, constant across the grid
-(most positive for synonyms, most negative for antonyms), so it gives the lowest
-threshold that can find any pair. When even the strictest grid value finds no pairs, a
-typed message (\code{cier_message_no_pairs}) points you to lower \code{critical_r}.
+\code{n_pairs} and \code{strongest_r} are the two diagnostics \link{cier_psychsyn} reports beside every
+score, here at every rung. \code{strongest_r} is the strongest in-tail inter-item correlation
+(most positive for synonyms, most negative for antonyms) and is constant across the
+grid, because it is a property of the inventory rather than of the threshold -- so it
+gives the lowest threshold that can find any pair. When even the strictest grid value
+finds no pairs, a typed message (\code{cier_message_no_pairs}) points you to lower
+\code{critical_r}.
+
+\strong{Use this to choose a threshold in advance, not to find one that works.} The \code{0.60},
+\code{0.50} and \code{0.40} rungs are the sensitivity ladder described in \link{cier_psychsyn}: read
+what each buys, decide, and re-score there. Taking whichever rung first yields pairs is
+a search, and it turns a refusal into a number without saying so.
 }
 \examples{
 # On the BFI the default 0.60 finds no pairs; the sweep shows where coverage appears:
