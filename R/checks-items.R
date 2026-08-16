@@ -242,16 +242,21 @@ check_items_ht <- function(items, n_items, arg = "items",
 # Validate the `items` frame cier_contaminate() plants into. It needs the response range on
 # every item, because that is what a mechanism writes inside, and `scale` only to report the
 # per-scale realised extent -- so an unlabelled battery is contaminable and simply cannot say
-# which scales the damage landed on. Keying is deliberately NOT read: contamination is
-# applied to raw categories, and a frame that declares reverse-keyed items must give the same
-# result as one that does not. Returns list(min, max, scales).
+# which scales the damage landed on.
+#
+# NO MECHANISM READS `reverse_keyed`. Contamination is applied to raw categories, and a frame
+# that declares reverse-keyed items must give the same result as one that does not. Keying is
+# carried here for the two things that legitimately need it and are not mechanisms: a `reverse`
+# slip, which reflects the item it lands on, and a scale-score anchor, which is not the score
+# anyone reports unless it is keyed. Returns list(min, max, scales, reverse_keyed).
 check_items_contaminate <- function(items, n_items, arg = "items",
                                     call = rlang::caller_env()) {
   check_items_frame(items, n_items, arg, call)
   minimum <- check_items_min_personfit(items, n_items, arg, call)
   maximum <- check_items_max_personfit(items, minimum, arg, call)
   list(min = minimum, max = maximum,
-       scales = prepare_scale_map(items, TRUE, n_items))
+       scales = prepare_scale_map(items, TRUE, n_items),
+       reverse_keyed = check_items_reverse(items, n_items, arg, call))
 }
 
 # `max` for the person-fit (Gnormed) bridge: required on EVERY item (finite whole,

@@ -13,6 +13,9 @@ cier_contaminate(
   mechanism_params = list(),
   order = NULL,
   donor = NULL,
+  anchor = NULL,
+  link = 0,
+  perturb = NULL,
   unrecorded_rows = c("error", "exclude"),
   replicate = 1L,
   max_arms = contaminate_max_arms(),
@@ -54,6 +57,26 @@ order} as \code{responses}, and the same number of columns. Row \code{i} must be
 in both -- substituting somebody else's answers would record ordinary between-person
 variation as damage. Row names, where both matrices carry them, must match.}
 
+\item{anchor}{Optional anchoring score relating carelessness to something the data
+measures: one finite number per respondent, or the name(s) of a scale in \code{items},
+whose mean \strong{keyed} response is then used. \code{NULL} (default) selects carelessness at
+random. Taken on \code{responses} as supplied -- before any \code{perturb} transformation -- so
+selection cannot be contaminated by the shift it is selecting for.}
+
+\item{link}{Number (default 0): how strongly carelessness relates to \code{anchor}. It is a
+\strong{log relative selection-weight coefficient}, not a logistic odds ratio -- respondent
+\code{i} is drawn with weight proportional to \code{exp(link * z_i)} in a fixed-size sample, so
+\code{link = log(2)} is only approximately "a doubling of the odds of carelessness per SD",
+and by an amount that depends on how large a share is being made careless. What is
+reported rather than assumed is the realised point-biserial in
+\verb{$truth$selection$point_biserial}. Positive relates carelessness to high scores,
+negative to low ones; both signs matter, because deleting careless respondents then
+moves the mean in opposite directions.}
+
+\item{perturb}{Optional \code{\link[=cier_perturb]{cier_perturb()}} spec: transformations applied to \strong{clean}
+rows -- response styles and intermittent inattention. They are never counted as
+careless, and the clean copy the truth container carries is the perturbed matrix.}
+
 \item{unrecorded_rows}{What to do with a respondent whose supplied order records fewer
 positions than the rest of the sample, and who therefore cannot carry a sustained run
 over their whole sequence: \code{"error"} (default) names them, \code{"exclude"} drops them from
@@ -75,11 +98,14 @@ A \code{cier_contamination} object: \verb{$responses} (the contaminated matrix),
 \verb{$order} (the administration order it was planted in, ready for \code{\link[=cier_prepare]{cier_prepare()}}),
 \verb{$items}, \verb{$arms} (one entry per arm, each with its own \verb{$responses}, \verb{$order},
 \verb{$mechanism}, \verb{$extent} and \verb{$layout}), and
-\verb{$truth} -- a \code{cier_truth} container holding the clean copy, the careless set, the
-per-person onset, the \verb{$applied} and \verb{$changed} cell masks, the per-cell mechanism
-identifier, the realised per-person and per-scale extents, the realised prevalences and
-selection counts, the draw digest, and a descriptive clean-versus-contaminated \verb{$damage}
-block. On a crossed call \verb{$responses} and \verb{$order} are \code{NULL} and the arms carry them.
+\verb{$truth} -- a \code{cier_truth} container holding the clean copy (perturbed, where \code{perturb}
+was given), the careless set, the per-person onset, the \verb{$applied} and \verb{$changed} cell
+masks, the per-cell mechanism identifier, the realised per-person and per-scale extents,
+the realised prevalences and selection counts, \verb{$selection} (how the careless set was
+drawn, with the realised point-biserial where an \code{anchor} was named), \verb{$perturb} (one
+record per clean-row transformation family, or \code{NULL}), the draw digest, and a
+descriptive clean-versus-contaminated \verb{$damage} block. On a crossed call \verb{$responses}
+and \verb{$order} are \code{NULL} and the arms carry them.
 
 \strong{The truth container is not an input to anything that scores.} Hand
 \verb{$responses}, \verb{$items} and \verb{$order} onward; keep the container to score the answers
@@ -147,6 +173,21 @@ different item.
 The full factorial of the three axes is not the intended use, and above \code{max_arms} it is
 a typed error rather than a silent allocation: cross one axis at a time against a
 reference level.
+
+\strong{Who becomes careless.} By default anybody, drawn at random. Give \code{anchor} a score and
+\code{link} a non-zero coefficient and carelessness relates to that score, which is what turns
+a false positive from lost precision into a biased estimate: screening then deletes high
+scorers under a positive link and low scorers under a negative one, moving the mean in
+opposite directions. The draw is probability-proportional-to-size without replacement at a
+fixed count, so \code{link} is a log relative selection-weight coefficient and not a logistic
+odds ratio -- read the realised association off \verb{$truth$selection$point_biserial} rather
+than off \code{link}. Naming an \code{anchor} changes which variates the draw consumes, so it never
+reproduces an unanchored call at the same seed.
+
+\strong{Never impute before screening.} Fill in missing responses and you manufacture or erase
+the very patterns an index reads -- mean substitution writes a straight line, and a model
+imputation writes a maximally consistent respondent. Screen first, then impute what
+survives.
 
 \strong{One call is one replicate.} Loop over \code{replicate} yourself, scoring and summarising
 each replicate before discarding its matrices. \code{replicate} enters the careless count --

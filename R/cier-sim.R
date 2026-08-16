@@ -1,16 +1,22 @@
 # The cier_sim object from cier_simulate(): a classed list whose slots feed cier_score()
-# (the responses and items, the two timing payloads) and whose check columns a caller
-# scores with their own rule, all against x$truth. Plus its validator and print method.
-# Generator metadata (GRM structure, timing, failure probabilities, seed) rides along as
-# the "generator" attribute.
+# (the responses and items, the administration order, the two timing payloads) and whose
+# check columns a caller scores with their own rule, all against x$truth. Plus its validator
+# and print method. Generator metadata (the model structure, timing, failure probabilities,
+# how the careless set was selected, seed) rides along as the "generator" attribute.
+#
+# $perturb IS TRUTH AND IS NOT CARELESSNESS. It records the clean-row transformations
+# (R/perturb.R) per family: who carried one, and which of their cells it ran on and moved. It
+# is kept apart from $truth's careless columns because a response style and a slip are things
+# a CAREFUL respondent did -- counting them as careless would put a plausible false positive
+# into every sensitivity figure computed off this object.
 
 # The single cier_sim constructor.
-new_cier_sim <- function(responses, items, seconds, page_seconds,
-                         items_per_page, checks, pass, truth, generator) {
+new_cier_sim <- function(responses, items, order, seconds, page_seconds,
+                         items_per_page, checks, pass, truth, perturb, generator) {
   structure(
-    list(responses = responses, items = items, seconds = seconds,
+    list(responses = responses, items = items, order = order, seconds = seconds,
          page_seconds = page_seconds, items_per_page = items_per_page,
-         checks = checks, pass = pass, truth = truth),
+         checks = checks, pass = pass, truth = truth, perturb = perturb),
     generator = generator,
     class = "cier_sim"
   )
@@ -28,8 +34,8 @@ sim_invalid <- function(what, call) {
 
 # The slot set and the response / items / seconds shapes. Returns c(n, p).
 validate_cier_sim_base <- function(x, call) {
-  slots <- c("responses", "items", "seconds", "page_seconds",
-             "items_per_page", "checks", "pass", "truth")
+  slots <- c("responses", "items", "order", "seconds", "page_seconds",
+             "items_per_page", "checks", "pass", "truth", "perturb")
   if (!inherits(x, "cier_sim") || !is.list(x) || !identical(names(x), slots)) {
     sim_invalid("the slot set changed", call)
   }
@@ -157,6 +163,11 @@ print.cier_sim <- function(x, ...) {
     }
     cli::cli_text("Truth: $truth -- careless, pattern, extent, onset_item, \\
                    offset_item, speeded, params.")
+    if (!is.null(x$perturb)) {
+      counts <- vapply(x$perturb, function(rec) sum(rec$respondent), integer(1L))
+      cli::cli_text("Clean-row transformations (not careless), respondents carrying each: \\
+                     {paste(names(counts), counts, collapse = ', ')} -- masks in $perturb.")
+    }
     cli::cli_text("Simulated data (power analysis / method comparison / \\
                    recovery tests), not evidence of real-world validity.")
   })

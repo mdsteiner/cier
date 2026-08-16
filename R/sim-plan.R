@@ -4,6 +4,18 @@
 # returning the per-respondent truth frame. sim_apply_patterns() overwrites each careless
 # row's span with its pattern block (sim-patterns.R), leaving all other cells byte-identical
 # to the attentive layer. speeded is added by a later timing layer, not here.
+#
+# THE PLAN SHARES THREE KERNELS WITH THE CONTAMINATION LAYER and owns none of them: the
+# balanced careless count, the two selection rules (uniform, or score-related through the
+# exponential race) and the presented-position walk all live in R/contaminate-plan.R. The two
+# verbs keep separate orchestration -- their extent vocabularies and draw orders are their
+# own, and the simulator's draw order is frozen -- but the decisions a study registers are
+# taken in one place, so a change to how carelessness is allocated cannot land in one verb
+# and not the other.
+#
+# THE SPAN IS IN PRESENTED POSITIONS. Under the default column order position j is column j,
+# so nothing about the default generator moves; under a layout the same span lands on
+# different columns, which is what the layout manipulates.
 
 # ---- Validators -------------------------------------------------------------
 
@@ -99,9 +111,13 @@ sim_draw_speeded <- function(careless, pattern, prop_speeded) {
   speeded
 }
 
-# Inclusive careless span [onset, offset] per row, by extent: full = [1, p];
-# partial = [onset in window, p]; temporary = [onset, offset] with offset <= p - 1 so
-# at least one recovery column follows.
+# Inclusive careless span [onset, offset] per row, by extent: full = [1, len];
+# partial = [onset in window, len]; temporary = [onset, offset] with offset <= len - 1 so
+# at least one recovery slot follows.
+#
+# THE SPAN IS IN PRESENTED POSITIONS, and `len` is the administered sequence length. Under
+# the default column order the two coincide exactly -- position j is column j -- which is why
+# a generated layout changes which cells a span covers without changing the span draw.
 #
 # The generator's own draw, and no longer the contamination layer's: one onset bound for
 # the whole sample is what this takes, and there the bound is the respondent's last scored
@@ -167,6 +183,7 @@ sim_build_truth <- function(n, rows, pat, ext, onset, offset, pattern_params) {
 sim_build_plan <- function(n, p, prevalence, patterns = c(random = 1),
                            prop_partial = 0, prop_temporary = 0,
                            onset_window = NULL, pattern_params = list(),
+                           z = NULL, link = 0, replicate = 1L,
                            call = rlang::caller_env()) {
   check_count(n, "n", call = call)
   check_count(p, "p", call = call)
@@ -189,8 +206,12 @@ sim_build_plan <- function(n, p, prevalence, patterns = c(random = 1),
       data = list(arg = "prop_temporary"), call = call
     )
   }
-  n_careless <- round(n * prevalence)
-  rows <- if (n_careless > 0L) sort(sample.int(n, n_careless)) else integer(0L)
+  # The balanced count floor(t*n*pi) - floor((t-1)*n*pi), not round(n*pi) every time: it
+  # differs between replicates by one where n*pi is fractional, so average realised
+  # prevalence converges to pi instead of rounding the same way forever. At replicate 1 it is
+  # floor(n*pi).
+  n_careless <- contaminate_target_count(n, prevalence, replicate)
+  rows <- contaminate_select(seq_len(n), n_careless, z, link)
   pat <- if (n_careless > 0L) {
     names(patterns)[sample.int(length(patterns), n_careless,
                                replace = TRUE, prob = patterns)]
@@ -206,10 +227,19 @@ sim_build_plan <- function(n, p, prevalence, patterns = c(random = 1),
 
 # Overwrite each careless non-speeder row's span with its pattern block. Knobs come from
 # the truth frame's own `params` column (the single provenance source), so truth and engine
-# cannot desync. Rows sharing a pattern AND span AND params record are produced together.
-# Speeder/attentive rows and every cell outside a careless span are left untouched.
+# cannot desync. Rows sharing a pattern AND affected columns AND params record are produced
+# together. Speeder/attentive rows and every cell outside a careless span are left untouched.
 # `items` is the validated check_items_simulate list.
-sim_apply_patterns <- function(attentive, items, truth,
+#
+# THE SPAN IS READ IN PRESENTED POSITIONS AND THE WALK RUNS IN THEM TOO. `position` is the
+# item -> slot mask; the columns a span covers are the ones whose slot falls inside it, taken
+# in the order they were shown, and each cell's step along the walk is its distance from the
+# first slot the run touched. Under the default column order the mask is the identity, the
+# covered columns are onset:offset and the steps are 0, 1, 2, ..., so nothing about the
+# default generator moves. Under a per-respondent layout the run lands on different columns
+# for different people, which is exactly what the layout manipulates -- and it is also why
+# rows then group one at a time.
+sim_apply_patterns <- function(attentive, items, truth, position = NULL,
                                call = rlang::caller_env()) {
   x <- attentive
   storage.mode(x) <- "integer"
@@ -217,29 +247,58 @@ sim_apply_patterns <- function(attentive, items, truth,
   if (length(active) == 0L) {
     return(x)
   }
+  k <- ncol(x)
+  pos <- position %||% matrix(seq_len(k), nrow(x), k, byrow = TRUE)
   params_col <- truth$params %||% rep(list(list()), nrow(truth))
   # params fingerprint extends the group key: a hand-built truth may vary knobs per row,
   # and grouping by pattern + span alone would silently hand such rows the first row's knobs.
   params_key <- vapply(params_col[active], function(prm) {
     paste(deparse(prm), collapse = " ")
   }, character(1L))
-  key <- paste(truth$pattern[active], truth$onset_item[active],
-               truth$offset_item[active], params_key, sep = "\r")
+  columns <- lapply(active, function(i) {
+    inside <- !is.na(pos[i, ]) & pos[i, ] >= truth$onset_item[[i]] &
+      pos[i, ] <= truth$offset_item[[i]]
+    contaminate_row_columns(inside, pos[i, ])
+  })
+  key <- paste(truth$pattern[active],
+               vapply(columns, paste, character(1L), collapse = ","),
+               params_key, sep = "\r")
   # Level order is first-appearance (factor on `unique(key)`), NOT split()'s locale-sorted
   # default: each group consumes RNG, so a sorted order would make seeded output differ
   # across machines.
-  for (grp in split(active, factor(key, levels = unique(key)))) {
-    first <- grp[[1L]]
-    pat <- truth$pattern[[first]]
-    cols <- truth$onset_item[[first]]:truth$offset_item[[first]]
-    producer <- sim_block_fun(pat)
-    # The generator has no administration order of its own, so column order is the walk
-    # order; the columns are named because a producer may read the item they belong to.
-    ctx <- sim_block_context(length(grp), items$min[cols], items$max[cols], columns = cols,
-                             rows = grp)
-    block <- producer(length(grp), items$min[cols], items$max[cols],
+  # A span covering no recorded position writes nothing, and the row is still labelled
+  # careless -- a contamination that never happened, scored against a detector as though it
+  # had. It cannot arise under the default order, where every position is covered, so it is
+  # reported rather than refused: only a supplied order with gaps can produce it, and there
+  # the caller is the one who can say whether the gap is the data or a mistake.
+  empty <- vapply(columns, function(cols) length(cols) == 0L, logical(1L))
+  if (any(empty)) {
+    cier_warn(
+      "cier_warning_empty_span",
+      c("{sum(empty)} careless respondent{?s} had no recorded position inside their \\
+         span, so nothing was planted in them.",
+        "i" = "Their {.field careless} flag stands but their responses are attentive. \\
+               Record the missing administration positions, or read the truth frame \\
+               against the responses rather than against the flag."),
+      data = list(arg = "order", observed = active[empty]), call = call
+    )
+  }
+  # `grp` indexes `active` and `columns`; `rows` are the matrix rows themselves.
+  for (grp in split(seq_along(active), factor(key, levels = unique(key)))) {
+    rows <- active[grp]
+    cols <- columns[[grp[[1L]]]]
+    if (length(cols) == 0L) {
+      next
+    }
+    first <- rows[[1L]]
+    producer <- sim_block_fun(truth$pattern[[first]])
+    # The columns are named because a producer may read the item they belong to.
+    ctx <- sim_block_context(length(rows), items$min[cols], items$max[cols], columns = cols,
+                             rows = rows,
+                             offset = contaminate_walk_offset(pos[rows, cols, drop = FALSE]))
+    block <- producer(length(rows), items$min[cols], items$max[cols],
                       params_col[[first]] %||% list(), call, ctx)
-    x[grp, cols] <- block
+    x[rows, cols] <- block
   }
   x
 }

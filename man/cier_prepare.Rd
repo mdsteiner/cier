@@ -111,6 +111,14 @@ knowable: no \code{items}, a frame that cannot be read, a reverse-keyed item wit
 \code{max}, or a response outside its declared range. The index that needs the keying still
 raises its own error when it runs.
 
+\strong{Prepare the responses as collected, and never impute first.} Filling in a missing
+response manufactures or erases the very patterns every index here reads: mean or median
+substitution writes a straight line, hot-deck writes somebody else's pattern, and a model
+imputation writes the maximally consistent respondent -- so a careless row can be imputed
+into a careful-looking one, and a careful row with a few gaps into a flagged one. Screen
+first, decide, then impute whatever survives. \code{NA} is a first-class input here: an index
+that cannot be computed for a respondent abstains for them and says why.
+
 \strong{The fingerprint is a guard.} \verb{$fingerprint} identifies the responses, the items frame
 \emph{and} the administration order this object was prepared from. Everything else in it is
 derived from those three, so editing \verb{$raw}, \verb{$items} or \verb{$order}, or using the object

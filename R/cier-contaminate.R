@@ -11,6 +11,12 @@
 # the clean copy -- the two cell masks, the realised extents, the damage block, the clean
 # copy itself -- is in the truth container and nothing on the workflow path refers to it.
 #
+# THE CLEAN COPY IS THE PERTURBED ONE. `perturb` applies response styles and intermittent
+# inattention to CLEAN rows, before careless selection, so what the truth container calls the
+# clean copy is the matrix after those transformations -- that is the baseline a detector is
+# scored against, and the transformations are plausible false positives rather than
+# carelessness. Their masks sit in `$truth$perturb` and enter neither cell mask.
+#
 # ARMS INSIDE THE CALL, REPLICATES OUTSIDE IT. `mechanism`, `extent` and `order` each take
 # more than one value, and the arms then share one clean copy, one careless set, one set of
 # onsets and one draw digest. Running them as N separate calls at one seed would make that
@@ -226,6 +232,21 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' a typed error rather than a silent allocation: cross one axis at a time against a
 #' reference level.
 #'
+#' **Who becomes careless.** By default anybody, drawn at random. Give `anchor` a score and
+#' `link` a non-zero coefficient and carelessness relates to that score, which is what turns
+#' a false positive from lost precision into a biased estimate: screening then deletes high
+#' scorers under a positive link and low scorers under a negative one, moving the mean in
+#' opposite directions. The draw is probability-proportional-to-size without replacement at a
+#' fixed count, so `link` is a log relative selection-weight coefficient and not a logistic
+#' odds ratio -- read the realised association off `$truth$selection$point_biserial` rather
+#' than off `link`. Naming an `anchor` changes which variates the draw consumes, so it never
+#' reproduces an unanchored call at the same seed.
+#'
+#' **Never impute before screening.** Fill in missing responses and you manufacture or erase
+#' the very patterns an index reads -- mean substitution writes a straight line, and a model
+#' imputation writes a maximally consistent respondent. Screen first, then impute what
+#' survives.
+#'
 #' **One call is one replicate.** Loop over `replicate` yourself, scoring and summarising
 #' each replicate before discarding its matrices. `replicate` enters the careless count --
 #' `floor(t*n*p) - floor((t-1)*n*p)` rather than a fixed rounding -- so realised prevalence
@@ -254,6 +275,23 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   "blocked"), rotate = list(rule = "rotate"))`. A list carrying any of the order settings
 #'   (`position`, `length`, `rule`, `per`, `blocks`, `seed`) is one order rather than a set.
 #'   `"lost"` is a typed error: a run cannot be planted in a sequence you decline to name.
+#' @param anchor Optional anchoring score relating carelessness to something the data
+#'   measures: one finite number per respondent, or the name(s) of a scale in `items`,
+#'   whose mean **keyed** response is then used. `NULL` (default) selects carelessness at
+#'   random. Taken on `responses` as supplied -- before any `perturb` transformation -- so
+#'   selection cannot be contaminated by the shift it is selecting for.
+#' @param link Number (default 0): how strongly carelessness relates to `anchor`. It is a
+#'   **log relative selection-weight coefficient**, not a logistic odds ratio -- respondent
+#'   `i` is drawn with weight proportional to `exp(link * z_i)` in a fixed-size sample, so
+#'   `link = log(2)` is only approximately "a doubling of the odds of carelessness per SD",
+#'   and by an amount that depends on how large a share is being made careless. What is
+#'   reported rather than assumed is the realised point-biserial in
+#'   `$truth$selection$point_biserial`. Positive relates carelessness to high scores,
+#'   negative to low ones; both signs matter, because deleting careless respondents then
+#'   moves the mean in opposite directions.
+#' @param perturb Optional [cier_perturb()] spec: transformations applied to **clean**
+#'   rows -- response styles and intermittent inattention. They are never counted as
+#'   careless, and the clean copy the truth container carries is the perturbed matrix.
 #' @param donor Optional second response matrix for `mechanism = "donor"`: the same
 #'   respondents' answers on another occasion, one row per respondent **in the same row
 #'   order** as `responses`, and the same number of columns. Row `i` must be the same person
@@ -276,11 +314,14 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   `$order` (the administration order it was planted in, ready for [cier_prepare()]),
 #'   `$items`, `$arms` (one entry per arm, each with its own `$responses`, `$order`,
 #'   `$mechanism`, `$extent` and `$layout`), and
-#'   `$truth` -- a `cier_truth` container holding the clean copy, the careless set, the
-#'   per-person onset, the `$applied` and `$changed` cell masks, the per-cell mechanism
-#'   identifier, the realised per-person and per-scale extents, the realised prevalences and
-#'   selection counts, the draw digest, and a descriptive clean-versus-contaminated `$damage`
-#'   block. On a crossed call `$responses` and `$order` are `NULL` and the arms carry them.
+#'   `$truth` -- a `cier_truth` container holding the clean copy (perturbed, where `perturb`
+#'   was given), the careless set, the per-person onset, the `$applied` and `$changed` cell
+#'   masks, the per-cell mechanism identifier, the realised per-person and per-scale extents,
+#'   the realised prevalences and selection counts, `$selection` (how the careless set was
+#'   drawn, with the realised point-biserial where an `anchor` was named), `$perturb` (one
+#'   record per clean-row transformation family, or `NULL`), the draw digest, and a
+#'   descriptive clean-versus-contaminated `$damage` block. On a crossed call `$responses`
+#'   and `$order` are `NULL` and the arms carry them.
 #'
 #'   **The truth container is not an input to anything that scores.** Hand
 #'   `$responses`, `$items` and `$order` onward; keep the container to score the answers
@@ -357,6 +398,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 cier_contaminate <- function(responses, items, prevalence = 0.2,
                              mechanism = "random", extent = "full",
                              mechanism_params = list(), order = NULL, donor = NULL,
+                             anchor = NULL, link = 0, perturb = NULL,
                              unrecorded_rows = c("error", "exclude"),
                              replicate = 1L, max_arms = contaminate_max_arms(),
                              seed = NULL) {
@@ -380,32 +422,60 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   if (!is.null(seed)) {
     check_int(seed, "seed", call = call)
   }
+  perturb <- check_perturb(perturb, call = call)
+  check_number(link, "link", call = call)
   specs <- contaminate_order_arms(order)
   labels <- contaminate_order_labels(specs, items)
   check_unique_names(labels, "order", call = call)
+  perturb_check_layouts(perturb, length(labels), call)
   grid <- contaminate_grid(mechanism, extent, labels)
   contaminate_check_arms(grid, n, k, max_arms, call)
-  # Everything an arm needs that does not vary between arms. Every summary the clean copy
-  # alone decides -- its item means and SDs, its item pair correlations, its marginal
-  # collision probabilities -- is taken once here rather than once per arm.
-  shared <- list(target = contaminate_target_count(n, prevalence, replicate),
-                 baseline = truth_baseline(clean), replicate = replicate, seed = seed,
-                 donor = donor, substituted = "donor" %in% producers)
+  target <- contaminate_target_count(n, prevalence, replicate)
   built <- with_local_seed(seed, function() {
     orders <- contaminate_orders(specs, labels, items, clean, seed, replicate, call)
     len <- contaminate_check_lengths(orders, call)
     pool <- contaminate_pool(orders, extent, unrecorded_rows, n, call)
     positions <- lapply(orders, contaminate_positions, n = n, k = k)
-    spine <- contaminate_spine(n, pool, shared$target,
-                               contaminate_t_max(positions, n), len, call)
+    # The clean copy every arm is built from is the PERTURBED one: a response style and a
+    # slip are things a careful respondent did, so they belong to the baseline a detector is
+    # scored against rather than to the contamination. The anchoring score is taken on the
+    # copy as supplied, so selection cannot be contaminated by the shift it selects for.
+    perturbed <- contaminate_perturb(clean, perturb, it, positions, seed, replicate)
+    base <- perturbed$responses
+    z <- contaminate_anchor(anchor, clean, it, n, link, call)
+    spine <- contaminate_spine(n, pool, target, contaminate_t_max(positions, n), len,
+                               z, link, call)
+    # Everything an arm needs that does not vary between arms. Every summary the clean copy
+    # alone decides -- its item means and SDs, its item pair correlations, its marginal
+    # collision probabilities -- is taken once here rather than once per arm.
+    shared <- list(target = target, baseline = truth_baseline(base),
+                   replicate = replicate, seed = seed, donor = donor,
+                   substituted = "donor" %in% producers)
     arms <- lapply(seq_len(nrow(grid)), function(i) {
-      contaminate_arm(grid[i, ], clean, it, spine, positions, orders, mechanism_params,
+      contaminate_arm(grid[i, ], base, it, spine, positions, orders, mechanism_params,
                       shared, call)
     })
     names(arms) <- grid$arm
-    list(spine = spine, positions = positions, arms = arms, len = len)
+    list(spine = spine, positions = positions, arms = arms, len = len, clean = base,
+         shared = shared,
+         selection = list(rule = if (is.null(z)) "uniform" else "score", target = target,
+                          realised = length(spine$rows), anchor = z, link = link,
+                          point_biserial = contaminate_point_biserial(z, spine$careless)),
+         perturb = perturbed$records)
   })
-  contamination_assemble(clean, it, items, grid, built, shared, call)
+  contamination_assemble(built$clean, it, items, grid, built, built$shared, call)
+}
+
+# Run the clean-row transformations, or record that none were asked for. Each family draws on
+# its own substream, so a call with no `perturb` and a call with one share a bit-identical
+# careless set, onset set and draw digest at the same seed -- which is what makes an
+# unperturbed run and a perturbed one a paired contrast rather than two runs at one seed.
+contaminate_perturb <- function(clean, perturb, it, positions, seed, replicate) {
+  if (is.null(perturb)) {
+    return(list(responses = clean, records = NULL))
+  }
+  perturb_apply(clean, perturb, it$min, it$max, it$reverse_keyed, positions[[1L]],
+                seed, replicate)
 }
 
 # The second matrix a same-person substitution draws from, and the row-alignment contract
@@ -462,8 +532,7 @@ contamination_assemble <- function(clean, it, items, grid, built, shared, call) 
   truth <- new_cier_truth(
     list(clean = clean, careless = spine$careless, onset = spine$onset,
          offset = spine$offset, length = built$len, complete = complete,
-         selection = list(rule = "uniform", target = shared$target,
-                          realised = length(spine$rows), anchor = NULL),
+         selection = built$selection, perturb = built$perturb,
          # `donor` where a mechanism substituted somebody's own answers from a second
          # matrix, `self` where every planted value was written from nothing.
          rows = list(n = nrow(clean),

@@ -406,6 +406,105 @@ test_that("the careless count is balanced across replicates", {
   expect_equal(sum(counts) / (10 * 50), 0.07)
 })
 
+test_that("a layout takes no draw from the main stream, mixed response widths included", {
+  # The order runs on its own substream, so across two layout levels at one seed the main
+  # stream's realised draw set is identical: same careless rows, same onsets, same digest,
+  # same realised extents. On a MIXED-WIDTH battery the producer group key carries each
+  # row's response window, so a layout can split the groups a mechanism writes in -- which
+  # is why this is measured here rather than asserted from the homogeneous case.
+  items <- data.frame(scale = rep(c("A", "B"), each = 10L), max = rep(c(5L, 3L), 10L))
+  clean <- withr::with_seed(2L, {
+    vapply(items$max, function(m) sample.int(m, 80L, replace = TRUE), integer(80L))
+  })
+  run <- function(rule, mechanism) {
+    cier_contaminate(clean, items, prevalence = 0.3, extent = "sustained",
+                     mechanism = mechanism, seed = 21,
+                     order = list(rule = rule,
+                                  per = if (rule == "permute") "respondent" else "sample"))
+  }
+  for (mechanism in c("random", "straightline_uniform", "staircase")) {
+    blocked <- run("blocked", mechanism)$truth
+    permuted <- run("permute", mechanism)$truth
+    expect_identical(permuted$careless, blocked$careless)
+    expect_identical(permuted$onset, blocked$onset)
+    expect_identical(permuted$digest, blocked$digest)
+    expect_identical(permuted$e_person, blocked$e_person)  # a permutation of the same slots
+    # And the manipulation happened: the run landed on different scales.
+    expect_false(identical(permuted$e_scale, blocked$e_scale))
+  }
+})
+
+# ---- who becomes careless ----------------------------------------------------
+
+test_that("with no anchor the draw is uniform and says so", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.25, seed = 40)
+  sel <- out$truth$selection
+  expect_identical(sel$rule, "uniform")
+  expect_null(sel$anchor)
+  expect_identical(sel$point_biserial, NA_real_)
+  expect_identical(sel$realised, sel$target)
+})
+
+test_that("both link signs are supported and move the association in opposite directions", {
+  # The reason both signs exist: screening deletes high scorers under a positive link and low
+  # scorers under a negative one, so the mean of the retained sample moves the other way each
+  # time. A package supporting one sign would imply screening biases means in a fixed
+  # direction.
+  clean <- contam_matrix(n = 400L)
+  items <- contam_items()
+  run <- function(link) {
+    cier_contaminate(clean, items, prevalence = 0.2, anchor = "A", link = link,
+                     seed = 41)$truth
+  }
+  up <- run(log(2))
+  down <- run(-log(2))
+  flat <- run(0)
+  expect_identical(up$selection$rule, "score")
+  expect_gt(up$selection$point_biserial, 0.05)
+  expect_lt(down$selection$point_biserial, -0.05)
+  expect_lt(abs(flat$selection$point_biserial), 0.1)
+  # The count is exact under every link -- it is a fixed-size draw, which is also why the
+  # coefficient is a selection weight rather than an odds ratio.
+  expect_identical(sum(up$careless), 80L)
+  expect_identical(sum(down$careless), 80L)
+  # And the retained sample's mean moves in opposite directions, which is the point.
+  keep_mean <- function(truth) mean(truth$clean[!truth$careless, 1:8])
+  expect_lt(keep_mean(up), keep_mean(down))
+})
+
+test_that("the anchoring score is keyed, and a supplied vector is taken as given", {
+  clean <- contam_matrix(n = 200L)
+  items <- contam_items()
+  items$reverse_keyed <- rep(c(FALSE, TRUE), 10L)
+  keyed <- clean[, 1:8]
+  keyed[, c(2L, 4L, 6L, 8L)] <- 6L - keyed[, c(2L, 4L, 6L, 8L)]
+  named <- cier_contaminate(clean, items, prevalence = 0.2, anchor = "A",
+                            link = log(2), seed = 42)
+  supplied <- cier_contaminate(clean, items, prevalence = 0.2,
+                               anchor = rowMeans(keyed), link = log(2), seed = 42)
+  expect_identical(named$truth$careless, supplied$truth$careless)
+  # An unkeyed mean is a different score, so it selects a different set.
+  raw <- cier_contaminate(clean, items, prevalence = 0.2,
+                          anchor = rowMeans(clean[, 1:8]), link = log(2), seed = 42)
+  expect_false(identical(raw$truth$careless, named$truth$careless))
+})
+
+test_that("an unusable anchor is a typed error rather than a silent uniform draw", {
+  clean <- contam_matrix()
+  expect_error(cier_contaminate(clean, contam_items(), anchor = rep(1, 60L)),
+               class = "cier_error_anchor")
+  expect_error(cier_contaminate(clean, contam_items(), anchor = "Z"),
+               class = "cier_error_input")                 # an unknown key, not an anchor fault
+  expect_error(
+    cier_contaminate(clean, data.frame(max = rep(5L, 20L)), anchor = "A"),
+    class = "cier_error_anchor"
+  )
+  expect_error(cier_contaminate(clean, contam_items(), anchor = rnorm(5L)),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(clean, contam_items(), link = "up"),
+               class = "cier_error_input")
+})
+
 # ---- the administration order ------------------------------------------------
 
 test_that("a lost order is a typed error rather than a silent identity", {
@@ -652,4 +751,23 @@ test_that("print renders the contaminated data set and its truth container", {
   single <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
                              mechanism = "random", extent = "full", seed = 39)
   expect_snapshot(print(single))
+})
+
+test_that("a link with nothing to link to is refused rather than silently uniform", {
+  # The one failure a caller could not see in the output: a uniform careless set looks
+  # exactly like a score-related one that happened to relate to nothing.
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), link = log(2)),
+    class = "cier_error_anchor"
+  )
+  expect_error(cier_simulate(20L, contam_items(), link = -log(2)),
+               class = "cier_error_anchor")
+})
+
+test_that("an anchor naming no scale says so, rather than blaming the data", {
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), anchor = character(0),
+                     link = log(2)),
+    class = "cier_error_anchor"
+  )
 })

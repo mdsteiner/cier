@@ -24,6 +24,15 @@
 # two. Both are recorded; $selected reports the realised counts and the realised
 # sum(p_hat_c^2) so the gap is measured on the data rather than assumed.
 #
+# THE PERTURBATION MASKS ARE HERE AND ARE NOT PART OF EITHER CELL MASK. A response style or
+# a slip is something a CLEAN respondent did, so it belongs to the baseline rather than to the
+# contamination: $clean is the perturbed matrix, both cell masks are computed against it, and
+# $perturb records per family who carried it and which of their cells the transformation ran
+# on and moved. A slipped cell is a CHANGED cell that is not carelessness, so folding it into
+# C would put it into every sensitivity and precision figure computed from C. Nothing that
+# scores a detector reads $perturb, and the separation is structural for the same reason the
+# rest of this container is: there is one slot to not read.
+#
 # THE PLANTING ORDER IS A TRUTH OBJECT. One replicate is scored twice, once with the
 # administration order recovered and once with it lost, and in the lost pass the order on
 # the public return says only that it is gone. The realised extents must not be recoverable
@@ -53,7 +62,7 @@ new_cier_truth <- function(spine, arms) {
 # container invisibly.
 validate_cier_truth <- function(x, call = rlang::caller_env()) {
   expected <- c("clean", "careless", "onset", "offset", "length", "complete", "selection",
-                "rows", "scales", "digest", "replicate", "seed", "grid", "arms")
+                "perturb", "rows", "scales", "digest", "replicate", "seed", "grid", "arms")
   if (length(x$arms) == 1L) {
     expected <- c(expected,
                   c("mechanism", "extent", "layout", "order", "applied", "changed",
@@ -314,6 +323,12 @@ print.cier_truth <- function(x, ...) {
     cli::cli_ul()
     truth_print_arms(x)
     cli::cli_end()
+    if (!is.null(x$perturb)) {
+      families <- names(x$perturb)
+      counts <- vapply(x$perturb, function(rec) sum(rec$respondent), integer(1L))
+      cli::cli_text("Clean-row transformations (not careless), respondents carrying each: \\
+                     {paste(families, counts, collapse = ', ')} -- masks in $perturb.")
+    }
     cli::cli_text("Cell truth: $applied (the mechanism ran here), $changed (and the \\
                    value moved).")
     cli::cli_text("Never hand this container to a scoring function -- it holds the \\

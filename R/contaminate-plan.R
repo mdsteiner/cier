@@ -9,14 +9,16 @@
 # summary, so returning an array of them builds a shape that is immediately reduced, at a
 # cost that multiplies with the arm count.
 #
-# THREE DRAW STREAMS, AND THE SPLIT IS THE POINT. The administration orders are drawn on
-# their own substreams, one per layout; the SPINE -- the careless set and the per-person
-# onset -- is the only consumer of the main stream; and each mechanism draws its values on
-# a substream keyed by its own id and the replicate. So adding or removing an arm moves no
-# other arm's draws, exactly as adding or removing an index moves no other index's. Off one
-# sequential stream, WHICH ARMS WERE REQUESTED would decide the result. A substream is
-# derived from the seed, so all of this holds for a SEEDED call; without a seed every draw
-# comes off the ambient stream in run order, as everywhere else in the package.
+# FOUR KINDS OF DRAW STREAM, AND THE SPLIT IS THE POINT. The administration orders are drawn
+# on their own substreams, one per layout; each clean-row transformation family (R/perturb.R)
+# on its own, keyed by family and replicate; each mechanism on its own, keyed by mechanism id
+# and replicate; and the SPINE -- the careless set and the per-person onset -- is the only
+# consumer of the main stream. So adding or removing an arm, a layout or a transformation
+# family moves no other one's draws, exactly as adding or removing an index moves no other
+# index's. Off one sequential stream, WHICH ARMS AND FAMILIES WERE REQUESTED would decide the
+# result. A substream is derived from the seed, so all of this holds for a SEEDED call;
+# without a seed every draw comes off the ambient stream in run order, as everywhere else in
+# the package.
 #
 # THE SPINE IS DRAWN WHETHER OR NOT AN ARM USES IT. The onset is drawn for every careless
 # respondent even in a call whose every arm is at full extent, where it is inert -- so
@@ -66,6 +68,153 @@ contaminate_max_arms <- function() {
 }
 
 # ---- who becomes careless ----------------------------------------------------
+#
+# TWO SELECTION RULES, AND THE SECOND IS THE ONE THAT MAKES A FALSE POSITIVE COSTLY. Without
+# an anchoring score carelessness is unrelated to anything a researcher reports, so deleting
+# a careless respondent costs precision and nothing else. Related to a score, deleting them
+# moves the mean -- upward under a positive link and downward under a negative one -- which is
+# what turns a false positive from lost precision into a biased estimate. Both link signs are
+# therefore first-class: supporting one would imply that screening biases means in a fixed
+# direction.
+#
+# THE COEFFICIENT IS A LOG RELATIVE SELECTION-WEIGHT, NOT A LOGISTIC ODDS RATIO. Selection is
+# a fixed-size probability-proportional-to-size draw, and in a fixed-size design the two
+# differ by an amount that depends on the sampling fraction -- so `link = log(2)` is not "a
+# doubling of the odds of carelessness per SD", it is only approximately that at a small
+# prevalence. What is reported rather than assumed is the REALISED point-biserial between the
+# standardised score and being careless, recorded in every call.
+
+# The anchoring score, standardised. NULL where the caller named none, a supplied vector, or
+# the mean of a named scale's KEYED responses -- reverse-keyed items reflected, since an
+# unreflected scale mean is not the score anyone reports.
+#
+# IT IS TAKEN ON THE UNPERTURBED COPY, so selection cannot be contaminated by the
+# transformation it is selecting for: a response style shifts the very quantity the link is
+# defined against, and anchoring on the shifted copy would make the realised point-biserial a
+# function of the perturbation.
+contaminate_anchor <- function(anchor, unperturbed, items, n, link, call) {
+  if (is.null(anchor)) {
+    # A coefficient with nothing to relate carelessness TO would otherwise be a silently
+    # uniform draw wearing a score-related label -- the one failure a caller could not see
+    # in the output, since a uniform careless set is a perfectly ordinary careless set.
+    if (!identical(as.numeric(link), 0)) {
+      cier_abort(
+        c("cier_error_anchor", "cier_error_input"),
+        c("{.arg link} is {.val {link}}, but there is no {.arg anchor} to relate \\
+           carelessness to.",
+          "i" = "Name the score whose mean a screening decision would bias -- a scale in \\
+                 {.arg items}, or one number per respondent."),
+        data = list(arg = "anchor", observed = link), call = call
+      )
+    }
+    return(NULL)
+  }
+  score <- if (is.character(anchor)) {
+    contaminate_scale_score(anchor, unperturbed, items, call)
+  } else {
+    if (!is.numeric(anchor) || length(anchor) != n || any(!is.finite(anchor))) {
+      cier_abort(
+        "cier_error_input",
+        c("{.arg anchor} must be one finite score per respondent, or the name of a \\
+           scale in {.arg items}.",
+          "x" = "Got {length(anchor)} value{?s} for {n} respondent{?s}."),
+        data = list(arg = "anchor", observed = length(anchor)), call = call
+      )
+    }
+    as.numeric(anchor)
+  }
+  if (any(!is.finite(score))) {
+    cier_abort(
+      c("cier_error_anchor", "cier_error_input"),
+      c("{sum(!is.finite(score))} respondent{?s} have no anchoring score.",
+        "i" = "A scale score needs at least one recorded response on that scale. Supply \\
+               the score yourself if you mean something else by it."),
+      data = list(arg = "anchor", observed = which(!is.finite(score))), call = call
+    )
+  }
+  spread <- stats::sd(score)
+  if (!is.finite(spread) || spread <= 0) {
+    cier_abort(
+      c("cier_error_anchor", "cier_error_input"),
+      c("The anchoring score is constant, so nothing can be related to it.",
+        "i" = "A selection weight of {.code exp(link * z)} needs the score to vary."),
+      data = list(arg = "anchor"), call = call
+    )
+  }
+  (score - mean(score)) / spread
+}
+
+# The mean keyed response over the named scales. Keying is read HERE and nowhere else in the
+# contamination path: a mechanism is applied to raw categories and must give the same result
+# whether or not `items` declares keying, but a scale score that ignores keying is not the
+# score whose mean a screening decision biases.
+contaminate_scale_score <- function(anchor, unperturbed, items, call) {
+  scales <- items$scales
+  if (is.null(scales)) {
+    cier_abort(
+      c("cier_error_anchor", "cier_error_input"),
+      c("{.arg anchor} names a scale, but {.arg items} declares no {.field scale} column.",
+        "i" = "Pass the score itself as one number per respondent instead."),
+      data = list(arg = "anchor", observed = anchor), call = call
+    )
+  }
+  # Named but empty is refused here rather than left to produce a mean over no columns, which
+  # would arrive as "these respondents have no anchoring score" and point at the data.
+  if (length(anchor) == 0L || anyNA(anchor)) {
+    cier_abort(
+      c("cier_error_anchor", "cier_error_input"),
+      c("{.arg anchor} names no scale.",
+        "i" = "Name one or more of {.val {names(scales)}}, or pass the score itself as \\
+               one number per respondent."),
+      data = list(arg = "anchor", observed = anchor), call = call
+    )
+  }
+  reject_unknown_keys(anchor, names(scales), "anchor", "scale", call)
+  cols <- sort(unique(unlist(scales[anchor], use.names = FALSE)))
+  keyed <- unperturbed[, cols, drop = FALSE]
+  flip <- items$reverse_keyed[cols]
+  if (any(flip)) {
+    reflect <- matrix(items$min[cols] + items$max[cols], nrow(keyed), length(cols),
+                      byrow = TRUE)
+    keyed[, flip] <- reflect[, flip, drop = FALSE] - keyed[, flip, drop = FALSE]
+  }
+  rowMeans(keyed, na.rm = TRUE)
+}
+
+# Draw `target` respondents out of `pool`. With no anchoring score this is a simple random
+# sample. With one it is Efraimidis-Spirakis: draw U_i, form K_i = -log(U_i) / exp(link * z_i)
+# and take the `target` smallest -- a probability-proportional-to-size sample without
+# replacement in one vectorised statement, no rejection loop.
+#
+# THE KEYS ARE RANKED IN THE LOG DOMAIN, which is the identical ranking (log is monotone) and
+# is total: exp(link * z) overflows to Inf on a large coefficient and an extreme score, and
+# there -log(U) / Inf is 0 for every such respondent at once, so the ranking among them would
+# be decided by nothing.
+#
+# THE TWO RULES ARE NOT THE SAME DRAW. At link = 0 the race is a uniform sample without
+# replacement, so the two agree in distribution -- but the race consumes one variate per
+# eligible respondent and the simple sample consumes `target` indices, so a call that names an
+# anchor never reproduces one that does not, at any seed.
+contaminate_select <- function(pool, target, z, link) {
+  if (target <= 0L) {
+    return(integer(0L))
+  }
+  if (is.null(z)) {
+    return(sort(pool[sample.int(length(pool), target)]))
+  }
+  keys <- log(-log(stats::runif(length(pool)))) - link * z[pool]
+  sort(pool[order(keys)[seq_len(target)]])
+}
+
+# The realised point-biserial between the anchoring score and being careless -- the quantity
+# the link is reported through, because the coefficient itself is not a correlation and not an
+# odds ratio. NA where no score was named, and where a draw left every respondent on one side.
+contaminate_point_biserial <- function(z, careless) {
+  if (is.null(z) || all(careless) || !any(careless)) {
+    return(NA_real_)
+  }
+  as.numeric(stats::cor(z, as.numeric(careless)))
+}
 
 # The target careless count in replicate t: floor(t*n*pi) - floor((t-1)*n*pi). Cumulative
 # rather than round(n*pi) every time, so the count differs between replicates by one where
@@ -123,7 +272,7 @@ contaminate_pool <- function(orders, extents, unrecorded_rows, n, call) {
 # fill it the realised per-person extent is uniform on {1/k, ..., 1} with mean (k+1)/2k. A
 # per-person presentation order is a permutation of the same columns, so it moves which
 # cells the run lands on and not how many.
-contaminate_spine <- function(n, pool, target, t_max, len, call) {
+contaminate_spine <- function(n, pool, target, t_max, len, z, link, call) {
   if (target > length(pool)) {
     cier_abort(
       c("cier_error_prevalence", "cier_error_input"),
@@ -136,7 +285,7 @@ contaminate_spine <- function(n, pool, target, t_max, len, call) {
       call = call
     )
   }
-  rows <- if (target > 0L) sort(pool[sample.int(length(pool), target)]) else integer(0L)
+  rows <- contaminate_select(pool, target, z, link)
   # Drawn here rather than through the generator's span draw, which takes one bound for the
   # whole sample where t_max is per respondent. One draw each, in row order and off the same
   # index draw the vectorised call makes -- so a sample whose t_max is one number throughout

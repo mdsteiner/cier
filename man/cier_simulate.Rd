@@ -25,6 +25,13 @@ cier_simulate(
   n_checks = 0L,
   p_fail_careless = 0.75,
   p_fail_attentive = 0.05,
+  generator = c("grm", "efa"),
+  generator_params = list(),
+  order = NULL,
+  perturb = NULL,
+  anchor = NULL,
+  link = 0,
+  replicate = 1L,
   seed = NULL
 )
 }
@@ -92,21 +99,60 @@ the item count is used verbatim.}
 \item{p_fail_careless, p_fail_attentive}{Numbers in \verb{[0, 1]}: per-check
 failure probabilities for careless and attentive rows.}
 
+\item{generator}{Which attentive-data engine to use: \code{"grm"} (default) is the package's
+own graded response model and needs nothing installed; \code{"efa"} routes to
+\code{EFAtools::efa_simulate()}, which adds controlled model error and returns the
+population correlation matrix. See \strong{Generators}.}
+
+\item{generator_params}{Named list forwarded to the \code{"efa"} route: \code{model_error}
+(default \code{"CB"}), \code{target_rmsea} (default 0.05), \code{target_cfi}, \code{match}. A typed error
+on the \code{"grm"} route, which reads none of them.}
+
+\item{order}{The administration order the careless span is planted in: \code{NULL} (default,
+each item shown in its own column position), one position per item as a vector or an
+\verb{n x p} matrix, or a list spec such as \code{list(rule = "blocked")} or
+\code{list(rule = "permute", per = "respondent")}. Returned as \verb{$order}, ready for
+\code{\link[=cier_prepare]{cier_prepare()}}. \code{"lost"} is a typed error: a span cannot be planted in a sequence you
+decline to name.}
+
+\item{perturb}{Optional \code{\link[=cier_perturb]{cier_perturb()}} spec: transformations applied to \strong{clean} rows
+-- response styles and intermittent inattention. They are never counted as careless;
+the masks come back in \verb{$perturb}.}
+
+\item{anchor}{Optional anchoring score relating carelessness to something the data
+measures: one finite number per respondent, or the name(s) of a scale in \code{items}, whose
+mean \strong{keyed} response is then used. \code{NULL} (default) draws the careless set at random.
+Taken before any \code{perturb} transformation.}
+
+\item{link}{Number (default 0): how strongly carelessness relates to \code{anchor}. A \strong{log
+relative selection-weight coefficient}, not a logistic odds ratio -- see
+\code{\link[=cier_contaminate]{cier_contaminate()}}, and read the realised association off
+\code{attr(x, "generator")$selection$point_biserial}.}
+
+\item{replicate}{Positive whole number (default 1): which replicate this call produces.
+It enters the careless count as \code{floor(t*n*p) - floor((t-1)*n*p)}, so looping over it
+makes average realised prevalence converge to \code{prevalence} instead of rounding the same
+way every time.}
+
 \item{seed}{Optional single whole number. Seeds the generator locally; the
 result reproduces bytewise.}
 }
 \value{
 A \code{cier_sim} object: a list with \verb{$responses} (n x p raw integer
-matrix), \verb{$items} (untouched), \verb{$seconds} (total time per respondent),
+matrix), \verb{$items} (untouched), \verb{$order} (the administration order the span was planted
+in, ready for \code{\link[=cier_prepare]{cier_prepare()}}), \verb{$seconds} (total time per respondent),
 \verb{$page_seconds} with \verb{$items_per_page}, \verb{$checks} and \verb{$pass} (or \code{NULL}),
+\verb{$perturb} (one record per clean-row transformation family -- who carried it, and the
+cells it ran on and moved -- or \code{NULL}),
 and \verb{$truth} -- one row per respondent with \code{careless}, \code{pattern}
 (\code{"attentive"} on clean rows), \code{extent} (\code{"none"} / \code{"full"} / \code{"partial"} /
-\code{"temporary"}), \code{onset_item} and \code{offset_item} (inclusive careless span; \code{NA}
+\code{"temporary"}), \code{onset_item} and \code{offset_item} (the inclusive careless span in
+\strong{presented positions}, which are the column indices under the default order; \code{NA}
 on attentive rows), \code{speeded} (carries careless times -- see \code{prop_speeded}),
 and \code{params} (applied pattern knobs, a list-column: drop or serialize before
 \code{write.csv()}). Generator metadata (loadings, thresholds, residual variances,
-resolved timing, failure probabilities, seed) is attached as the
-\code{"generator"} attribute.
+resolved timing, failure probabilities, how the careless set was selected, the
+replicate, the seed) is attached as the \code{"generator"} attribute.
 }
 \description{
 Generates a survey dataset -- raw responses, response times, and optional
@@ -125,6 +171,34 @@ recovery / property tests, and replicating published designs. Not evidence of re
 validity: simulated carelessness is more stylized than real, and a simulation-trained
 advantage may not transfer (Schroeders et al. 2022). Anchor accuracy claims to labeled
 real data.
+
+\strong{Generators.} \code{generator = "grm"} (default) uses the package's own graded response
+model, described below, and needs nothing installed. It is an \emph{exact-population}
+generator: the correlation structure it draws from is exactly the one its parameters
+imply, with no residual structure beyond sampling error. \code{generator = "efa"} routes to
+\code{EFAtools::efa_simulate()}, which adds a controlled amount of model error
+(\code{model_error = "CB"} to \code{target_rmsea = 0.05} by default) and returns the population
+correlation matrix in \code{attr(x, "generator")$population} -- what you need if an outcome is
+defined against a true population parameter rather than a sample estimate. It takes
+\code{loadings}, \code{factor_cor} and \code{marginals} (as per-item category proportions) and refuses
+\code{thresholds}, \code{trait_distribution} and \code{trait_params}, which it does not read. EFAtools is
+a suggested package: install it, or stay on \code{"grm"}.
+
+\strong{A factor correlation is not a scale-score correlation, and the gap is not a constant.}
+\code{factor_cor} sets the correlation between the \emph{latent factors}. What you observe between
+two scale scores is attenuated by categorising the responses and by finite scale
+reliability -- so it depends on how long the scales are and how strongly the items load,
+not on \code{factor_cor} alone. Setting \code{factor_cor} to the correlation you want to observe
+will miss it, and by a different amount in every design: at \code{factor_cor = .35} and
+five-option items the observed scale-score correlation ran from .19 (4 items per scale,
+loadings .5) to .33 (20 items, loadings .7). If you are targeting an observed
+correlation, solve for \code{factor_cor} by simulating your own design rather than setting it
+to the number you want.
+
+\strong{Never impute before screening.} Filling in missing responses manufactures or erases
+the very patterns an index reads -- mean substitution writes a straight line, and a model
+imputation writes a maximally consistent respondent. Screen first, then impute what
+survives.
 
 \strong{Attentive model.} A graded response model: one factor per scale in \code{items}, default
 loadings 0.7, identity factor correlations, latent traits from \code{trait_distribution}.

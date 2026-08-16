@@ -93,16 +93,47 @@ sim_times_validate_spans <- function(on_c, off_c, p, call) {
 # sigma) per cell; pace ~ N(0, respondent_sd) per respondent, shared across that respondent's
 # items so the group distributions overlap; mu is mu_car on a careless row's inclusive span,
 # mu_att elsewhere. `timing` is a resolved sim_resolve_timing() list.
+# What the cell-mask spelling of the span must satisfy: a respondents x items logical with no
+# NA. Both are load-bearing -- a mask of any other shape recycles down the matrix rather than
+# aligning to it, and an NA in it makes the assignment an error rather than a decision.
+sim_times_validate_cells <- function(cells, n, p, call) {
+  ok <- is.logical(cells) && is.matrix(cells) &&
+    identical(dim(cells), c(as.integer(n), as.integer(p))) && !anyNA(cells)
+  if (!ok) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg cells} must be a {n} x {p} logical matrix with no {.val NA}.",
+        "i" = "It marks the cells a careless respondent answered at careless speed."),
+      data = list(arg = "cells", observed = dim(cells)), call = call
+    )
+  }
+  invisible(NULL)
+}
+
 sim_times_lognormal <- function(n, p, careless, onset, offset,
                                 timing = sim_timing_defaults(),
-                                call = rlang::caller_env()) {
+                                call = rlang::caller_env(), cells = NULL) {
   check_count(n, "n", call = call)
   check_count(p, "p", call = call)
-  sim_times_validate_plan(careless, onset, offset, n, p, call)
+  # `cells` is the careless span as a CELL MASK, which is what the span means once an
+  # administration order is in play: the run is contiguous in presented positions and
+  # scattered over columns, so a column range would shift the times of items the respondent
+  # answered carefully. Under the default order the mask IS the column range, so nothing
+  # moves. The two spellings are alternatives, and whichever arrives is the one validated --
+  # a mask that recycled instead of aligning would speed up the wrong items in silence.
+  if (is.null(cells)) {
+    sim_times_validate_plan(careless, onset, offset, n, p, call)
+  } else {
+    sim_times_validate_cells(cells, n, p, call)
+  }
   noise <- matrix(stats::rnorm(n * p, sd = timing$sigma), nrow = n, ncol = p)
   mu <- matrix(timing$mu_att, nrow = n, ncol = p)
-  for (i in which(careless)) {
-    mu[i, onset[[i]]:offset[[i]]] <- timing$mu_car
+  if (is.null(cells)) {
+    for (i in which(careless)) {
+      mu[i, onset[[i]]:offset[[i]]] <- timing$mu_car
+    }
+  } else {
+    mu[cells] <- timing$mu_car
   }
   pace <- stats::rnorm(n, sd = timing$respondent_sd)
   # `+ pace` recycles the length-n vector down columns, adding pace[i] to every cell of row i.

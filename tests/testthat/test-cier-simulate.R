@@ -73,8 +73,10 @@ test_that("cier_simulate returns the full cier_sim schema", {
   s <- cier_simulate(40L, it10, prevalence = 0.25, n_checks = 2L, seed = 7L)
   expect_s3_class(s, "cier_sim")
   expect_identical(names(s),
-                   c("responses", "items", "seconds", "page_seconds",
-                     "items_per_page", "checks", "pass", "truth"))
+                   c("responses", "items", "order", "seconds", "page_seconds",
+                     "items_per_page", "checks", "pass", "truth", "perturb"))
+  expect_s3_class(s$order, "cier_order")
+  expect_null(s$perturb)
   expect_true(is.matrix(s$responses) && is.integer(s$responses))
   expect_identical(dim(s$responses), c(40L, 10L))
   expect_identical(s$items, it10)                          # verbatim passthrough
@@ -100,7 +102,7 @@ test_that("the truth bookkeeping is internally consistent", {
   s <- cier_simulate(80L, it10, prevalence = 0.5, prop_partial = 0.5,
                      prop_temporary = 0.25, seed = 13L)
   truth <- s$truth
-  expect_identical(sum(truth$careless), 40L)               # round(n * prevalence)
+  expect_identical(sum(truth$careless), 40L)               # floor(n * prevalence) at t = 1
   expect_identical(truth$speeded, truth$careless)          # every careless row is
   # exact proportional extent allocation: 20 partial, 10 temporary, 10 full.
   expect_identical(sum(truth$extent == "partial"), 20L)
@@ -122,11 +124,19 @@ test_that("the truth bookkeeping is internally consistent", {
                          identical, logical(1L), list())))
 })
 
-test_that("the careless count is round(n * prevalence), not floor or ceiling", {
-  s_up <- cier_simulate(30L, it10, prevalence = 0.29, seed = 1L)
-  expect_identical(sum(s_up$truth$careless), 9L)           # round(8.7); floor = 8
+test_that("the careless count is balanced across replicates, not rounded every time", {
+  # floor(t*n*p) - floor((t-1)*n*p), so replicate 1 is floor(n*p) and the count differs by
+  # one between replicates wherever n*p is fractional. Rounding every replicate the same way
+  # would make the AVERAGE realised prevalence miss `prevalence` by the rounding error
+  # forever; this makes it converge.
+  counts <- vapply(1:10, function(t) {
+    sum(cier_simulate(30L, it10, prevalence = 0.29, replicate = t, seed = 1L)$truth$careless)
+  }, integer(1L))
+  expect_identical(counts[[1L]], 8L)                       # floor(8.7)
+  expect_setequal(unique(counts), c(8L, 9L))
+  expect_identical(sum(counts), 87L)                       # exactly 10 * 30 * 0.29
   s_down <- cier_simulate(30L, it10, prevalence = 0.21, seed = 1L)
-  expect_identical(sum(s_down$truth$careless), 6L)         # round(6.3); ceiling = 7
+  expect_identical(sum(s_down$truth$careless), 6L)         # floor(6.3)
 })
 
 test_that("checks default to NULL and the generator metadata rides along", {
@@ -619,4 +629,169 @@ test_that("summary.cier_sim prints the same body as print and returns invisibly"
   })
   expect_identical(out, p)
   expect_identical(withVisible(summary(s))$visible, FALSE)
+})
+
+# ---- the administration order ------------------------------------------------
+
+test_that("the default order is the column order and changes nothing", {
+  # The whole order layer has to be inert at the default, or every seeded result in the
+  # package would have moved when it landed.
+  a <- cier_simulate(30L, it10, prevalence = 0.4, prop_partial = 1, seed = 51L)
+  b <- cier_simulate(30L, it10, prevalence = 0.4, prop_partial = 1, seed = 51L,
+                     order = list(rule = "columns"))
+  expect_identical(a$responses, b$responses)
+  expect_identical(a$order$mode, "fixed")
+})
+
+test_that("a layout moves which columns a partial span lands on, not how many", {
+  s_fixed <- cier_simulate(40L, it20, prevalence = 0.5, prop_partial = 1, seed = 52L)
+  s_perm <- cier_simulate(40L, it20, prevalence = 0.5, prop_partial = 1, seed = 52L,
+                          order = list(rule = "permute", per = "respondent"))
+  # The span is drawn on the presented sequence, so the two share it exactly: the layout
+  # takes no draw from the generator's stream at any level.
+  expect_identical(s_perm$truth$onset_item, s_fixed$truth$onset_item)
+  expect_identical(s_perm$truth$offset_item, s_fixed$truth$offset_item)
+  # Same run in presented space, landing on different columns -- which is the manipulation.
+  careless <- s_fixed$truth$careless
+  moved <- which(s_fixed$responses[careless, ] != s_perm$responses[careless, ],
+                 arr.ind = TRUE)
+  expect_true(nrow(moved) > 0L)
+  expect_s3_class(s_perm$order, "cier_order")
+  expect_identical(dim(s_perm$order$position), c(40L, 20L))
+  # And the result feeds the workflow with the order it was planted in.
+  prepared <- cier_prepare(s_perm$responses, s_perm$items, order = s_perm$order)
+  expect_s3_class(prepared, "cier_data")
+})
+
+test_that("a lost order is refused: a span cannot be planted in a sequence you will not name", {
+  expect_error(cier_simulate(20L, it10, order = "lost"), class = "cier_error_order_lost")
+})
+
+# ---- who becomes careless ----------------------------------------------------
+
+test_that("cier_simulate takes an anchoring score and reports the realised association", {
+  up <- cier_simulate(300L, it10, prevalence = 0.2, anchor = "E", link = log(2), seed = 53L)
+  down <- cier_simulate(300L, it10, prevalence = 0.2, anchor = "E", link = -log(2),
+                        seed = 53L)
+  plain <- cier_simulate(300L, it10, prevalence = 0.2, seed = 53L)
+  expect_gt(attr(up, "generator")$selection$point_biserial, 0.05)
+  expect_lt(attr(down, "generator")$selection$point_biserial, -0.05)
+  expect_identical(attr(plain, "generator")$selection$rule, "uniform")
+  expect_identical(attr(plain, "generator")$selection$point_biserial, NA_real_)
+  expect_identical(sum(up$truth$careless), 60L)            # exact count under every link
+})
+
+# ---- clean-row transformations -----------------------------------------------
+
+test_that("perturb reaches the simulator without moving the careless plan", {
+  spec <- cier_perturb(slip = list(prevalence = 0.3, rate = 0.2, kind = "noise"))
+  plain <- cier_simulate(60L, it10, prevalence = 0.2, seed = 54L)
+  perturbed <- cier_simulate(60L, it10, prevalence = 0.2, seed = 54L, perturb = spec)
+  expect_identical(perturbed$truth$careless, plain$truth$careless)
+  expect_identical(perturbed$truth$pattern, plain$truth$pattern)
+  expect_identical(perturbed$seconds, plain$seconds)
+  expect_false(identical(perturbed$responses, plain$responses))
+  # Clean rows only in the sense that matters: the transformation is not carelessness, so
+  # nothing in $truth counts it, and its masks come back beside them.
+  expect_true(sum(perturbed$perturb$slip$changed) > 0L)
+  expect_identical(sum(perturbed$truth$careless), sum(plain$truth$careless))
+})
+
+# ---- the EFAtools route ------------------------------------------------------
+
+test_that("the efa route generates through EFAtools and returns the population matrix", {
+  skip_if_not_installed("EFAtools")
+  # EFAtools parallelises through future, which re-signals its dependency stack's load-time
+  # "built under R version" note as a warning from whichever call touches it first. That is a
+  # property of the machine, not of the generator, and it is the only warning muffled -- an
+  # EFAtools warning about the data (a category nothing filled, say) still surfaces.
+  quiet_efa <- function(expr) {
+    withCallingHandlers(expr, warning = function(w) {
+      if (grepl("built under R version", conditionMessage(w), fixed = TRUE)) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  }
+  s <- quiet_efa(cier_simulate(80L, it10, prevalence = 0.2, generator = "efa", seed = 55L))
+  expect_s3_class(s, "cier_sim")
+  expect_true(all(s$responses >= 1L & s$responses <= 5L))
+  gen <- attr(s, "generator")
+  expect_identical(gen$generator, "efa")
+  expect_identical(dim(gen$population), c(10L, 10L))       # the population-parameter outcome
+  expect_identical(gen$generator_params$model_error, "CB")
+  expect_identical(gen$generator_params$target_rmsea, 0.05)
+  # It reproduces bytewise and leaves the caller's stream alone, like every other route.
+  expect_identical(quiet_efa(cier_simulate(80L, it10, prevalence = 0.2, generator = "efa",
+                                           seed = 55L))$responses, s$responses)
+  # The GRM-only arguments are refused rather than ignored.
+  expect_error(cier_simulate(20L, it10, generator = "efa", trait_distribution = "t",
+                             trait_params = list(df = 5)),
+               class = "cier_error_input")
+  expect_error(cier_simulate(20L, it10, generator_params = list(model_error = "CB")),
+               class = "cier_error_input")
+  expect_error(cier_simulate(20L, it10, generator = "efa",
+                             generator_params = list(nope = 1)),
+               class = "cier_error_input")
+})
+
+test_that("generator is validated and defaults to the no-engine route", {
+  expect_error(cier_simulate(20L, it10, generator = "lavaan"),
+               class = "cier_error_input")
+  s <- cier_simulate(20L, it10, seed = 56L)
+  expect_null(attr(s, "generator")$generator)              # the GRM route names no engine
+})
+
+test_that("under a layout the fast cells follow the presented run, not the columns", {
+  # The span is contiguous in PRESENTED positions, so both the overwritten content and the
+  # careless response times land on the columns that held those slots. Shifting a column
+  # range instead would speed up items the respondent answered carefully.
+  # items_per_page = 1 makes $page_seconds the per-cell times, which is the only way to see
+  # WHICH cells the shift landed on.
+  s <- cier_simulate(30L, it20, prevalence = 1, prop_partial = 1, patterns = c(random = 1),
+                     items_per_page = 1L, seed = 57L,
+                     order = list(rule = "permute", per = "respondent"))
+  position <- s$order$position
+  cell <- s$page_seconds
+  inside <- position >= s$truth$onset_item & position <= s$truth$offset_item
+  expect_true(any(inside) && any(!inside))
+  expect_lt(mean(cell[inside]), mean(cell[!inside]))
+  # And in column space the two sets interleave, which is what makes this a sequence
+  # property: a column-range shift could not have produced it.
+  expect_false(all(diff(which(inside[1L, ])) == 1L))
+})
+
+test_that("the new guards fire before anything draws, and on the right argument", {
+  # A generated layout is the first thing in the call that can draw, so every argument whose
+  # validity the sequence does not define is judged above it: an unseeded call that aborts
+  # must leave the caller's stream exactly where it found it.
+  withr::with_seed(99L, {
+    before <- .Random.seed
+    expect_error(
+      cier_simulate(20L, it10, prop_partial = 2, order = list(rule = "permute")),
+      class = "cier_error_input"
+    )
+    expect_identical(.Random.seed, before)
+  })
+  # A named order cannot be matched against responses that have no column names, so it is
+  # refused rather than silently bound by position.
+  expect_error(
+    cier_simulate(20L, it10, order = stats::setNames(seq_len(10L), paste0("q", 1:10))),
+    class = "cier_error_input"
+  )
+  expect_no_error(cier_simulate(20L, it10, order = seq_len(10L), seed = 1L))
+  # The generator arguments are refused before the local seed is set, like every other check.
+  expect_error(cier_simulate(20L, it10, generator_params = list(target_rmsea = 0.05)),
+               class = "cier_error_input")
+})
+
+test_that("a careless span that reaches no recorded position is reported, not silent", {
+  # Only a supplied order with gaps can produce it: the row keeps its careless flag while its
+  # responses stay attentive, which would depress a sensitivity figure without a word.
+  gapped <- matrix(rep(seq_len(10L), each = 20L), 20L, 10L)
+  gapped[1:5, ] <- NA_integer_
+  expect_warning(
+    cier_simulate(20L, it10, prevalence = 1, prop_partial = 1, order = gapped,
+                  onset_window = c(9L, 10L), seed = 61L),
+    class = "cier_warning_empty_span"
+  )
 })

@@ -46,6 +46,7 @@ error_cases <- list(
   cier_find_cutoff      = function() cier_find_cutoff(as.numeric(1:20), direction = "up"),
   cier_flag             = function() cier_flag(as.numeric(1:20), "not a record"),
   cier_flagged_cases    = function() cier_flagged_cases(1),
+  cier_perturb          = function() cier_perturb(slip = list(prevalence = 2)),
   cier_prepare          = function() cier_prepare(bad_matrix()),
   cier_psychsyn_critval = function() cier_psychsyn_critval(bad_matrix()),
   cier_score            = function() {

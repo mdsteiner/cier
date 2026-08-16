@@ -1,7 +1,24 @@
-# Public cier_simulate() orchestrator: wires the kernels (sim-attentive.R, sim-plan.R,
-# sim-patterns.R, sim-times.R, sim-direct.R) into a validated cier_sim. No statistical
-# logic here. The order attentive -> plan -> content -> times -> checks is load-bearing:
-# reordering reorders every seeded draw.
+# Public cier_simulate() orchestrator: wires the kernels (sim-attentive.R or sim-efa.R,
+# sim-plan.R, sim-patterns.R, sim-times.R, sim-direct.R, perturb.R) into a validated
+# cier_sim. No statistical logic here. The order attentive -> plan -> content -> times ->
+# checks is load-bearing: reordering reorders every seeded draw.
+#
+# THREE THINGS RUN OFF THEIR OWN SUBSTREAM AND TAKE NOTHING FROM THE MAIN ONE: the
+# administration order, each clean-row transformation family, and the EFAtools generator.
+# That is why the layer can be added at all -- at the default arguments none of them draws,
+# and with them the careless plan, the times and the checks are bit-identical to a call
+# without them. The rule and the reason are the ones CLAUDE.md imposes on per-index streams:
+# off one sequential stream, WHICH OPTIONAL PIECES WERE REQUESTED would decide who is
+# careless.
+#
+# THIS IS NOT A WRAPPER AROUND cier_contaminate(), AND MAKING IT ONE WOULD BREAK A FROZEN
+# CONTRACT. Routing generation-then-contamination through that verb reorders this one's draws:
+# its pattern, extent and span draws are differently constructed, its extent vocabulary is
+# full/sustained against full/partial/temporary here, and its mechanism values come off
+# per-mechanism substreams. This function's draw order is frozen and a digest test asserts it.
+# What the two DO share is the kernels -- the balanced careless count, the two selection rules
+# and the presented-position walk all live in R/contaminate-plan.R and are called from here --
+# so how carelessness is allocated cannot change in one verb and not the other.
 
 # Equal weight on every pattern, per Welz & Alfons (2023). No study estimates a real-world
 # mixture, so unequal weighting would be invented.
@@ -48,9 +65,23 @@ sim_check_pattern_params <- function(pattern_params, allowed, arg = "pattern_par
 # Validate the numeric scalar knobs BEFORE the first RNG draw so a bad value aborts before
 # any draws. Pure (no RNG), so hoisting leaves the stream unchanged. Redundant with the
 # inner kernels' own copies (kept for direct callers). n_checks allows the default 0.
+#
+# SPLIT IN TWO BECAUSE ONE HALF NEEDS THE SEQUENCE LENGTH AND THE OTHER DOES NOT. The onset
+# window is bounded by the administered sequence, and resolving that sequence can itself draw
+# -- a generated layout on an unseeded call. So everything judgeable without it is judged
+# first, which keeps "a bad argument aborts before any draw" true of every argument whose
+# validity the sequence does not define.
 sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
                                  n_checks, p_fail_careless, p_fail_attentive,
                                  call) {
+  sim_validate_shares(prop_partial, prop_temporary, n_checks, p_fail_careless,
+                      p_fail_attentive, call)
+  sim_validate_window(prop_temporary, onset_window, p, call)
+}
+
+# The knobs that mean the same thing whatever the administered sequence turns out to be.
+sim_validate_shares <- function(prop_partial, prop_temporary, n_checks, p_fail_careless,
+                                p_fail_attentive, call) {
   check_number(prop_partial, "prop_partial", lower = 0, upper = 1, call = call)
   check_number(prop_temporary, "prop_temporary", lower = 0, upper = 1,
                call = call)
@@ -59,6 +90,16 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
                "{.arg prop_partial} + {.arg prop_temporary} must not exceed 1.",
                data = list(arg = "prop_partial"), call = call)
   }
+  check_count_nonneg(n_checks, "n_checks", call = call)
+  check_number(p_fail_careless, "p_fail_careless", lower = 0, upper = 1,
+               call = call)
+  check_number(p_fail_attentive, "p_fail_attentive", lower = 0, upper = 1,
+               call = call)
+  invisible(NULL)
+}
+
+# The onset window, which only means anything against a sequence length.
+sim_validate_window <- function(prop_temporary, onset_window, p, call) {
   win <- sim_resolve_onset_window(onset_window, p, call)
   if (prop_temporary > 0 && (p < 3L || win[[1L]] > p - 2L)) {
     cier_abort(
@@ -69,11 +110,6 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
       data = list(arg = "prop_temporary"), call = call
     )
   }
-  check_count_nonneg(n_checks, "n_checks", call = call)
-  check_number(p_fail_careless, "p_fail_careless", lower = 0, upper = 1,
-               call = call)
-  check_number(p_fail_attentive, "p_fail_attentive", lower = 0, upper = 1,
-               call = call)
   invisible(NULL)
 }
 
@@ -96,6 +132,34 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #' validity: simulated carelessness is more stylized than real, and a simulation-trained
 #' advantage may not transfer (Schroeders et al. 2022). Anchor accuracy claims to labeled
 #' real data.
+#'
+#' **Generators.** `generator = "grm"` (default) uses the package's own graded response
+#' model, described below, and needs nothing installed. It is an *exact-population*
+#' generator: the correlation structure it draws from is exactly the one its parameters
+#' imply, with no residual structure beyond sampling error. `generator = "efa"` routes to
+#' `EFAtools::efa_simulate()`, which adds a controlled amount of model error
+#' (`model_error = "CB"` to `target_rmsea = 0.05` by default) and returns the population
+#' correlation matrix in `attr(x, "generator")$population` -- what you need if an outcome is
+#' defined against a true population parameter rather than a sample estimate. It takes
+#' `loadings`, `factor_cor` and `marginals` (as per-item category proportions) and refuses
+#' `thresholds`, `trait_distribution` and `trait_params`, which it does not read. EFAtools is
+#' a suggested package: install it, or stay on `"grm"`.
+#'
+#' **A factor correlation is not a scale-score correlation, and the gap is not a constant.**
+#' `factor_cor` sets the correlation between the *latent factors*. What you observe between
+#' two scale scores is attenuated by categorising the responses and by finite scale
+#' reliability -- so it depends on how long the scales are and how strongly the items load,
+#' not on `factor_cor` alone. Setting `factor_cor` to the correlation you want to observe
+#' will miss it, and by a different amount in every design: at `factor_cor = .35` and
+#' five-option items the observed scale-score correlation ran from .19 (4 items per scale,
+#' loadings .5) to .33 (20 items, loadings .7). If you are targeting an observed
+#' correlation, solve for `factor_cor` by simulating your own design rather than setting it
+#' to the number you want.
+#'
+#' **Never impute before screening.** Filling in missing responses manufactures or erases
+#' the very patterns an index reads -- mean substitution writes a straight line, and a model
+#' imputation writes a maximally consistent respondent. Screen first, then impute what
+#' survives.
 #'
 #' **Attentive model.** A graded response model: one factor per scale in `items`, default
 #' loadings 0.7, identity factor correlations, latent traits from `trait_distribution`.
@@ -211,20 +275,52 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #'   `$checks` and `$pass` are `NULL`).
 #' @param p_fail_careless,p_fail_attentive Numbers in `[0, 1]`: per-check
 #'   failure probabilities for careless and attentive rows.
+#' @param generator Which attentive-data engine to use: `"grm"` (default) is the package's
+#'   own graded response model and needs nothing installed; `"efa"` routes to
+#'   `EFAtools::efa_simulate()`, which adds controlled model error and returns the
+#'   population correlation matrix. See **Generators**.
+#' @param generator_params Named list forwarded to the `"efa"` route: `model_error`
+#'   (default `"CB"`), `target_rmsea` (default 0.05), `target_cfi`, `match`. A typed error
+#'   on the `"grm"` route, which reads none of them.
+#' @param order The administration order the careless span is planted in: `NULL` (default,
+#'   each item shown in its own column position), one position per item as a vector or an
+#'   `n x p` matrix, or a list spec such as `list(rule = "blocked")` or
+#'   `list(rule = "permute", per = "respondent")`. Returned as `$order`, ready for
+#'   [cier_prepare()]. `"lost"` is a typed error: a span cannot be planted in a sequence you
+#'   decline to name.
+#' @param perturb Optional [cier_perturb()] spec: transformations applied to **clean** rows
+#'   -- response styles and intermittent inattention. They are never counted as careless;
+#'   the masks come back in `$perturb`.
+#' @param anchor Optional anchoring score relating carelessness to something the data
+#'   measures: one finite number per respondent, or the name(s) of a scale in `items`, whose
+#'   mean **keyed** response is then used. `NULL` (default) draws the careless set at random.
+#'   Taken before any `perturb` transformation.
+#' @param link Number (default 0): how strongly carelessness relates to `anchor`. A **log
+#'   relative selection-weight coefficient**, not a logistic odds ratio -- see
+#'   [cier_contaminate()], and read the realised association off
+#'   `attr(x, "generator")$selection$point_biserial`.
+#' @param replicate Positive whole number (default 1): which replicate this call produces.
+#'   It enters the careless count as `floor(t*n*p) - floor((t-1)*n*p)`, so looping over it
+#'   makes average realised prevalence converge to `prevalence` instead of rounding the same
+#'   way every time.
 #' @param seed Optional single whole number. Seeds the generator locally; the
 #'   result reproduces bytewise.
 #'
 #' @return A `cier_sim` object: a list with `$responses` (n x p raw integer
-#'   matrix), `$items` (untouched), `$seconds` (total time per respondent),
+#'   matrix), `$items` (untouched), `$order` (the administration order the span was planted
+#'   in, ready for [cier_prepare()]), `$seconds` (total time per respondent),
 #'   `$page_seconds` with `$items_per_page`, `$checks` and `$pass` (or `NULL`),
+#'   `$perturb` (one record per clean-row transformation family -- who carried it, and the
+#'   cells it ran on and moved -- or `NULL`),
 #'   and `$truth` -- one row per respondent with `careless`, `pattern`
 #'   (`"attentive"` on clean rows), `extent` (`"none"` / `"full"` / `"partial"` /
-#'   `"temporary"`), `onset_item` and `offset_item` (inclusive careless span; `NA`
+#'   `"temporary"`), `onset_item` and `offset_item` (the inclusive careless span in
+#'   **presented positions**, which are the column indices under the default order; `NA`
 #'   on attentive rows), `speeded` (carries careless times -- see `prop_speeded`),
 #'   and `params` (applied pattern knobs, a list-column: drop or serialize before
 #'   `write.csv()`). Generator metadata (loadings, thresholds, residual variances,
-#'   resolved timing, failure probabilities, seed) is attached as the
-#'   `"generator"` attribute.
+#'   resolved timing, failure probabilities, how the careless set was selected, the
+#'   replicate, the seed) is attached as the `"generator"` attribute.
 #'
 #' @references
 #' Bowling, N. A., Huang, J. L., Brower, C. K., & Bragg, C. B. (2023). The
@@ -284,11 +380,14 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                           trait_params = list(), timing = list(),
                           items_per_page = NULL, n_checks = 0L,
                           p_fail_careless = 0.75, p_fail_attentive = 0.05,
-                          seed = NULL) {
+                          generator = c("grm", "efa"), generator_params = list(),
+                          order = NULL, perturb = NULL, anchor = NULL, link = 0,
+                          replicate = 1L, seed = NULL) {
   call <- rlang::current_env()
   check_count(n, "n", call = call)
   it <- check_items_simulate(items, NROW(items), arg = "items", call = call)
   p <- length(it$scale)
+  generator <- check_choice(generator[[1L]], "generator", c("grm", "efa"), call)
   check_number(prevalence, "prevalence", lower = 0, upper = 1, call = call)
   check_number(prop_speeded, "prop_speeded", lower = 0, upper = 1, call = call)
   if (is.null(patterns)) {
@@ -297,40 +396,75 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
   patterns <- sim_validate_patterns(patterns, call)
   sim_check_lattice(names(patterns)[patterns > 0], it$min, it$max, "patterns", call)
   sim_check_pattern_params(pattern_params, names(patterns), call = call)
-  sim_validate_scalars(prop_partial, prop_temporary, onset_window, p, n_checks,
-                       p_fail_careless, p_fail_attentive, call)
-  resolved_timing <- sim_resolve_timing(timing, call)
-  pages <- sim_resolve_pages(items_per_page, it$scale, call)
+  perturb <- check_perturb(perturb, call = call)
+  check_number(link, "link", call = call)
+  check_count(replicate, "replicate", call = call)
   if (!is.null(seed)) {
     check_int(seed, "seed", call = call)
   }
+  sim_check_generator_args(generator, generator_params, thresholds, trait_distribution,
+                           trait_params, call)
+  sim_validate_shares(prop_partial, prop_temporary, n_checks, p_fail_careless,
+                      p_fail_attentive, call)
+  # The administration order is resolved next, on its own substream, so it takes no draw from
+  # the generator's stream at any layout level. `resolve_order` reads only the SHAPE of the
+  # response matrix, which does not exist yet -- hence the placeholder. Everything above is
+  # validated first because a generated layout is the first thing in the call that can draw.
+  admin <- contaminate_order(sim_check_order(order, call), items, matrix(0L, n, p),
+                             "order", seed, replicate, call)
+  positions <- contaminate_positions(admin, n, p)
+  len <- positions$length
+  sim_validate_window(prop_temporary, onset_window, len, call)
+  resolved_timing <- sim_resolve_timing(timing, call)
+  pages <- sim_resolve_pages(items_per_page, it$scale, call)
   run <- function() {
-    attentive <- sim_attentive_with_metadata(
-      n, items, loadings = loadings, factor_cor = factor_cor,
-      thresholds = thresholds, marginals = marginals,
-      trait_distribution = trait_distribution, trait_params = trait_params,
-      validated_items = it, call = call
-    )
-    truth <- sim_build_plan(n, p, prevalence, patterns,
+    attentive <- if (identical(generator, "efa")) {
+      sim_efa_with_metadata(n, items, loadings, factor_cor, marginals, generator_params,
+                            seed, it, call)
+    } else {
+      sim_attentive_with_metadata(
+        n, items, loadings = loadings, factor_cor = factor_cor,
+        thresholds = thresholds, marginals = marginals,
+        trait_distribution = trait_distribution, trait_params = trait_params,
+        validated_items = it, call = call
+      )
+    }
+    # Clean-row transformations, each on its own substream: the generated matrix they run on
+    # is the baseline a detector is scored against, and neither family is careless. The
+    # anchoring score is taken on the copy BEFORE them, so selection cannot be contaminated
+    # by the shift it is selecting for.
+    perturbed <- sim_perturb(attentive$responses, perturb, it, positions, seed, replicate)
+    z <- contaminate_anchor(anchor, attentive$responses, sim_anchor_items(it, items, p),
+                            n, link, call)
+    truth <- sim_build_plan(n, len, prevalence, patterns,
                             prop_partial = prop_partial,
                             prop_temporary = prop_temporary,
                             onset_window = onset_window,
-                            pattern_params = pattern_params, call = call)
-    responses <- sim_apply_patterns(attentive$responses, it, truth,
-                                    call = call)
+                            pattern_params = pattern_params,
+                            z = z, link = link, replicate = replicate, call = call)
+    responses <- sim_apply_patterns(perturbed$responses, it, truth,
+                                    positions$position, call = call)
     # speeded = every speeder row plus the prop_speeded share of content-careless rows.
     # At prop_speeded = 1 this draws nothing, so the default stream is unchanged.
     truth$speeded <- sim_draw_speeded(truth$careless, truth$pattern, prop_speeded)
+    # The careless run's CELLS, not its column range: the span is in presented positions, so
+    # the time shift has to land on the same cells the content overwrite did.
+    speeded_cells <- contaminate_applied(truth$speeded, truth$onset_item,
+                                         truth$offset_item, positions$position,
+                                         "sustained", NULL)
     cells <- sim_times_lognormal(n, p, truth$speeded, truth$onset_item,
                                  truth$offset_item, timing = resolved_timing,
-                                 call = call)
+                                 call = call, cells = speeded_cells)
     direct <- sim_direct_checks(n, truth$careless, n_checks,
                                 p_fail_careless, p_fail_attentive,
                                 call = call)
     truth <- truth[, c("careless", "pattern", "extent", "onset_item",
                        "offset_item", "speeded", "params")]
-    list(metadata = attentive$metadata, truth = truth,
-         responses = responses, cells = cells, direct = direct)
+    list(metadata = attentive$metadata, truth = truth, responses = responses,
+         cells = cells, direct = direct, perturb = perturbed$records,
+         selection = list(rule = if (is.null(z)) "uniform" else "score", link = link,
+                          anchor = z,
+                          point_biserial = contaminate_point_biserial(z, truth$careless)))
   }
   # Non-NULL seed runs the draw under a local seed and restores the caller's RNG on exit;
   # NULL draws from the ambient stream. Nothing below draws RNG.
@@ -339,15 +473,72 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                  list(timing = resolved_timing,
                       p_fail_careless = p_fail_careless,
                       p_fail_attentive = p_fail_attentive,
+                      selection = result$selection,
+                      replicate = as.integer(replicate),
                       seed = seed))
   obj <- new_cier_sim(
-    responses = result$responses, items = items,
+    responses = result$responses, items = items, order = admin,
     seconds = rowSums(result$cells),
     page_seconds = sim_page_totals(result$cells, pages),
     items_per_page = pages,
     checks = result$direct$checks, pass = result$direct$pass,
-    truth = result$truth, generator = generator
+    truth = result$truth, perturb = result$perturb, generator = generator
   )
   validate_cier_sim(obj, call = call)
   obj
+}
+
+# The `items` shape the anchoring score reads: the scale blocks it averages over, and the
+# keying it reflects them with. A scale score that ignores keying is not the score whose mean
+# a screening decision biases, which is the only reason keying is read here at all.
+sim_anchor_items <- function(it, items, p) {
+  list(scales = prepare_scale_map(items, TRUE, p), reverse_keyed = it$reverse_keyed,
+       min = it$min, max = it$max)
+}
+
+# Run the clean-row transformations, or record that none were asked for.
+sim_perturb <- function(responses, perturb, it, positions, seed, replicate) {
+  if (is.null(perturb)) {
+    return(list(responses = responses, records = NULL))
+  }
+  perturb_apply(responses, perturb, it$min, it$max, it$reverse_keyed, positions,
+                seed, replicate)
+}
+
+# Each route refuses the other's arguments rather than accepting knobs it will not read: a
+# caller who set a trait distribution and got normal traits anyway would have a silently
+# different design. Pure, so it is hoisted above the local seed with every other check.
+sim_check_generator_args <- function(generator, generator_params, thresholds,
+                                     trait_distribution, trait_params, call) {
+  if (identical(generator, "efa")) {
+    return(sim_efa_reject_grm_args(thresholds, trait_distribution, trait_params, call))
+  }
+  if (length(generator_params) > 0L) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg generator_params} is only read by {.code generator = \"efa\"}.",
+        "i" = "The graded response model is parameterised by {.arg loadings}, \\
+               {.arg factor_cor} and {.arg marginals} or {.arg thresholds}."),
+      data = list(arg = "generator_params"), call = call
+    )
+  }
+  invisible(NULL)
+}
+
+# The generated responses carry no column names, so there is nothing for a NAMED order to be
+# matched against. Refused rather than bound positionally: cier_prepare() matches such a
+# vector by name and errors on a stray one, and silently taking a different reading of the
+# same argument here would plant the careless run in a sequence the caller did not describe.
+sim_check_order <- function(order, call) {
+  named <- if (is.matrix(order)) colnames(order) else names(order)
+  if (!is.null(named) && (is.numeric(order) || is.matrix(order))) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg order} carries item names, which cannot be matched here.",
+        "i" = "Simulated responses have no column names to match against, so supply the \\
+               positions in the row order of {.arg items} and drop the names."),
+      data = list(arg = "order", observed = utils::head(named, 5L)), call = call
+    )
+  }
+  order
 }

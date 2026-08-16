@@ -125,6 +125,14 @@ design_scores_from_record <- function(scores, n, call) {
 #' `max`, or a response outside its declared range. The index that needs the keying still
 #' raises its own error when it runs.
 #'
+#' **Prepare the responses as collected, and never impute first.** Filling in a missing
+#' response manufactures or erases the very patterns every index here reads: mean or median
+#' substitution writes a straight line, hot-deck writes somebody else's pattern, and a model
+#' imputation writes the maximally consistent respondent -- so a careless row can be imputed
+#' into a careful-looking one, and a careful row with a few gaps into a flagged one. Screen
+#' first, decide, then impute whatever survives. `NA` is a first-class input here: an index
+#' that cannot be computed for a respondent abstains for them and says why.
+#'
 #' **The fingerprint is a guard.** `$fingerprint` identifies the responses, the items frame
 #' *and* the administration order this object was prepared from. Everything else in it is
 #' derived from those three, so editing `$raw`, `$items` or `$order`, or using the object
