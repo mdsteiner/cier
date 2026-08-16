@@ -1,7 +1,7 @@
 # The contamination plan: who becomes careless, where their careless run starts, which
 # arms the call produces, and which draw stream each of those decisions comes off. The
-# truth container built from the plan is in R/contaminate-truth.R, the public verb and its
-# object in R/cier-contaminate.R.
+# mechanisms it plants are in R/contaminate-mechanisms.R, the truth container built from the
+# plan in R/contaminate-truth.R, the public verb and its object in R/cier-contaminate.R.
 #
 # ONE CALL IS ONE REPLICATE OF THE WHOLE ARM FACTORIAL. The caller loops over replicates
 # and the function is told which one it is producing, because the balanced target count is
@@ -21,6 +21,12 @@
 # THE SPINE IS DRAWN WHETHER OR NOT AN ARM USES IT. The onset is drawn for every careless
 # respondent even in a call whose every arm is at full extent, where it is inert -- so
 # adding a sustained arm to a full-extent call moves nothing.
+#
+# THE WALK IS OVER PRESENTED POSITIONS, NOT OVER COLUMNS. A sequence-anchored mechanism takes
+# one step per administered slot, so what a cell receives is decided by ITS position in the
+# run and not by where its column sits in the matrix. The two agree exactly where the run
+# covers consecutive slots, which is every fully-scored questionnaire; they part company where
+# non-scored slots sit inside the run, and there the respondent answered those too.
 #
 # THE ONSET IS CONDITIONED ON A SCORED ITEM REMAINING, so its support is the respondent's
 # LAST SCORED POSITION and not the administered length L. The two differ exactly when
@@ -44,12 +50,6 @@
 # manipulation rather than an artefact, and forcing the values to agree would redefine the
 # mechanism. The responses themselves therefore agree only where the mechanism writes one
 # value along the whole run.
-
-# The mechanisms a contamination arm can apply, in registry order. `speeder` is a timing
-# pattern with no content, so it plants nothing and is not a contamination mechanism.
-contaminate_mechanisms <- function() {
-  setdiff(sim_pattern_names(), "speeder")
-}
 
 # The two within-person extents. "full" affects every cell of a selected respondent, which
 # makes the administration order inert -- there is no run for a layout to move. "sustained"
@@ -336,32 +336,78 @@ contaminate_row_columns <- function(applied_row, position_row) {
   cols[order(position_row[cols], na.last = TRUE)]
 }
 
-# Write each affected respondent's run with the arm's mechanism. Rows whose affected column
-# vector is identical are produced together: on a shared order that is every row sharing an
-# onset, and on a per-respondent order it is usually one row, which is the cost of a design
-# that gives everybody their own sequence.
+# Each affected cell's step along the walk: its presented position, counted from the first
+# position this run touched. Where the run covers consecutive slots this is 0, 1, 2, ... and
+# the block is written exactly as a column-order walk would write it -- but where non-scored
+# slots sit INSIDE the run, the respondent answered them too, so the walk moved on while this
+# battery's columns did not, and an alternation resumes out of phase. Reading the offsets
+# rather than the column index is what makes that true instead of assumed.
+#
+# A column whose position nobody recorded has no step, so it takes the ones after the last
+# recorded step, in the stored order it already sorts into: something was answered there, and
+# the only thing not known is where.
+#
+# THE WALK IS COUNTED FROM THE FIRST SCORED POSITION IT TOUCHED, not from the onset slot. The
+# two differ only when non-scored slots sit between the onset and the first scored item, and
+# counting from the onset would leave a walk that starts at a fixed category starting
+# somewhere else depending on where the onset landed -- so the sequence it writes on the
+# scored items would no longer be one sequence, and a reference value computed for it would
+# no longer be one number.
+contaminate_walk_offset <- function(block) {
+  offset <- block - suppressWarnings(matrixStats::rowMins(block, na.rm = TRUE))
+  gaps <- is.na(offset)
+  if (any(gaps)) {
+    largest <- suppressWarnings(matrixStats::rowMaxs(offset, na.rm = TRUE))
+    largest[!is.finite(largest)] <- -1L
+    filled <- largest + matrixStats::rowCumsums(gaps + 0L)
+    offset[gaps] <- filled[gaps]
+  }
+  storage.mode(offset) <- "integer"
+  offset
+}
+
+# Write each affected respondent's run with the arm's mechanism, and report which mechanism
+# each of them got -- one id for everybody except a mixture, which draws one per person.
+# Rows whose affected column vector and mechanism are identical are produced together: on a
+# shared order that is every row sharing an onset, and on a per-respondent order it is
+# usually one row, which is the cost of a design that gives everybody their own sequence.
+#
+# THE MECHANISM READS THE CLEAN COPY, NEVER THE MATRIX IT IS WRITING. An item-anchored
+# mechanism draws from its item's own marginal, and estimating that from the partly-written
+# copy would make it a function of its own output -- the same call would then plant a
+# different distribution at a different prevalence, for a reason that has nothing to do with
+# prevalence. The source is fixed before the first group is written and never re-read.
 #
 # THE STORAGE MODE OF THE CLEAN COPY IS KEPT. Forcing the result to integer would make the
 # restoration identity -- put the changed cells back and the clean copy returns -- fail on a
 # double matrix for a reason that has nothing to do with contamination.
 contaminate_apply <- function(clean, items, applied, rows, position, mechanism, params,
-                              call) {
+                              donor, call) {
   x <- clean
   if (length(rows) == 0L) {
-    return(x)
+    return(list(responses = x, mechanism = character(0L)))
   }
   columns <- lapply(rows, function(i) {
     contaminate_row_columns(applied[i, ], position[i, ])
   })
-  producer <- sim_block_fun(mechanism)
-  key <- vapply(columns, paste, character(1L), collapse = ",")
+  # Drawn over the affected rows in one call, before anything is grouped, so which respondent
+  # gets which member does not depend on how the run happened to split into blocks.
+  assigned <- contaminate_draw_mixture(mechanism, length(rows))
+  key <- paste(vapply(columns, paste, character(1L), collapse = ","), assigned, sep = "\r")
   # First-appearance level order, not split()'s locale-sorted default: each group consumes
   # RNG, so a sorted order would make seeded output differ across machines.
   groups <- split(seq_along(rows), factor(key, levels = unique(key)))
   for (grp in groups) {
     cols <- columns[[grp[[1L]]]]
-    block <- producer(length(grp), items$min[cols], items$max[cols], params, call)
-    x[rows[grp], cols] <- block
+    spec <- contaminate_resolve_mechanism(assigned[[grp[[1L]]]], params,
+                                          items$min[cols], items$max[cols])
+    ctx <- sim_block_context(
+      length(grp), items$min[cols], items$max[cols], columns = cols, source = clean,
+      rows = rows[grp], donor = donor,
+      offset = contaminate_walk_offset(position[rows[grp], cols, drop = FALSE])
+    )
+    x[rows[grp], cols] <- spec$producer(length(grp), items$min[cols], items$max[cols],
+                                        spec$params, call, ctx)
   }
-  x
+  list(responses = x, mechanism = assigned)
 }

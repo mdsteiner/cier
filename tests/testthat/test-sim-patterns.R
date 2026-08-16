@@ -60,17 +60,22 @@ test_that("sim_round_half_up rounds .5 boundaries UP, not to even", {
 
 # ---- Registry / allowlist ---------------------------------------------------
 
-test_that("the allowlist is the eight patterns; the registry is the seven producers", {
+test_that("the allowlist is the eight patterns; the registry adds the two that read a matrix", {
   expect_setequal(
     sim_pattern_names(),
     c("random", "straightline", "midpoint", "extreme", "diagonal",
       "alternating", "markov", "speeder")
   )
-  # speeder is a content no-op (it acts on timing, not content), so it is NOT a producer.
+  # speeder is a content no-op (it acts on timing, not content), so it is NOT a producer;
+  # marginal and donor are producers but not patterns, because each reads a second matrix
+  # that only the contamination layer has.
   expect_setequal(names(sim_pattern_registry()),
-                  setdiff(sim_pattern_names(), "speeder"))
+                  c(setdiff(sim_pattern_names(), "speeder"), "marginal", "donor"))
   expect_true(is.function(sim_block_fun("random")))
   expect_null(sim_block_fun("speeder"))
+  # Every producer's knobs are declared, or a typo'd knob would be silently ignored.
+  expect_setequal(names(sim_pattern_knob_names()),
+                  union(sim_pattern_names(), names(sim_pattern_registry())))
 })
 
 # ---- Deterministic mutator pins (tol 0, exact integer) ----------------------
@@ -190,13 +195,27 @@ test_that("diagonal positions offset to each item's min on a bipolar base", {
   expect_identical(as.integer(blk), c(0L, -1L))
 })
 
-test_that("sequential patterns cycle on K_min when the span mixes category counts", {
-  # span K = 5, 3, 5, 3 -> K_min = 3, so the cyclic walk wraps mod 3 (1,2,3,1), NOT
-  # mod 5 (1,2,3,4). A max-cats or first-item-K mutant gives 1,2,3,4 and dies; K_min
-  # also keeps every value inside its own (possibly smaller) range.
+test_that("sequential patterns wrap on each item's own category count", {
+  # span K = 5, 3, 5, 3: the walk is per item, so column 3 reaches position 4 (its own K is
+  # 5) while column 4 wraps at 3. A single-lattice mutant on K_min gives 1, 2, 3, 1 and dies
+  # on the third column; one on K_max gives 1, 2, 3, 4 and leaves column 4 out of range.
   blk <- sim_block_diagonal(1L, c(1, 1, 1, 1), c(5, 3, 5, 3),
                             list(start = 1, step = 1, bounce = FALSE))
   expect_identical(as.integer(blk), c(1L, 2L, 3L, 1L))
+  wide <- sim_block_diagonal(1L, rep(1, 6L), c(5, 3, 5, 3, 5, 3),
+                             list(start = 1, step = 1, bounce = FALSE))
+  # positions 1..6 -> the K = 5 items cycle 1,3,5 and the K = 3 items 2,1,3.
+  expect_identical(as.integer(wide), c(1L, 2L, 3L, 1L, 5L, 3L))
+})
+
+test_that("a staircase reaches the wide items' upper categories on a mixed battery", {
+  # A single lattice at K_min = 4 could never write a 5, 6 or 7 into the seven-option half,
+  # so those categories were unreachable by every sequential pattern -- and a battery mixing
+  # response widths inside one questionnaire is the ordinary case, not a corner one.
+  blk <- sim_block_diagonal(1L, rep(1, 12L), rep(c(4L, 7L), each = 6L),
+                            list(start = 1, step = 1, bounce = TRUE))
+  expect_identical(as.integer(blk),
+                   c(1L, 2L, 3L, 4L, 3L, 2L, 7L, 6L, 5L, 4L, 3L, 2L))
 })
 
 # ---- Stochastic producers: range + seed determinism -------------------------
@@ -204,17 +223,22 @@ test_that("sequential patterns cycle on K_min when the span mixes category count
 test_that("random / extreme / markov stay in range and reproduce under a seed", {
   mins <- c(1, 1, 0, -2)
   maxs <- c(5, 7, 4, 2)
+  # markov is the one producer that refuses a battery of mixed width, so it is exercised on
+  # a homogeneous one -- itself bipolar, so the min offset is still under test.
+  markov_mins <- c(-2, -2, -2, -2)
+  markov_maxs <- c(2, 2, 2, 2)
   producers <- list(
-    random = function() sim_block_random(40L, mins, maxs),
-    extreme = function() sim_block_extreme(40L, mins, maxs),
-    markov = function() sim_block_markov(40L, mins, maxs)
+    random = list(f = sim_block_random, min = mins, max = maxs),
+    extreme = list(f = sim_block_extreme, min = mins, max = maxs),
+    markov = list(f = sim_block_markov, min = markov_mins, max = markov_maxs)
   )
   for (nm in names(producers)) {
-    a <- withr::with_seed(4L, producers[[nm]]())
-    b <- withr::with_seed(4L, producers[[nm]]())
+    producer <- producers[[nm]]
+    a <- withr::with_seed(4L, producer$f(40L, producer$min, producer$max))
+    b <- withr::with_seed(4L, producer$f(40L, producer$min, producer$max))
     expect_identical(a, b, info = nm)                       # seed reproducible
-    for (j in seq_along(mins)) {
-      expect_true(all(a[, j] >= mins[j] & a[, j] <= maxs[j]), info = nm)
+    for (j in seq_along(producer$min)) {
+      expect_true(all(a[, j] >= producer$min[j] & a[, j] <= producer$max[j]), info = nm)
     }
     expect_identical(storage.mode(a), "integer", info = nm)
   }

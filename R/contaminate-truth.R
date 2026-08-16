@@ -34,9 +34,10 @@
 # the only identity available -- so the property is stated over rows: any second matrix a
 # mechanism substitutes from has the same row count and the same row order as the base
 # matrix, row i is the same administration in both, the caller declares that alignment, and
-# $rows records the declaration. Between-person substitution would record ordinary
-# between-person variation as damage, and every quantity built on the changed-cell set would
-# inherit it.
+# $rows records the declaration -- `self` where every value was written by a mechanism,
+# `donor` where some were substituted from that second matrix. Between-person substitution
+# would record ordinary between-person variation as damage, and every quantity built on the
+# changed-cell set would inherit it.
 
 # The single cier_truth constructor. A one-arm call promotes that arm's fields onto the
 # container, so the common case reads flat.
@@ -67,7 +68,7 @@ validate_cier_truth <- function(x, call = rlang::caller_env()) {
       data = list(arg = "x"), call = call
     )
   }
-  if (!identical(x$rows$source, "self") || !isTRUE(x$rows$aligned)) {
+  if (!isTRUE(x$rows$source %in% c("self", "donor")) || !isTRUE(x$rows$aligned)) {
     cier_abort(
       "cier_error_input",
       c("Invalid {.cls cier_truth} object: the row alignment is not declared.",

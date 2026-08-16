@@ -48,6 +48,40 @@ ref_alternating <- function(values, offset, period, p) {
   values[((offset + seq_len(p) - 1L) %% period) + 1L]
 }
 
+# PER-ITEM walk positions: the same closed forms, evaluated on each item's own category
+# count rather than on one shared K. `ks` is per item and `offsets` the step each item sits
+# at along the walk. A single-lattice implementation gives a different sequence on any
+# battery whose items differ in width.
+ref_diagonal_per_item <- function(start, step, ks, offsets, bounce) {
+  vapply(seq_along(ks), function(j) {
+    walk <- if (bounce) ref_diagonal_bounce else ref_diagonal_cyclic
+    walk(start, step, ks[[j]], offsets[[j]] + 1L)[[offsets[[j]] + 1L]]
+  }, integer(1L))
+}
+
+# The two half-ranges as CATEGORY SETS, transcribed from their definitions rather than
+# from a formula shared with production: uniform on {floor((k+1)/2)+1, ..., k} and on
+# {1, ..., ceiling((k+1)/2)-1}. At odd k both exclude the central category; at even k they
+# are the two halves.
+ref_half_range <- function(k, half) {
+  if (identical(half, "upper")) {
+    seq.int(floor((k + 1) / 2) + 1, k)
+  } else {
+    seq.int(1, ceiling((k + 1) / 2) - 1)
+  }
+}
+
+# The adjacent alternation pairs, with the parity written out rather than collapsed: the
+# middle pair is {k/2, k/2 + 1} at even k, and at odd k the exact midpoint (k+1)/2 with the
+# category above it.
+ref_adjacent_pair <- function(k, where) {
+  lower <- switch(where,
+                  low = 1L,
+                  middle = if (k %% 2L == 0L) k %/% 2L else (k + 1L) %/% 2L,
+                  high = k - 1L)
+  c(lower, lower + 1L)
+}
+
 # The Biemann et al. (2025) footnote-2 reference sequence: K = 5, p = 10, start at
 # category position 1, step 1, bounce. A literal so the production bounce is pinned
 # byte-for-byte AND through the shipped cier_lazr (Laz.R = 2/3, while the cyclic

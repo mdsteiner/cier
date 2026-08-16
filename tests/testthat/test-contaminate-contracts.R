@@ -13,12 +13,19 @@ contract_matrix <- function(n = 24L, k = 12L, seed = 11L) {
   withr::with_seed(seed, matrix(sample.int(5L, n * k, replace = TRUE), n, k))
 }
 
+# The same respondents on a second occasion, for the one mechanism that substitutes rather
+# than writes. Row i is the same person in both, which is the contract `donor` carries.
+contract_donor <- function(n = 24L, k = 12L) {
+  contract_matrix(n, k, seed = 12L)
+}
+
 # ---- restoration identity ----------------------------------------------------
 
 test_that("restoration identity: restoring the changed cells reproduces the clean copy", {
   for (mechanism in contaminate_mechanisms()) {
     out <- cier_contaminate(contract_matrix(), contract_items(), prevalence = 0.5,
-                            mechanism = mechanism, extent = "sustained", seed = 4)
+                            mechanism = mechanism, extent = "sustained",
+                            donor = contract_donor(), seed = 4)
     truth <- contamination_truth(out)
     restored <- out$responses
     restored[truth$changed] <- truth$clean[truth$changed]

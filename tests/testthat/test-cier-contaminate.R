@@ -313,11 +313,14 @@ test_that("the arm grid names every combination and the flat slots follow the ar
 })
 
 test_that("an unbounded cross is refused with the arm count and the allocation", {
+  # Seven mechanisms is already six times the guard; crossing all of them against both
+  # extents and three layouts is the shape the guard exists to refuse, not a shape worth
+  # building twice here.
+  seven <- utils::head(setdiff(contaminate_mechanisms(), "donor"), 7L)
   err <- tryCatch(
     cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.2,
-                     mechanism = contaminate_mechanisms(),
-                     extent = contaminate_extents(), order = three_layouts(),
-                     seed = 17),
+                     mechanism = seven, extent = contaminate_extents(),
+                     order = three_layouts(), seed = 17),
     cier_error_too_many_arms = function(e) e
   )
   expect_s3_class(err, "cier_error_too_many_arms")
@@ -325,7 +328,7 @@ test_that("an unbounded cross is refused with the arm count and the allocation",
   expect_gt(err$data$megabytes, 0)
   expect_no_error(quietly(
     contam_matrix(), contam_items(), prevalence = 0.2,
-    mechanism = contaminate_mechanisms(), extent = contaminate_extents(),
+    mechanism = seven, extent = contaminate_extents(),
     order = three_layouts(), max_arms = 42L, seed = 17
   ))
 })

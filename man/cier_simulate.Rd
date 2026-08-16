@@ -142,19 +142,29 @@ go in \code{pattern_params}, a named list of named knob lists (e.g.
 \code{list(straightline = list(anchor = "value", value = 5))}). An unknown knob name is a typed
 error; what is applied is recorded in \code{truth$params}. Accepted knobs:
 \itemize{
-\item \code{random}, \code{speeder}: none.
+\item \code{speeder}: none.
+\item \code{random}: \code{range} (\code{"full"}, \code{"upper"} or \code{"lower"} -- the item's own half, excluding
+the central category where it has one).
 \item \code{straightline}: \code{anchor} (\code{"position"} or \code{"value"}, default \code{"position"}),
 \code{q} (relative position 0..1), \code{value} (a whole number in every item's
-range), \code{switch_prob} (0..1, default 0).
+range), \code{switch_prob} (0..1, default 0), \code{c_dist} (\code{"uniform"}, \code{"low"} or \code{"high"} --
+draws the repeated category from the category grid instead of continuously, so it
+cannot be combined with \code{q} or with the value anchor).
 \item \code{midpoint}: \code{jitter} (non-negative whole number, default 0).
 \item \code{extreme}: \code{p_high} (0..1, default 0.5).
-\item \code{diagonal}: \code{step} (positive whole number, default 1), \code{start} (1..K_min),
+\item \code{diagonal}: \code{step} (positive whole number, default 1), \code{start} (1..K),
 \code{bounce} (logical, default \code{FALSE}).
 \item \code{alternating}: \code{period} (whole \verb{>= 2}, default 2), \code{values} (positions in
-1..K_min, \strong{not} raw response values), \code{start_offset} (0..\code{period} - 1).
-\item \code{markov}: \code{transition} (a K_min x K_min row-stochastic matrix), \code{initial}
-(K_min probabilities).
+1..K, \strong{not} raw response values -- or a \code{period} x items matrix of raw values, one
+column per item, which is how a pair stays adjacent on items of different width),
+\code{start_offset} (0..\code{period} - 1).
+\item \code{markov}: \code{transition} (a K x K row-stochastic matrix), \code{initial} (K probabilities).
 }
+
+K is the widest item's number of categories, and a walk position maps onto each item's
+own range: position 1 is every item's minimum and K its maximum. \code{markov} is the
+exception -- one transition matrix is one chain, so a battery whose items differ in
+response width is a typed error rather than a chain over the narrowest one.
 
 \strong{Extent and onset.} Each careless row draws an extent: \code{full} (whole row), \code{partial}
 (sampled onset to the end), or \code{temporary} (a bounded window, then recovered). The

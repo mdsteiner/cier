@@ -12,6 +12,7 @@ cier_contaminate(
   extent = "full",
   mechanism_params = list(),
   order = NULL,
+  donor = NULL,
   unrecorded_rows = c("error", "exclude"),
   replicate = 1L,
   max_arms = contaminate_max_arms(),
@@ -28,15 +29,17 @@ realised extent). Returned untouched as \verb{$items}.}
 
 \item{prevalence}{Number in \verb{[0, 1]} (default 0.2). Share of respondents made careless.}
 
-\item{mechanism}{One or more mechanism ids: \code{"random"}, \code{"straightline"}, \code{"midpoint"},
-\code{"extreme"}, \code{"diagonal"}, \code{"alternating"}, \code{"markov"}. More than one crosses them.}
+\item{mechanism}{One or more mechanism ids -- see \strong{Mechanisms} below. More than one
+crosses them.}
 
 \item{extent}{One or both of \code{"full"} (every cell of a selected respondent) and
 \code{"sustained"} (a drawn onset to the end of the presented sequence).}
 
 \item{mechanism_params}{Named list of per-mechanism knob lists, e.g.
 \code{list(straightline = list(anchor = "value", value = 5))}. An unknown knob name is a
-typed error. See \code{\link[=cier_simulate]{cier_simulate()}} for the knobs each mechanism takes.}
+typed error, and a mechanism whose parameters are its definition
+(\code{staircase}, the \verb{adjacent_*} pair, the half-ranges, the skewed straightlines) accepts
+none. See \code{\link[=cier_simulate]{cier_simulate()}} for the knobs the others take.}
 
 \item{order}{The administration order the careless run is planted in: \code{NULL} (default,
 the stored column order), one position per item as a vector or an \verb{n x k} matrix, a
@@ -44,6 +47,12 @@ list spec such as \code{list(rule = "blocked")}, or a \code{cier_data} whose ord
 cross layouts, pass a named list of such arguments -- \code{list(blocked = list(rule = "blocked"), rotate = list(rule = "rotate"))}. A list carrying any of the order settings
 (\code{position}, \code{length}, \code{rule}, \code{per}, \code{blocks}, \code{seed}) is one order rather than a set.
 \code{"lost"} is a typed error: a run cannot be planted in a sequence you decline to name.}
+
+\item{donor}{Optional second response matrix for \code{mechanism = "donor"}: the same
+respondents' answers on another occasion, one row per respondent \strong{in the same row
+order} as \code{responses}, and the same number of columns. Row \code{i} must be the same person
+in both -- substituting somebody else's answers would record ordinary between-person
+variation as damage. Row names, where both matrices carry them, must match.}
 
 \item{unrecorded_rows}{What to do with a respondent whose supplied order records fewer
 positions than the rest of the sample, and who therefore cannot carry a sustained run
@@ -130,7 +139,7 @@ selected-cell count all agree exactly across layout arms, which is a free check 
 crossing is doing what it claims. It is not inert for the \emph{values}: a mechanism runs along
 the presented sequence, so a layout that reorders the sequence hands a different item each
 step of the walk. Layout arms are byte-identical only where the mechanism writes one value
-along the whole run (\code{straightline}, \code{midpoint}); elsewhere each arm's row is a
+along the whole run (the straightlines, \code{midpoint}); elsewhere each arm's row is a
 permutation of the same presented row. Realised values are never forced to agree -- a
 mechanism drawing from an item's own marginal necessarily draws different values through a
 different item.
@@ -145,6 +154,59 @@ each replicate before discarding its matrices. \code{replicate} enters the carel
 converges to \code{prevalence} across replicates instead of rounding the same way every time.
 A call at a given \code{seed} and \code{replicate} reproduces bytewise.
 }
+\section{Mechanisms}{
+
+Fourteen named mechanisms, each a fixed way of answering without reading. The first
+thirteen write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
+   \code{mechanism} \tab what a careless cell becomes \cr
+   \code{"random"} \tab a category drawn uniformly from that item's options \cr
+   \code{"marginal"} \tab a category drawn from that item's own distribution in the clean data \cr
+   \code{"random_upper"} / \code{"random_lower"} \tab uniform over that item's upper / lower half \cr
+   \code{"straightline_uniform"} \tab one category, the same in every item, drawn uniformly \cr
+   \code{"straightline_low"} / \code{"straightline_high"} \tab as above, tilted low / high \cr
+   \code{"alternating"} \tab the two endpoints in alternation \cr
+   \code{"adjacent_low"} \tab two neighbouring categories in alternation, at the bottom \cr
+   \code{"adjacent_mid"} \tab two neighbouring categories in alternation, straddling the middle \cr
+   \code{"adjacent_high"} \tab two neighbouring categories in alternation, at the top \cr
+   \code{"staircase"} \tab a step-of-one walk up the categories and back down, from the first \cr
+   \code{"mixed"} \tab one of uniform random, uniform straightline or staircase, drawn per person \cr
+   \code{"donor"} \tab that respondent's own value in \code{donor} \cr
+}
+
+
+\code{"straightline"}, \code{"midpoint"}, \code{"extreme"}, \code{"diagonal"} and \code{"markov"} are the same
+machinery with its knobs exposed -- \code{"staircase"} is \code{"diagonal"} at \code{step = 1} from
+category 1 with \code{bounce = TRUE}, and \code{"straightline_uniform"} is \code{"straightline"} with the
+repeated category drawn from the category grid rather than continuously.
+
+\strong{Every definition holds at both parities of \code{k}, and per item.} A questionnaire may mix
+4- and 7-option items in one sequence, so "the endpoints", "the middle pair" and "the
+upper half" are computed from each item's own \code{min} and \code{max}: the halves exclude the
+central category at odd \code{k} and split evenly at even \code{k}, and the middle pair is
+\verb{\{k/2, k/2 + 1\}} at even \code{k} and the exact midpoint with the category above it at odd \code{k}.
+\code{"markov"} is the exception and says so: one transition matrix is one chain, so it refuses
+a battery whose items differ in response width.
+
+\strong{Most mechanisms are some index's blind spot, and that is what they are for.} Whether
+the patterns an index detects are the patterns that damage an estimate cannot be answered
+with one mechanism, and it is the reason to combine indices rather than pick one.
+\itemize{
+\item \strong{Adjacent alternation} gives a within-person SD \emph{below} an ordinary respondent's, so it
+sits in IRV's lower tail while endpoint alternation sits in the upper -- and its longest
+run is one response, invisible to an upper-tail LongString.
+\item \strong{The staircase} has ordinary within-person SD, ordinary run lengths and no repeated
+value, so IRV and LongString are both blind to it while a transition-predictability index
+sees it plainly.
+\item \strong{Item-marginal random} leaves every item mean and SD intact and destroys only the
+relationships between items, so nothing reading marginals can see it -- and the sequence
+family cannot see random responding of any flavour.
+\item \strong{The half-ranges} are a realism level rather than a blind spot: real careless responding
+is often confined to one end of the scale.
+\item \strong{The mixture} exists because one mechanism per data set makes every data set internally
+homogeneous, which is where a rule combining several indices has least to offer.
+}
+}
+
 \examples{
 items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
 clean <- matrix(sample.int(5L, 60L * 12L, replace = TRUE), 60L, 12L)

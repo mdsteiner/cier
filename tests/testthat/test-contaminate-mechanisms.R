@@ -1,0 +1,411 @@
+# The registered contamination mechanisms: that each one IS the parameterisation it claims to
+# be, that every definition naming "the middle" or "one end" holds at both parities of k and
+# on a battery whose items differ in width, and that the item-anchored mechanism reads the
+# unperturbed copy.
+#
+# The oracles re-derive the half-ranges, the adjacent pairs and the per-item walk from their
+# definitions, never from the production helper.
+
+source(test_path("..", "reference", "ref-sim-patterns.R"))
+
+mech_items <- function(k = 5L, p = 12L, scales = 3L) {
+  data.frame(scale = rep(LETTERS[seq_len(scales)], length.out = p), max = k)
+}
+
+mech_matrix <- function(n = 40L, p = 12L, k = 5L, seed = 21L) {
+  withr::with_seed(seed, matrix(sample.int(k, n * p, replace = TRUE), n, p))
+}
+
+# The values a mechanism actually wrote, over the cells it was applied to.
+planted_values <- function(out) {
+  truth <- contamination_truth(out)
+  out$responses[truth$applied]
+}
+
+# One careless row's whole sequence, for a mechanism that walks it.
+planted_row <- function(out, row = NULL) {
+  truth <- contamination_truth(out)
+  row <- row %||% which(truth$careless)[[1L]]
+  out$responses[row, ]
+}
+
+# ---- the registry ------------------------------------------------------------
+
+test_that("every mechanism resolves to a producer, and the registered ones take no knobs", {
+  ids <- contaminate_mechanisms()
+  expect_true(all(c("random", "marginal", "random_upper", "random_lower",
+                    "straightline_uniform", "straightline_low", "straightline_high",
+                    "alternating", "adjacent_low", "adjacent_mid", "adjacent_high",
+                    "staircase", "mixed", "donor") %in% ids))
+  knobs <- contaminate_knob_names()
+  expect_identical(names(knobs), ids)
+  for (id in setdiff(ids, "mixed")) {
+    spec <- contaminate_resolve_mechanism(id, list(), rep(1L, 4L), rep(5L, 4L))
+    expect_true(is.function(spec$producer), info = id)
+  }
+  # A registered parameterisation IS its parameters, so a knob would produce something else
+  # under its name.
+  for (id in c("staircase", "adjacent_mid", "random_upper", "straightline_low", "mixed")) {
+    expect_length(knobs[[id]], 0L)
+  }
+  expect_setequal(knobs$alternating, c("period", "values", "start_offset"))
+})
+
+test_that("an unknown mechanism and a knob on a registered one are typed errors", {
+  x <- mech_matrix()
+  items <- mech_items()
+  expect_error(cier_contaminate(x, items, mechanism = "staircase_down"),
+               class = "cier_error_input")
+  expect_error(
+    cier_contaminate(x, items, mechanism = "staircase",
+                     mechanism_params = list(staircase = list(step = 2L))),
+    class = "cier_error_input"
+  )
+  expect_no_error(cier_contaminate(x, items, mechanism = "staircase", seed = 1))
+})
+
+# ---- the mapping onto the block producers ------------------------------------
+
+test_that("staircase is the diagonal at step 1 from category 1, bouncing", {
+  args <- list(mech_matrix(), mech_items(), prevalence = 0.3, extent = "full", seed = 2)
+  registered <- do.call(cier_contaminate, c(args, list(mechanism = "staircase")))
+  by_hand <- do.call(cier_contaminate, c(
+    args, list(mechanism = "diagonal",
+               mechanism_params = list(diagonal = list(step = 1L, start = 1L,
+                                                       bounce = TRUE)))
+  ))
+  expect_identical(registered$responses, by_hand$responses)
+  # The registered walk itself, against the closed form: 1..k and back, from the bottom.
+  expect_identical(as.integer(planted_row(registered)),
+                   ref_diagonal_bounce(1L, 1L, 5L, 12L))
+})
+
+test_that("the staircase writes the same walk wherever the onset falls", {
+  # The walk starts at the bottom category at the first item it touches, so every careless
+  # respondent's run IS the same sequence however long it is -- which is what makes a
+  # reference value for this mechanism one number rather than one per onset.
+  items <- mech_items(p = 12L, scales = 1L)
+  out <- cier_contaminate(matrix(1L, 30L, 12L), items, prevalence = 1,
+                          mechanism = "staircase", extent = "sustained", seed = 18)
+  truth <- contamination_truth(out)
+  runs <- unique(vapply(seq_len(30L), function(i) {
+    run <- as.integer(out$responses[i, truth$applied[i, ]])
+    identical(run, ref_diagonal_bounce(1L, 1L, 5L, length(run)))
+  }, logical(1L)))
+  expect_identical(runs, TRUE)
+  expect_gt(length(unique(rowSums(truth$applied))), 1L)     # the onsets did differ
+})
+
+test_that("the endpoint alternation is the two endpoints, per item", {
+  args <- list(mech_matrix(), mech_items(), prevalence = 0.3, extent = "full", seed = 3)
+  registered <- do.call(cier_contaminate, c(args, list(mechanism = "alternating")))
+  by_hand <- do.call(cier_contaminate, c(
+    args, list(mechanism = "alternating",
+               mechanism_params = list(alternating = list(period = 2L,
+                                                          values = c(1L, 5L))))
+  ))
+  expect_identical(registered$responses, by_hand$responses)
+  expect_setequal(planted_values(registered), c(1L, 5L))
+})
+
+test_that("the adjacent pairs are neighbouring categories at both parities of k", {
+  for (k in c(5L, 6L)) {
+    for (where in c("low", "mid", "high")) {
+      out <- cier_contaminate(mech_matrix(k = k), mech_items(k = k), prevalence = 0.3,
+                              mechanism = paste0("adjacent_", where), extent = "full",
+                              seed = 4)
+      oracle <- ref_adjacent_pair(k, if (where == "mid") "middle" else where)
+      expect_setequal(planted_values(out), oracle)
+      # Adjacent means adjacent: the longest run is one response, so an upper-tail
+      # LongString cannot see it, which is the reason this pair exists.
+      row <- planted_row(out)
+      expect_identical(max(rle(as.integer(row))$lengths), 1L)
+      expect_identical(diff(sort(unique(as.integer(row)))), 1L)
+    }
+  }
+  # The middle pair straddles at even k and takes the midpoint and the category above it at
+  # odd k -- {3, 4} at k = 5 and k = 6 alike, and the two are different claims.
+  expect_identical(ref_adjacent_pair(5L, "middle"), c(3L, 4L))
+  expect_identical(ref_adjacent_pair(6L, "middle"), c(3L, 4L))
+})
+
+test_that("the half-ranges exclude the central category at odd k and split evenly at even k", {
+  for (k in c(5L, 6L)) {
+    for (half in c("upper", "lower")) {
+      out <- cier_contaminate(mech_matrix(n = 80L, k = k), mech_items(k = k),
+                              prevalence = 0.9, mechanism = paste0("random_", half),
+                              extent = "full", seed = 5)
+      expect_setequal(planted_values(out), ref_half_range(k, half))
+    }
+  }
+  expect_identical(as.integer(ref_half_range(5L, "upper")), c(4L, 5L))
+  expect_identical(as.integer(ref_half_range(5L, "lower")), c(1L, 2L))
+  expect_identical(as.integer(ref_half_range(6L, "upper")), c(4L, 5L, 6L))
+  expect_identical(as.integer(ref_half_range(6L, "lower")), c(1L, 2L, 3L))
+})
+
+test_that("the straightlines repeat one category, drawn uniformly or tilted", {
+  drawn <- function(mechanism, k = 5L) {
+    out <- cier_contaminate(mech_matrix(n = 400L, k = k), mech_items(k = k),
+                            prevalence = 1, mechanism = mechanism, extent = "full",
+                            seed = 6)
+    # One category per person, so the row maximum IS the repeated category.
+    matrixStats::rowMaxs(out$responses)
+  }
+  for (mechanism in c("straightline_uniform", "straightline_low", "straightline_high")) {
+    out <- cier_contaminate(mech_matrix(), mech_items(), prevalence = 0.3,
+                            mechanism = mechanism, extent = "full", seed = 6)
+    row <- planted_row(out)
+    expect_length(unique(as.integer(row)), 1L)
+  }
+  # Every category is reachable and the tilts move the mean in opposite directions -- the
+  # continuous position draw would give the two endpoints half weight instead.
+  uniform <- drawn("straightline_uniform")
+  expect_setequal(uniform, 1:5)
+  expect_lt(mean(drawn("straightline_low")), mean(uniform))
+  expect_gt(mean(drawn("straightline_high")), mean(uniform))
+})
+
+test_that("the mixture draws one member per person and records which", {
+  out <- cier_contaminate(mech_matrix(n = 120L), mech_items(), prevalence = 1,
+                          mechanism = "mixed", extent = "full", seed = 7)
+  truth <- contamination_truth(out)
+  planted <- truth$applied_by[truth$applied]
+  expect_setequal(planted, c("random", "straightline_uniform", "staircase"))
+  # One member per PERSON, not per cell: a respondent's whole run is one mechanism.
+  per_row <- apply(truth$applied_by, 1L, function(row) length(unique(row)))
+  expect_true(all(per_row == 1L))
+  # And it is a mixture rather than a relabelling: the three members plant differently.
+  straight <- rowSums(truth$applied_by == "straightline_uniform") > 0L
+  expect_true(all(matrixStats::rowSds(out$responses[straight, , drop = FALSE]) == 0))
+})
+
+# ---- a battery whose items differ in width -----------------------------------
+
+test_that("every mechanism stays inside each item's own range on a mixed battery", {
+  # A questionnaire that mixes 4-, 5- and 7-option items is ordinary, and there "the middle"
+  # and "one end" differ between COLUMNS of the same matrix.
+  maxs <- rep(c(4L, 7L, 5L), each = 4L)
+  items <- data.frame(scale = rep(c("A", "B", "C"), each = 4L), max = maxs)
+  x <- withr::with_seed(22L, {
+    matrix(vapply(rep(maxs, each = 40L), function(m) sample.int(m, 1L), integer(1L)),
+           40L, 12L)
+  })
+  for (mechanism in setdiff(contaminate_mechanisms(), c("markov", "donor"))) {
+    out <- cier_contaminate(x, items, prevalence = 0.5, mechanism = mechanism,
+                            extent = "sustained", seed = 8)
+    for (j in seq_along(maxs)) {
+      values <- out$responses[, j]
+      expect_true(all(values >= 1L & values <= maxs[[j]]), info = mechanism)
+    }
+  }
+})
+
+test_that("a mixed battery does not put the wide items' upper categories out of reach", {
+  # A single lattice at min(k) capped every sequential mechanism at the narrowest item's top
+  # category, which is where a seven-option item's 5, 6 and 7 went.
+  maxs <- rep(c(4L, 7L), each = 6L)
+  items <- data.frame(scale = rep(c("A", "B"), each = 6L), max = maxs)
+  x <- matrix(1L, 20L, 12L)
+  for (mechanism in c("staircase", "alternating", "adjacent_high", "random_upper")) {
+    out <- cier_contaminate(x, items, prevalence = 1, mechanism = mechanism,
+                            extent = "full", seed = 9)
+    expect_gt(max(out$responses[, 7:12]), 4L, label = mechanism)
+  }
+  # And the pair an adjacent mechanism writes is adjacent in EACH item's categories.
+  out <- cier_contaminate(x, items, prevalence = 1, mechanism = "adjacent_high",
+                          extent = "full", seed = 9)
+  expect_setequal(out$responses[, 1L], ref_adjacent_pair(4L, "high"))
+  expect_setequal(out$responses[, 7L], ref_adjacent_pair(7L, "high"))
+})
+
+test_that("a markov mechanism refuses a battery of mixed width rather than collapsing it", {
+  items <- data.frame(scale = rep(c("A", "B"), each = 6L), max = rep(c(4L, 7L), each = 6L))
+  expect_error(
+    cier_contaminate(mech_matrix(p = 12L, k = 4L), items, mechanism = "markov", seed = 10),
+    class = "cier_error_mixed_lattice"
+  )
+  # It refuses on the requested SET, before any draw, so the refusal cannot depend on where
+  # a careless run happened to land.
+  expect_error(
+    cier_contaminate(mech_matrix(p = 12L, k = 4L), items, prevalence = 0,
+                     mechanism = "markov", seed = 10),
+    class = "cier_error_mixed_lattice"
+  )
+  expect_no_error(cier_contaminate(mech_matrix(p = 12L, k = 4L), mech_items(k = 4L),
+                                   mechanism = "markov", seed = 10))
+})
+
+# ---- item-marginal random ----------------------------------------------------
+
+test_that("item-marginal replacement draws from that item's own clean marginal", {
+  # A column carrying one category can only be replaced by it; a column carrying two can
+  # only be replaced by those two, whatever `max` allows.
+  items <- mech_items(p = 3L, scales = 1L)
+  x <- cbind(rep(2L, 60L), rep(c(1L, 5L), each = 30L), rep(c(3L, 4L), 30L))
+  out <- cier_contaminate(x, items, prevalence = 1, mechanism = "marginal",
+                          extent = "full", seed = 11)
+  expect_identical(unique(out$responses[, 1L]), 2L)
+  expect_setequal(out$responses[, 2L], c(1L, 5L))
+  expect_setequal(out$responses[, 3L], c(3L, 4L))
+  # A constant column is unchanged everywhere: the marginal has nothing else in it.
+  truth <- contamination_truth(out)
+  expect_false(any(truth$changed[, 1L]))
+})
+
+test_that("the marginal comes from the unperturbed copy of this replicate", {
+  # THE TRAP. The marginal is the item's over the whole clean column -- not the careless
+  # rows', and not the partly-written matrix's. Two clean copies differing ONLY in the rows
+  # nobody contaminates must therefore plant different values, at the same seed, on the same
+  # careless set: a mechanism reading its own output, or reading only the rows it writes,
+  # cannot tell them apart.
+  items <- mech_items(p = 6L, scales = 2L)
+  base <- matrix(3L, 40L, 6L)
+  plant <- function(x) {
+    cier_contaminate(x, items, prevalence = 0.25, mechanism = "marginal",
+                     extent = "full", seed = 12)
+  }
+  # Who becomes careless is a draw over rows, so it is the same set in both copies.
+  careless <- contamination_truth(plant(base))$careless
+  a <- base
+  b <- base
+  b[!careless, 1L] <- 5L        # the ONLY difference, and it is in rows nobody contaminates
+  out_a <- plant(a)
+  out_b <- plant(b)
+  expect_identical(contamination_truth(out_a)$careless, careless)
+  expect_identical(contamination_truth(out_b)$careless, careless)
+  expect_identical(unique(out_a$responses[careless, 1L]), 3L)
+  expect_true(5L %in% out_b$responses[careless, 1L])
+  # The careless rows' own clean values are identical in the two copies, so a marginal taken
+  # from the rows being written -- or from anything downstream of them -- cannot tell the two
+  # calls apart, and both would plant 3.
+  expect_identical(a[careless, 1L], b[careless, 1L])
+})
+
+test_that("the share of selected cells left unchanged tracks the clean collision rate", {
+  # sum(p^2) on the clean copy is the share a marginal replacement leaves unchanged, and it
+  # must not move with prevalence -- if it did, the mechanism would be a function of its own
+  # output and the data would get harder or easier for a reason unrelated to carelessness.
+  items <- mech_items(p = 10L, scales = 2L)
+  # A peaked battery: 70% of the mass on one category, so sum(p^2) is far above 1/k.
+  x <- withr::with_seed(23L, {
+    matrix(sample(c(rep(1L, 7L), 2L, 3L, 4L), 200L * 10L, replace = TRUE), 200L, 10L)
+  })
+  rates <- vapply(c(0.05, 0.9), function(prevalence) {
+    out <- cier_contaminate(x, items, prevalence = prevalence, mechanism = "marginal",
+                            extent = "full", seed = 13)
+    truth <- contamination_truth(out)
+    1 - sum(truth$changed) / sum(truth$applied)
+  }, numeric(1L))
+  expected <- contamination_truth(
+    cier_contaminate(x, items, prevalence = 0.05, mechanism = "marginal", seed = 13)
+  )$selected$expected_unchanged
+  expect_equal(rates[[1L]], expected, tolerance = 0.05)
+  expect_equal(rates[[2L]], expected, tolerance = 0.02)
+})
+
+test_that("item-marginal replacement preserves the item means and damages the covariance", {
+  items <- mech_items(p = 12L, scales = 3L)
+  x <- mech_matrix(n = 300L)
+  marginal <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "marginal",
+                               extent = "full", seed = 14)
+  uniform <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "random",
+                              extent = "full", seed = 14)
+  damage <- contamination_truth(marginal)$damage
+  expect_lt(damage[["mean_shift_mean"]], 0.25)
+  expect_gt(damage[["inter_item_r_change_abs"]], 0)
+  # Both destroy the covariance; only the marginal one leaves the marginals where they were.
+  expect_lt(damage[["sd_shift_mean"]],
+            contamination_truth(uniform)$damage[["sd_shift_mean"]])
+})
+
+# ---- same-person substitution ------------------------------------------------
+
+test_that("donor substitution takes each respondent's own values from the second matrix", {
+  items <- mech_items()
+  x <- mech_matrix(seed = 24L)
+  donor <- mech_matrix(seed = 25L)
+  out <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "donor",
+                          extent = "sustained", donor = donor, seed = 15)
+  truth <- contamination_truth(out)
+  expect_true(any(truth$applied))
+  # Every applied cell is that respondent's OWN donor value -- row i in both matrices is the
+  # same person, which is what makes the changed cells damage rather than between-person
+  # variation.
+  expect_identical(out$responses[truth$applied], donor[truth$applied])
+  expect_identical(out$responses[!truth$applied], x[!truth$applied])
+  expect_identical(truth$rows$source, "donor")
+  expect_true(truth$rows$aligned)
+})
+
+test_that("the container records a substitution only where one happened", {
+  items <- mech_items()
+  x <- mech_matrix(seed = 24L)
+  donor <- mech_matrix(seed = 25L)
+  # A donor that no mechanism reaches is not a substitution, and saying it was would put a
+  # between-person question mark over a matrix nobody substituted into.
+  out <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "random",
+                          donor = donor, seed = 15)
+  expect_identical(contamination_truth(out)$rows$source, "self")
+  # Response categories are whole, so a donor stored as doubles is substituted as the
+  # integers it holds -- otherwise the whole matrix widens and restoring the changed cells
+  # no longer reproduces the clean copy.
+  storage.mode(donor) <- "double"
+  substituted <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "donor",
+                                  extent = "sustained", donor = donor, seed = 15)
+  truth <- contamination_truth(substituted)
+  expect_identical(storage.mode(substituted$responses), "integer")
+  restored <- substituted$responses
+  restored[truth$changed] <- truth$clean[truth$changed]
+  expect_identical(restored, truth$clean)
+})
+
+test_that("a donor that is not the same respondents in the same order is refused", {
+  items <- mech_items()
+  x <- mech_matrix()
+  expect_error(cier_contaminate(x, items, mechanism = "donor", seed = 16),
+               class = "cier_error_donor")
+  expect_error(
+    cier_contaminate(x, items, mechanism = "donor", donor = mech_matrix(n = 39L),
+                     seed = 16),
+    class = "cier_error_donor"
+  )
+  # Row names are an identifier where they exist, so they are held to.
+  named_x <- x
+  named_donor <- mech_matrix(seed = 26L)
+  rownames(named_x) <- paste0("id", seq_len(nrow(x)))
+  rownames(named_donor) <- rev(rownames(named_x))
+  expect_error(
+    cier_contaminate(named_x, items, mechanism = "donor", donor = named_donor, seed = 16),
+    class = "cier_error_donor"
+  )
+  rownames(named_donor) <- rownames(named_x)
+  expect_no_error(cier_contaminate(named_x, items, mechanism = "donor",
+                                   donor = named_donor, seed = 16))
+})
+
+# ---- the presented sequence --------------------------------------------------
+
+test_that("a walking mechanism steps along the presented sequence, not the column order", {
+  # Non-scored slots inside the administered sequence are answered too, so the walk moves on
+  # while this battery's columns do not: an alternation resumes out of phase, and reading the
+  # column index instead would silently deny that.
+  items <- mech_items(p = 4L, scales = 1L)
+  x <- matrix(1L, 4L, 4L)
+  gapped <- matrix(c(1L, 3L, 5L, 7L), 4L, 4L, byrow = TRUE)     # every other slot scored
+  contiguous <- matrix(c(1L, 2L, 3L, 4L), 4L, 4L, byrow = TRUE)
+  walk <- function(position) {
+    out <- cier_contaminate(x, items, prevalence = 1, mechanism = "alternating",
+                            extent = "full",
+                            order = list(position = position, length = 8L), seed = 17)
+    as.integer(out$responses[1L, ])
+  }
+  expect_identical(walk(contiguous), c(5L, 1L, 5L, 1L))
+  # A column nobody recorded a position for takes the steps AFTER the last recorded one: it
+  # was answered, and the only thing not known is where in the sequence.
+  unrecorded <- matrix(c(1L, 2L, NA, NA), 4L, 4L, byrow = TRUE)
+  expect_identical(walk(unrecorded), c(5L, 1L, 5L, 1L))
+  # Two administered slots per scored item, so the endpoint seesaw is back at the same
+  # endpoint every time a scored item comes round: the same walk, sampled every other step.
+  expect_identical(walk(gapped), c(5L, 5L, 5L, 5L))
+})

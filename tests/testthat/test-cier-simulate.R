@@ -166,11 +166,18 @@ test_that("responses stay in each item's raw min..max range", {
   it_het <- sim_items_df(rep(c("E", "A"), each = 5L),
                          min = rep(c(0L, 1L), each = 5L),
                          max = rep(c(4L, 7L), each = 5L))
-  s <- cier_simulate(60L, it_het, prevalence = 0.5, seed = 9L)
+  # markov is dropped: one transition matrix is one chain, so it refuses a battery whose
+  # items differ in response width, and it refuses on the pattern SET rather than on whether
+  # a careless span happened to straddle two widths -- which would be a seeded error.
+  het_patterns <- sim_default_patterns()[setdiff(sim_pattern_names(), "markov")]
+  s <- cier_simulate(60L, it_het, prevalence = 0.5,
+                     patterns = het_patterns / sum(het_patterns), seed = 9L)
   for (j in seq_len(10L)) {
     expect_true(all(s$responses[, j] >= it_het$min[[j]]))
     expect_true(all(s$responses[, j] <= it_het$max[[j]]))
   }
+  expect_error(cier_simulate(60L, it_het, prevalence = 0.5, seed = 9L),
+               class = "cier_error_mixed_lattice")
 })
 
 # ---- RNG draw order: attentive-first contracts ------------------------------

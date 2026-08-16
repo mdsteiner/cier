@@ -135,15 +135,20 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
                  as.integer(shared$replicate))
   stream <- if (is.null(shared$seed)) NULL else derive_stream_seed(shared$seed, key)
   affected <- which(rowSums(applied) > 0L)
-  contaminated <- with_local_seed(stream, function() {
+  planted <- with_local_seed(stream, function() {
     contaminate_apply(clean, it, applied, affected, pos$position, row$mechanism,
-                      params[[row$mechanism]] %||% list(), call)
+                      params[[row$mechanism]] %||% list(), shared$donor, call)
   })
+  contaminated <- planted$responses
   changed <- contaminate_changed(applied, clean, contaminated)
   counts <- truth_counts(applied, changed)
   e_scale <- truth_e_scale(applied, it$scales)
+  # Per cell rather than per arm, because a mixture arm plants a different mechanism in
+  # different respondents and an arm labelled "mixed" would not say which one hit whom.
+  per_row <- rep(NA_character_, nrow(clean))
+  per_row[affected] <- planted$mechanism
   applied_by <- matrix(NA_character_, nrow(clean), k, dimnames = dimnames(clean))
-  applied_by[applied] <- row$mechanism
+  applied_by[applied] <- matrix(per_row, nrow(clean), k)[applied]
   list(
     public = list(responses = contaminated, order = orders[[row$layout]],
                   mechanism = row$mechanism, extent = row$extent, layout = row$layout),
@@ -212,7 +217,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' crossing is doing what it claims. It is not inert for the *values*: a mechanism runs along
 #' the presented sequence, so a layout that reorders the sequence hands a different item each
 #' step of the walk. Layout arms are byte-identical only where the mechanism writes one value
-#' along the whole run (`straightline`, `midpoint`); elsewhere each arm's row is a
+#' along the whole run (the straightlines, `midpoint`); elsewhere each arm's row is a
 #' permutation of the same presented row. Realised values are never forced to agree -- a
 #' mechanism drawing from an item's own marginal necessarily draws different values through a
 #' different item.
@@ -233,11 +238,13 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   option, required), optionally `min` (default 1) and `scale` (needed for the per-scale
 #'   realised extent). Returned untouched as `$items`.
 #' @param prevalence Number in `[0, 1]` (default 0.2). Share of respondents made careless.
-#' @param mechanism One or more mechanism ids: `"random"`, `"straightline"`, `"midpoint"`,
-#'   `"extreme"`, `"diagonal"`, `"alternating"`, `"markov"`. More than one crosses them.
+#' @param mechanism One or more mechanism ids -- see **Mechanisms** below. More than one
+#'   crosses them.
 #' @param mechanism_params Named list of per-mechanism knob lists, e.g.
 #'   `list(straightline = list(anchor = "value", value = 5))`. An unknown knob name is a
-#'   typed error. See [cier_simulate()] for the knobs each mechanism takes.
+#'   typed error, and a mechanism whose parameters are its definition
+#'   (`staircase`, the `adjacent_*` pair, the half-ranges, the skewed straightlines) accepts
+#'   none. See [cier_simulate()] for the knobs the others take.
 #' @param extent One or both of `"full"` (every cell of a selected respondent) and
 #'   `"sustained"` (a drawn onset to the end of the presented sequence).
 #' @param order The administration order the careless run is planted in: `NULL` (default,
@@ -247,6 +254,11 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   "blocked"), rotate = list(rule = "rotate"))`. A list carrying any of the order settings
 #'   (`position`, `length`, `rule`, `per`, `blocks`, `seed`) is one order rather than a set.
 #'   `"lost"` is a typed error: a run cannot be planted in a sequence you decline to name.
+#' @param donor Optional second response matrix for `mechanism = "donor"`: the same
+#'   respondents' answers on another occasion, one row per respondent **in the same row
+#'   order** as `responses`, and the same number of columns. Row `i` must be the same person
+#'   in both -- substituting somebody else's answers would record ordinary between-person
+#'   variation as damage. Row names, where both matrices carry them, must match.
 #' @param unrecorded_rows What to do with a respondent whose supplied order records fewer
 #'   positions than the rest of the sample, and who therefore cannot carry a sustained run
 #'   over their whole sequence: `"error"` (default) names them, `"exclude"` drops them from
@@ -274,6 +286,56 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   `$responses`, `$items` and `$order` onward; keep the container to score the answers
 #'   against.
 #'
+#' @section Mechanisms:
+#' Fourteen named mechanisms, each a fixed way of answering without reading. The first
+#' thirteen write values; `donor` substitutes them from a second matrix of the same people.
+#'
+#' | `mechanism` | what a careless cell becomes |
+#' |---|---|
+#' | `"random"` | a category drawn uniformly from that item's options |
+#' | `"marginal"` | a category drawn from that item's own distribution in the clean data |
+#' | `"random_upper"` / `"random_lower"` | uniform over that item's upper / lower half |
+#' | `"straightline_uniform"` | one category, the same in every item, drawn uniformly |
+#' | `"straightline_low"` / `"straightline_high"` | as above, tilted low / high |
+#' | `"alternating"` | the two endpoints in alternation |
+#' | `"adjacent_low"` | two neighbouring categories in alternation, at the bottom |
+#' | `"adjacent_mid"` | two neighbouring categories in alternation, straddling the middle |
+#' | `"adjacent_high"` | two neighbouring categories in alternation, at the top |
+#' | `"staircase"` | a step-of-one walk up the categories and back down, from the first |
+#' | `"mixed"` | one of uniform random, uniform straightline or staircase, drawn per person |
+#' | `"donor"` | that respondent's own value in `donor` |
+#'
+#' `"straightline"`, `"midpoint"`, `"extreme"`, `"diagonal"` and `"markov"` are the same
+#' machinery with its knobs exposed -- `"staircase"` is `"diagonal"` at `step = 1` from
+#' category 1 with `bounce = TRUE`, and `"straightline_uniform"` is `"straightline"` with the
+#' repeated category drawn from the category grid rather than continuously.
+#'
+#' **Every definition holds at both parities of `k`, and per item.** A questionnaire may mix
+#' 4- and 7-option items in one sequence, so "the endpoints", "the middle pair" and "the
+#' upper half" are computed from each item's own `min` and `max`: the halves exclude the
+#' central category at odd `k` and split evenly at even `k`, and the middle pair is
+#' `{k/2, k/2 + 1}` at even `k` and the exact midpoint with the category above it at odd `k`.
+#' `"markov"` is the exception and says so: one transition matrix is one chain, so it refuses
+#' a battery whose items differ in response width.
+#'
+#' **Most mechanisms are some index's blind spot, and that is what they are for.** Whether
+#' the patterns an index detects are the patterns that damage an estimate cannot be answered
+#' with one mechanism, and it is the reason to combine indices rather than pick one.
+#'
+#' - **Adjacent alternation** gives a within-person SD *below* an ordinary respondent's, so it
+#'   sits in IRV's lower tail while endpoint alternation sits in the upper -- and its longest
+#'   run is one response, invisible to an upper-tail LongString.
+#' - **The staircase** has ordinary within-person SD, ordinary run lengths and no repeated
+#'   value, so IRV and LongString are both blind to it while a transition-predictability index
+#'   sees it plainly.
+#' - **Item-marginal random** leaves every item mean and SD intact and destroys only the
+#'   relationships between items, so nothing reading marginals can see it -- and the sequence
+#'   family cannot see random responding of any flavour.
+#' - **The half-ranges** are a realism level rather than a blind spot: real careless responding
+#'   is often confined to one end of the scale.
+#' - **The mixture** exists because one mechanism per data set makes every data set internally
+#'   homogeneous, which is where a rule combining several indices has least to offer.
+#'
 #' @seealso [cier_simulate()] to generate a clean matrix first, [cier_prepare()] and
 #'   [cier_score()] for the workflow the result feeds.
 #' @export
@@ -294,7 +356,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' tapply(scores$value[, "cier_longstring"], careless, median)
 cier_contaminate <- function(responses, items, prevalence = 0.2,
                              mechanism = "random", extent = "full",
-                             mechanism_params = list(), order = NULL,
+                             mechanism_params = list(), order = NULL, donor = NULL,
                              unrecorded_rows = c("error", "exclude"),
                              replicate = 1L, max_arms = contaminate_max_arms(),
                              seed = NULL) {
@@ -306,7 +368,11 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   check_number(prevalence, "prevalence", lower = 0, upper = 1, call = call)
   mechanism <- check_levels(mechanism, contaminate_mechanisms(), "mechanism", call)
   extent <- check_levels(extent, contaminate_extents(), "extent", call)
-  sim_check_pattern_params(mechanism_params, mechanism, "mechanism_params", call = call)
+  sim_check_pattern_params(mechanism_params, mechanism, "mechanism_params",
+                           contaminate_knob_names(), call = call)
+  producers <- contaminate_producers(mechanism)
+  sim_check_lattice(producers, it$min, it$max, "mechanism", call)
+  donor <- check_donor(donor, clean, producers, call)
   unrecorded_rows <- check_choice(unrecorded_rows[1L], "unrecorded_rows",
                                   c("error", "exclude"), call)
   check_count(replicate, "replicate", call = call)
@@ -323,7 +389,8 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   # alone decides -- its item means and SDs, its item pair correlations, its marginal
   # collision probabilities -- is taken once here rather than once per arm.
   shared <- list(target = contaminate_target_count(n, prevalence, replicate),
-                 baseline = truth_baseline(clean), replicate = replicate, seed = seed)
+                 baseline = truth_baseline(clean), replicate = replicate, seed = seed,
+                 donor = donor, substituted = "donor" %in% producers)
   built <- with_local_seed(seed, function() {
     orders <- contaminate_orders(specs, labels, items, clean, seed, replicate, call)
     len <- contaminate_check_lengths(orders, call)
@@ -341,6 +408,50 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   contamination_assemble(clean, it, items, grid, built, shared, call)
 }
 
+# The second matrix a same-person substitution draws from, and the row-alignment contract
+# that makes it truth rather than noise. Row i must be the same respondent in both matrices:
+# the API carries no respondent identifier, so row position is the only identity there is,
+# and substituting someone else's answers would record ordinary between-person variation as
+# damage. Where both matrices DO carry row names they are an identifier, and they must match
+# exactly -- a declaration the caller can be held to instead of one they merely made.
+check_donor <- function(donor, clean, producers, call) {
+  if (is.null(donor)) {
+    if ("donor" %in% producers) {
+      cier_abort(
+        c("cier_error_donor", "cier_error_input"),
+        c("Same-person substitution needs {.arg donor}.",
+          "i" = "Pass the same respondents' responses from another occasion, one row per \\
+                 respondent in the same order as {.arg responses}."),
+        data = list(arg = "donor"), call = call
+      )
+    }
+    return(NULL)
+  }
+  donor <- check_responses(donor, arg = "donor", call = call)
+  ids <- rownames(donor)
+  aligned <- identical(dim(donor), dim(clean)) &&
+    (is.null(ids) || is.null(rownames(clean)) || identical(ids, rownames(clean)))
+  if (!aligned) {
+    cier_abort(
+      c("cier_error_donor", "cier_error_input"),
+      c("{.arg donor} must carry the same respondents as {.arg responses}, in the same \\
+         row order.",
+        "x" = "It is {nrow(donor)} x {ncol(donor)} against {nrow(clean)} x {ncol(clean)}, \\
+               and any row names it carries must match.",
+        "i" = "Row i is the same person in both, or the changed cells record ordinary \\
+               between-person variation as damage."),
+      data = list(arg = "donor"), call = call
+    )
+  }
+  # Response categories are whole numbers, so a donor stored as doubles matches the mode it
+  # is substituted into. Otherwise the contaminated matrix widens to double and restoring
+  # the changed cells no longer reproduces an integer clean copy exactly.
+  if (identical(storage.mode(clean), "integer") && is_finite_whole(donor[!is.na(donor)])) {
+    storage.mode(donor) <- "integer"
+  }
+  donor
+}
+
 # Put the two halves together: the public arms, and the truth container the spine and the
 # per-arm truth records go into.
 contamination_assemble <- function(clean, it, items, grid, built, shared, call) {
@@ -353,7 +464,11 @@ contamination_assemble <- function(clean, it, items, grid, built, shared, call) 
          offset = spine$offset, length = built$len, complete = complete,
          selection = list(rule = "uniform", target = shared$target,
                           realised = length(spine$rows), anchor = NULL),
-         rows = list(n = nrow(clean), source = "self", aligned = TRUE),
+         # `donor` where a mechanism substituted somebody's own answers from a second
+         # matrix, `self` where every planted value was written from nothing.
+         rows = list(n = nrow(clean),
+                     source = if (isTRUE(shared$substituted)) "donor" else "self",
+                     aligned = TRUE),
          scales = it$scales,
          digest = contaminate_digest(spine, built$len, shared$replicate),
          replicate = as.integer(shared$replicate), seed = shared$seed, grid = grid),

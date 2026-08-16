@@ -233,8 +233,12 @@ sim_apply_patterns <- function(attentive, items, truth,
     pat <- truth$pattern[[first]]
     cols <- truth$onset_item[[first]]:truth$offset_item[[first]]
     producer <- sim_block_fun(pat)
+    # The generator has no administration order of its own, so column order is the walk
+    # order; the columns are named because a producer may read the item they belong to.
+    ctx <- sim_block_context(length(grp), items$min[cols], items$max[cols], columns = cols,
+                             rows = grp)
     block <- producer(length(grp), items$min[cols], items$max[cols],
-                      params_col[[first]] %||% list(), call)
+                      params_col[[first]] %||% list(), call, ctx)
     x[grp, cols] <- block
   }
   x

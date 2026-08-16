@@ -11,9 +11,11 @@ sim_default_patterns <- function() {
 
 # Validate a per-pattern knob list: a named list whose names subset `allowed`, each entry a
 # list. Catches typos that would otherwise plant nothing silently. Shared with
-# cier_contaminate(), whose mechanisms are the same content producers under `mechanism_params`
-# -- so `arg` names whichever the caller wrote.
+# cier_contaminate(), whose mechanisms take the same producers under `mechanism_params` -- so
+# `arg` names whichever the caller wrote and `knobs` is that caller's knob table, which is
+# not the same table: a registered mechanism accepts none.
 sim_check_pattern_params <- function(pattern_params, allowed, arg = "pattern_params",
+                                     knobs = sim_pattern_knob_names(),
                                      call = rlang::caller_env()) {
   if (!is.list(pattern_params)) {
     cier_abort("cier_error_input",
@@ -26,20 +28,18 @@ sim_check_pattern_params <- function(pattern_params, allowed, arg = "pattern_par
   nms <- names(pattern_params)
   check_unique_names(nms, arg, call)
   reject_unknown_keys(nms, allowed, arg, paste(arg, "name"), call)
-  knob_names <- sim_pattern_knob_names()
   for (nm in nms) {
-    knobs <- pattern_params[[nm]]
-    if (!is.list(knobs)) {
+    given <- pattern_params[[nm]]
+    if (!is.list(given)) {
       cier_abort(
         "cier_error_input",
         "{.arg {arg}${nm}} must be a named list of knobs.",
         data = list(arg = arg, observed = nm), call = call
       )
     }
-    if (length(knobs) > 0L) {
-      check_unique_names(names(knobs), paste0(arg, "$", nm), call)
-      reject_unknown_keys(names(knobs), knob_names[[nm]],
-                          paste0(arg, "$", nm), "knob", call)
+    if (length(given) > 0L) {
+      check_unique_names(names(given), paste0(arg, "$", nm), call)
+      reject_unknown_keys(names(given), knobs[[nm]], paste0(arg, "$", nm), "knob", call)
     }
   }
   invisible(NULL)
@@ -113,18 +113,28 @@ sim_validate_scalars <- function(prop_partial, prop_temporary, onset_window, p,
 #' `list(straightline = list(anchor = "value", value = 5))`). An unknown knob name is a typed
 #' error; what is applied is recorded in `truth$params`. Accepted knobs:
 #'
-#' - `random`, `speeder`: none.
+#' - `speeder`: none.
+#' - `random`: `range` (`"full"`, `"upper"` or `"lower"` -- the item's own half, excluding
+#'   the central category where it has one).
 #' - `straightline`: `anchor` (`"position"` or `"value"`, default `"position"`),
 #'   `q` (relative position 0..1), `value` (a whole number in every item's
-#'   range), `switch_prob` (0..1, default 0).
+#'   range), `switch_prob` (0..1, default 0), `c_dist` (`"uniform"`, `"low"` or `"high"` --
+#'   draws the repeated category from the category grid instead of continuously, so it
+#'   cannot be combined with `q` or with the value anchor).
 #' - `midpoint`: `jitter` (non-negative whole number, default 0).
 #' - `extreme`: `p_high` (0..1, default 0.5).
-#' - `diagonal`: `step` (positive whole number, default 1), `start` (1..K_min),
+#' - `diagonal`: `step` (positive whole number, default 1), `start` (1..K),
 #'   `bounce` (logical, default `FALSE`).
 #' - `alternating`: `period` (whole `>= 2`, default 2), `values` (positions in
-#'   1..K_min, **not** raw response values), `start_offset` (0..`period` - 1).
-#' - `markov`: `transition` (a K_min x K_min row-stochastic matrix), `initial`
-#'   (K_min probabilities).
+#'   1..K, **not** raw response values -- or a `period` x items matrix of raw values, one
+#'   column per item, which is how a pair stays adjacent on items of different width),
+#'   `start_offset` (0..`period` - 1).
+#' - `markov`: `transition` (a K x K row-stochastic matrix), `initial` (K probabilities).
+#'
+#' K is the widest item's number of categories, and a walk position maps onto each item's
+#' own range: position 1 is every item's minimum and K its maximum. `markov` is the
+#' exception -- one transition matrix is one chain, so a battery whose items differ in
+#' response width is a typed error rather than a chain over the narrowest one.
 #'
 #' **Extent and onset.** Each careless row draws an extent: `full` (whole row), `partial`
 #' (sampled onset to the end), or `temporary` (a bounded window, then recovered). The
@@ -285,6 +295,7 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
     patterns <- sim_default_patterns()
   }
   patterns <- sim_validate_patterns(patterns, call)
+  sim_check_lattice(names(patterns)[patterns > 0], it$min, it$max, "patterns", call)
   sim_check_pattern_params(pattern_params, names(patterns), call = call)
   sim_validate_scalars(prop_partial, prop_temporary, onset_window, p, n_checks,
                        p_fail_careless, p_fail_attentive, call)
