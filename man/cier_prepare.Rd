@@ -36,8 +36,12 @@ An integer vector gives one order the whole sample shared, one position per item
 \code{n} x \code{k} integer matrix gives one order per respondent, \verb{[i, j]} being where
 respondent \code{i} saw column \code{j}. A named vector or matrix is matched to the response
 columns by name and padded, so an export covering only some items needs no filling in.
-A list either carries \code{position} (with an optional \code{length}, the administered sequence
-length) or builds an order from \code{rule}: \code{"columns"}, \code{"blocked"}, \code{"rotate"} or
+Any of these -- and the \code{order} column on \code{items} -- may declare the administered
+sequence length as an \code{admin_length} attribute. Declare it whenever slots after your
+last recorded position were administered: without it the length is inferred from the
+largest position recorded, which is a lower bound rather than the length.
+A list either carries \code{position} (with an optional \code{length}, the same declaration) or
+builds an order from \code{rule}: \code{"columns"}, \code{"blocked"}, \code{"rotate"} or
 \code{"permute"}, with \code{per = "sample"} or \code{"respondent"}, an optional \code{blocks} grouping
 permuted inside, and an optional \code{seed}. Declaring anything alongside an \code{order} column
 is a contradiction, and a typed error.}
@@ -188,14 +192,25 @@ asserted to have continued one, so the index can under-flag and never over-flag.
 \strong{The realised layout, as two numbers rather than a label.} \verb{$design$layout_interleaving}
 is the mean over respondents of \code{(runs - K) / (J - K)}, \code{runs} being the contiguous scale
 runs in that respondent's presented order. It is exactly 0 when the \code{K} scales were
-presented as \code{K} blocks, exactly 1 when no two adjacent presented items shared a scale
-(a fixed rotation), and \code{1 - 1/K} under randomisation -- so a fixed rotation scores
-\emph{above} randomising, and any ordered label would rank the two the wrong way round.
+presented as \code{K} blocks, and a fixed rotation scores \emph{above} randomising, so any ordered
+label would rank the two the wrong way round. Its two reference points are computed for
+your own scale lengths rather than quoted: \verb{$design$layout_randomised} is what a random
+presentation expects and \verb{$design$layout_maximum} the most any layout of these scales
+attains, which is below 1 wherever one scale holds more than half the items. Where the
+recorded positions show the scales confined to separate blocks the randomisation point is
+taken within them (\verb{$design$layout_blocks}), since scales in different blocks can never be
+adjacent; on a fixed order it is the unconstrained value, and reads as a counterfactual
+rather than as a null your data failed.
+
 \verb{$design$layout_e_share} is \code{E[e_s]}, the share of each scale a careless span is expected
-to corrupt under an onset uniform over the administered sequence; the assumption it is
-exact under is on \verb{$design$layout_onset}. The two are not monotone in each other. Both are
-\code{NA} with the reason on \verb{$design$layout_reason} where the order was lost, and both are
-taken on the covered sub-block where coverage is partial.
+to corrupt under an onset uniform over each respondent's positions up to their last scored
+one; the assumption it is exact under is on \verb{$design$layout_onset}. The two statistics are
+not monotone in each other. Both are \code{NA} with the reason on \verb{$design$layout_reason} where
+the order was lost. Where coverage is partial they part company: interleaving is taken on
+the covered sub-block and labelled with it, being a shape statistic of that block, while
+\code{E[e_s]} is \strong{withheld} with its own reason on \verb{$design$layout_e_share_reason}, because
+its denominator is the last scored position and the columns recording none put that out of
+reach.
 
 \strong{\verb{$indices}: computable or not, with a reason.} One row per index. \code{computable} is
 \code{FALSE} for five kinds of obstacle, told apart by \code{cause}, because they are fixed

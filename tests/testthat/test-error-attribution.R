@@ -38,6 +38,7 @@ keyed_items <- function(max = 5L) blocked_items(2L, 3L, max, reverse_keyed = FAL
 # own frame. `cier_score` gets the harder case: an error raised by a *scorer*, several
 # frames under the verb the caller invoked, which must still be blamed on the verb.
 error_cases <- list(
+  cier_contaminate      = function() cier_contaminate(bad_matrix(), keyed_items()),
   cier_cutoff           = function() cier_cutoff("nope"),
   # The two cutting verbs are blamed for what a helper they delegate to rejects:
   # cier_find_cutoff() re-raises cier_cutoff()'s knob error under its own name, and

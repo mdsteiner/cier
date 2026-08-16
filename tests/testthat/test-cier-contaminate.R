@@ -1,0 +1,652 @@
+contam_items <- function(sizes = c(A = 8L, B = 8L, C = 4L)) {
+  data.frame(scale = rep(names(sizes), sizes), max = 5L)
+}
+
+contam_matrix <- function(n = 60L, k = 20L, seed = 1L) {
+  withr::with_seed(seed, matrix(sample.int(5L, n * k, replace = TRUE), n, k))
+}
+
+# Crossed calls report their arm count before they build; that message is not what these
+# tests are about.
+quietly <- function(...) suppressMessages(cier_contaminate(...))
+
+three_layouts <- function() {
+  list(blocked = list(rule = "blocked"), rotate = list(rule = "rotate"),
+       permuted = list(rule = "permute", per = "respondent"))
+}
+
+# ---- the two masks -----------------------------------------------------------
+
+test_that("the applied mask contains the changed mask, per cell and per person", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "sustained", seed = 2)
+  truth <- contamination_truth(out)
+  expect_true(all(truth$changed <= truth$applied))
+  expect_gte(sum(truth$applied), sum(truth$changed))
+  in_applied <- rowSums(truth$applied) > 0L
+  in_changed <- rowSums(truth$changed) > 0L
+  expect_true(all(in_changed <= in_applied))
+})
+
+test_that("the applied mask is strictly wider than the changed one on a coarse scale", {
+  # At k = 5 a uniform replacement reproduces the response already there about one time
+  # in five, so the two masks must not coincide.
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                          mechanism = "random", extent = "full", seed = 3)
+  truth <- contamination_truth(out)
+  expect_gt(sum(truth$applied), sum(truth$changed))
+})
+
+test_that("the per-cell mechanism identifier marks exactly the applied cells", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "midpoint", extent = "sustained", seed = 4)
+  truth <- contamination_truth(out)
+  expect_identical(!is.na(truth$applied_by), truth$applied)
+  expect_identical(unique(truth$applied_by[truth$applied]), "midpoint")
+})
+
+test_that("the cell masks carry the response column names", {
+  x <- contam_matrix()
+  colnames(x) <- paste0("q", seq_len(ncol(x)))
+  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                          extent = "sustained", seed = 4)
+  truth <- contamination_truth(out)
+  expect_identical(colnames(truth$applied), colnames(x))
+  expect_identical(colnames(truth$changed), colnames(x))
+  expect_identical(colnames(truth$applied_by), colnames(x))
+})
+
+test_that("realised prevalence is reported at both levels and meets its target", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "full", seed = 5)
+  truth <- contamination_truth(out)
+  expect_identical(names(truth$prevalence),
+                   c("planted", "person_applied", "person_changed", "cell_applied",
+                     "cell_changed"))
+  expect_equal(truth$prevalence[["planted"]], 0.3)
+  expect_equal(truth$prevalence[["person_applied"]], 0.3)
+  # Every cell of a careless row is applied at full extent, so the cell-level figure is
+  # the person-level one.
+  expect_equal(truth$prevalence[["cell_applied"]], 0.3)
+  expect_lt(truth$prevalence[["cell_changed"]], truth$prevalence[["cell_applied"]])
+})
+
+test_that("realised cell prevalence is about half the person figure under sustained onset", {
+  cells <- vapply(1:30, function(t) {
+    out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.4,
+                            mechanism = "random", extent = "sustained", seed = 100 + t)
+    contamination_truth(out)$prevalence[["cell_applied"]]
+  }, numeric(1L))
+  # The tolerance has to clear the Monte-Carlo error of the mean itself: 30 replicates of 24
+  # careless rows is 720 draws, so a mean of a variate with SD ~0.29 carries an SE of about
+  # 0.004 -- and a tolerance at one SE is a test that fails on a third of correct draw sets.
+  expect_equal(mean(cells), 0.4 * 21 / 40, tolerance = 0.05)
+})
+
+test_that("selection counts and the marginal collision probability are reported per item", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "sustained", seed = 6)
+  selected <- contamination_truth(out)$selected
+  expect_identical(selected$cells, sum(contamination_truth(out)$applied))
+  expect_length(selected$per_item, 20L)
+  expect_length(selected$collision, 20L)
+  # A five-category item with a flat marginal collides at about 1/5.
+  expect_equal(mean(selected$collision), 0.2, tolerance = 0.1)
+  expect_equal(selected$expected_unchanged,
+               stats::weighted.mean(selected$collision, selected$per_item),
+               tolerance = 1e-12)
+})
+
+test_that("a peaked item raises the collision probability above the uniform one", {
+  x <- contam_matrix()
+  x[, 1L] <- c(rep(1L, 39L), rep(2L, 12L), rep(3L, 6L), rep(4L, 2L), rep(5L, 1L))
+  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                          extent = "full", seed = 7)
+  collision <- contamination_truth(out)$selected$collision
+  expect_gt(collision[[1L]], 0.4)
+  expect_lt(mean(collision[-1L]), 0.3)
+})
+
+# ---- extent ------------------------------------------------------------------
+
+test_that("sustained onset gives a realised extent uniform on 1/J .. 1", {
+  realised <- unlist(lapply(1:40, function(t) {
+    out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                            mechanism = "random", extent = "sustained", seed = 200 + t)
+    contamination_truth(out)$e_person
+  }))
+  expect_setequal(unique(realised), seq_len(20L) / 20)
+  expect_equal(mean(realised), 21 / 40, tolerance = 0.02)
+})
+
+test_that("the onset stops at the last scored position, so no run is planted past it", {
+  # The onset is conditioned on a scored item remaining. Drawn over the whole administered
+  # sequence instead, one landing in a trailing block of check or quality items would corrupt
+  # nothing at all -- and a zero-extent draw is not a careless respondent a detector missed,
+  # it is a contamination that never happened, so the planted share would fall below
+  # `prevalence` by that share of the slots without saying so.
+  trailing <- structure(seq_len(20L), admin_length = 30L)
+  extents <- function(order) {
+    unlist(lapply(1:10, function(t) {
+      out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                              mechanism = "random", extent = "sustained", order = order,
+                              seed = 400 + t)
+      contamination_truth(out)$e_person
+    }))
+  }
+  realised <- extents(trailing)
+  expect_gt(min(realised), 0)
+  expect_setequal(unique(realised), seq_len(20L) / 20)
+  # Asserted as an identity rather than through a Monte-Carlo mean: ten slots carrying no
+  # scored column are inert, so at one seed the realised extents are the ones the same
+  # sequence without them gives, draw for draw.
+  expect_identical(realised, extents(NULL))
+})
+
+test_that("the onset support is each respondent's own last scored position", {
+  # t_max is per respondent, not per data set: half this sample saw the scored items in the
+  # last twenty slots of a thirty-slot sequence and half in the first twenty.
+  mask <- matrix(rep(seq_len(20L), each = 60L), 60L, 20L)
+  mask[1:30, ] <- mask[1:30, ] + 10L
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                          mechanism = "random", extent = "sustained", order = mask,
+                          seed = 41)
+  truth <- contamination_truth(out)
+  expect_identical(truth$length, 30L)
+  expect_true(all(truth$onset <= matrixStats::rowMaxs(mask)))
+  expect_gt(min(truth$e_person), 0)
+})
+
+test_that("a per-respondent order moves which cells the run lands on, not the extent", {
+  # A permutation of the same columns cannot change the distribution of a rank drawn
+  # uniformly over the sequence -- only which columns hold those ranks.
+  fixed <- unlist(lapply(1:40, function(t) {
+    out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                            mechanism = "random", extent = "sustained", seed = 300 + t)
+    contamination_truth(out)$e_person
+  }))
+  permuted <- unlist(lapply(1:40, function(t) {
+    out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                            mechanism = "random", extent = "sustained",
+                            order = list(rule = "permute", per = "respondent"),
+                            seed = 300 + t)
+    contamination_truth(out)$e_person
+  }))
+  expect_identical(sort(fixed), sort(permuted))
+})
+
+test_that("full extent affects every cell of every selected respondent", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "full", seed = 8)
+  truth <- contamination_truth(out)
+  expect_identical(truth$e_person[truth$careless], rep(1, sum(truth$careless)))
+  expect_identical(truth$e_person[!truth$careless], rep(0, sum(!truth$careless)))
+})
+
+test_that("per-scale realised extent is a scale column per respondent, NA-free", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "sustained", seed = 9)
+  truth <- contamination_truth(out)
+  expect_identical(dim(truth$e_scale), c(60L, 3L))
+  expect_identical(colnames(truth$e_scale), c("A", "B", "C"))
+  expect_false(anyNA(truth$e_scale))
+  expect_identical(is.na(truth$e_scale_reason), TRUE)
+})
+
+test_that("per-scale realised extent abstains with a reason where no scale is declared", {
+  out <- cier_contaminate(contam_matrix(), data.frame(max = rep(5L, 20L)),
+                          prevalence = 0.3, mechanism = "random", extent = "sustained",
+                          seed = 10)
+  truth <- contamination_truth(out)
+  expect_null(truth$e_scale)
+  expect_match(truth$e_scale_reason, "scale", fixed = TRUE)
+})
+
+test_that("blocking concentrates the per-scale extent and interleaving spreads it", {
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 1, mechanism = "random",
+    extent = "sustained", order = three_layouts(), seed = 11
+  )
+  truth <- contamination_truth(out)
+  spread <- vapply(truth$arms, function(arm) {
+    means <- colMeans(arm$e_scale)
+    max(means) / min(means)
+  }, numeric(1L))
+  expect_gt(spread[["random/sustained/blocked"]], spread[["random/sustained/permuted"]])
+  expect_equal(spread[["random/sustained/permuted"]], 1, tolerance = 0.15)
+})
+
+# ---- crossed arms ------------------------------------------------------------
+
+test_that("mechanism arms share the applied mask exactly and differ only in the changed one", {
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5,
+    mechanism = c("random", "straightline"), extent = "sustained", seed = 12
+  )
+  arms <- contamination_truth(out)$arms
+  expect_identical(arms[[1L]]$applied, arms[[2L]]$applied)
+  expect_false(identical(arms[[1L]]$changed, arms[[2L]]$changed))
+  expect_identical(arms[[1L]]$selected$cells, arms[[2L]]$selected$cells)
+})
+
+test_that("the corrupted presented positions are identical across layout arms", {
+  for (extent in contaminate_extents()) {
+    out <- quietly(
+      contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "random",
+      extent = extent, order = three_layouts(), seed = 13
+    )
+    positions <- lapply(contamination_truth(out)$arms, corrupted_positions)
+    expect_length(unique(positions), 1L)
+  }
+})
+
+test_that("the layout is inert for every truth quantity at full extent", {
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "random",
+    extent = contaminate_extents(), order = three_layouts(), seed = 14
+  )
+  truth <- contamination_truth(out)
+  full <- truth$arms[grepl("/full/", names(truth$arms))]
+  for (field in c("applied", "e_person", "e_scale")) {
+    expect_length(unique(lapply(full, `[[`, field)), 1L)
+  }
+  expect_length(unique(lapply(full, function(arm) arm$selected$cells)), 1L)
+  # The changed mask is not among them: it depends on the values written, exactly as it
+  # does across mechanism arms.
+  sustained <- truth$arms[grepl("/sustained/", names(truth$arms))]
+  expect_length(unique(lapply(sustained, `[[`, "e_scale")), 3L)
+})
+
+test_that("a one-value mechanism is byte-identical across layout arms at full extent", {
+  # The strong form of the null control, and it holds exactly where the mechanism writes
+  # one value along the whole run. A walking mechanism hands a different item each step
+  # under a different layout, which is the manipulation rather than a defect.
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "straightline",
+    extent = "full", order = three_layouts(), seed = 14
+  )
+  expect_length(unique(lapply(out$arms, `[[`, "responses")), 1L)
+  walking <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "diagonal",
+    extent = "full", order = three_layouts(), seed = 14
+  )
+  expect_length(unique(lapply(walking$arms, `[[`, "responses")), 3L)
+  # ... and it is a permutation of one presented row, not a different pattern.
+  blocked <- walking$arms[["diagonal/full/blocked"]]
+  permuted <- walking$arms[["diagonal/full/permuted"]]
+  expect_identical(sort(blocked$responses[1L, ]), sort(permuted$responses[1L, ]))
+})
+
+test_that("layout arms differ under a sustained onset", {
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "random",
+    extent = "sustained", order = three_layouts(), seed = 14
+  )
+  expect_length(unique(lapply(out$arms, `[[`, "responses")), 3L)
+})
+
+test_that("a generated layout corrupts an equal cell count in every arm", {
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.5, mechanism = "random",
+    extent = "sustained", order = three_layouts(), seed = 15
+  )
+  truth <- contamination_truth(out)
+  expect_true(truth$complete)
+  counts <- vapply(truth$arms, function(arm) arm$selected$cells, integer(1L))
+  expect_length(unique(counts), 1L)
+})
+
+test_that("the arm grid names every combination and the flat slots follow the arm count", {
+  single <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.2,
+                             mechanism = "random", seed = 16)
+  expect_false(is.null(single$responses))
+  expect_s3_class(single$order, "cier_order")
+  expect_length(single$arms, 1L)
+  crossed <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.2,
+    mechanism = c("random", "midpoint"), extent = contaminate_extents(), seed = 16
+  )
+  expect_null(crossed$responses)
+  expect_null(crossed$order)
+  expect_identical(names(crossed$arms), contamination_truth(crossed)$grid$arm)
+  expect_length(crossed$arms, 4L)
+})
+
+test_that("an unbounded cross is refused with the arm count and the allocation", {
+  err <- tryCatch(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.2,
+                     mechanism = contaminate_mechanisms(),
+                     extent = contaminate_extents(), order = three_layouts(),
+                     seed = 17),
+    cier_error_too_many_arms = function(e) e
+  )
+  expect_s3_class(err, "cier_error_too_many_arms")
+  expect_identical(err$data$observed, 42L)
+  expect_gt(err$data$megabytes, 0)
+  expect_no_error(quietly(
+    contam_matrix(), contam_items(), prevalence = 0.2,
+    mechanism = contaminate_mechanisms(), extent = contaminate_extents(),
+    order = three_layouts(), max_arms = 42L, seed = 17
+  ))
+})
+
+test_that("a crossed call reports its arm count before it builds anything", {
+  expect_message(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.2,
+                     mechanism = c("random", "midpoint"), seed = 18),
+    class = "cier_message_contaminate_arms"
+  )
+  expect_no_message(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.2,
+                     mechanism = "random", seed = 18)
+  )
+})
+
+# ---- draws -------------------------------------------------------------------
+
+test_that("a call at one seed and replicate reproduces bytewise and restores the RNG", {
+  args <- list(contam_matrix(), contam_items(), prevalence = 0.3,
+               mechanism = "random", extent = "sustained", seed = 19, replicate = 3L)
+  set.seed(42)
+  before <- .Random.seed
+  first <- do.call(cier_contaminate, args)
+  expect_identical(.Random.seed, before)
+  second <- do.call(cier_contaminate, args)
+  expect_identical(first, second)
+})
+
+test_that("the draw digest is shared across arms of a replicate and moves between them", {
+  crossed <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.3,
+    mechanism = c("random", "straightline"), extent = "sustained", seed = 20
+  )
+  single <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                             mechanism = "random", extent = "sustained", seed = 20)
+  expect_identical(contamination_truth(crossed)$digest,
+                   contamination_truth(single)$digest)
+  later <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                            mechanism = "random", extent = "sustained", seed = 20,
+                            replicate = 2L)
+  expect_false(identical(contamination_truth(single)$digest,
+                         contamination_truth(later)$digest))
+})
+
+test_that("dropping a mechanism from the cross moves no other arm's draws", {
+  three <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.3,
+    mechanism = c("random", "midpoint", "straightline"), extent = "sustained", seed = 21
+  )
+  two <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.3,
+    mechanism = c("random", "straightline"), extent = "sustained", seed = 21
+  )
+  expect_identical(three$arms[["straightline/sustained/columns"]]$responses,
+                   two$arms[["straightline/sustained/columns"]]$responses)
+})
+
+test_that("adding a layout arm moves no careless row and no onset", {
+  one <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "sustained",
+                          order = three_layouts()["blocked"], seed = 22)
+  three <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.3, mechanism = "random",
+    extent = "sustained", order = three_layouts(), seed = 22
+  )
+  expect_identical(contamination_truth(one)$careless,
+                   contamination_truth(three)$careless)
+  expect_identical(contamination_truth(one)$onset, contamination_truth(three)$onset)
+})
+
+test_that("the careless count is balanced across replicates", {
+  counts <- vapply(1:10, function(t) contaminate_target_count(50L, 0.07, t), integer(1L))
+  expect_identical(counts, rep(c(3L, 4L), 5L))
+  expect_equal(sum(counts) / (10 * 50), 0.07)
+})
+
+# ---- the administration order ------------------------------------------------
+
+test_that("a lost order is a typed error rather than a silent identity", {
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                     mechanism = "random", order = "lost", seed = 23),
+    class = "cier_error_order_lost"
+  )
+})
+
+test_that("a NULL order plants over the stored column order", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "sustained", seed = 24)
+  expect_identical(out$order$mode, "fixed")
+  columns <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                              mechanism = "random", extent = "sustained",
+                              order = list(rule = "columns"), seed = 24)
+  expect_identical(out$responses, columns$responses)
+})
+
+test_that("a prepared object contributes the order it was prepared with", {
+  x <- contam_matrix()
+  position <- withr::with_seed(2L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  prepared <- suppressMessages(cier_prepare(x, contam_items(), order = position))
+  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                          extent = "sustained", order = prepared, seed = 25)
+  expect_identical(out$order$position, position)
+})
+
+test_that("crossed layouts must share one administered sequence length", {
+  x <- contam_matrix()
+  long <- matrix(seq_len(ncol(x)) + 5L, nrow(x), ncol(x), byrow = TRUE)
+  expect_error(
+    quietly(
+      x, contam_items(), prevalence = 0.3, mechanism = "random", extent = "sustained",
+      order = list(short = list(rule = "blocked"), long = long), seed = 26
+    ),
+    class = "cier_error_input"
+  )
+})
+
+test_that("an order list carrying a rule is one layout, not a set of them", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", order = list(rule = "blocked"), seed = 27)
+  expect_length(out$arms, 1L)
+  expect_identical(names(out$arms), "random/full/order")
+})
+
+test_that("a row recording fewer positions than the sample is named or excluded", {
+  x <- contam_matrix()
+  position <- withr::with_seed(4L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  position[1:5, 1:3] <- NA_integer_
+  err <- tryCatch(
+    cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                     extent = "sustained", order = position, seed = 28),
+    cier_error_unrecorded_rows = function(e) e
+  )
+  expect_s3_class(err, "cier_error_unrecorded_rows")
+  expect_identical(err$data$observed, 1:5)
+  excluded <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                               extent = "sustained", order = position,
+                               unrecorded_rows = "exclude", seed = 28)
+  truth <- contamination_truth(excluded)
+  expect_false(any(truth$careless[1:5]))
+  expect_identical(sum(truth$careless), 18L)
+})
+
+test_that("a call mixing extents excludes for the sake of its sustained arm", {
+  # The pool is decided once for the whole call, so a full-extent arm alongside a
+  # sustained one must not buy back the rows the sustained arm cannot cover.
+  x <- contam_matrix()
+  position <- withr::with_seed(4L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  position[1:5, 1:3] <- NA_integer_
+  out <- quietly(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                 extent = contaminate_extents(), order = position,
+                 unrecorded_rows = "exclude", seed = 29)
+  truth <- contamination_truth(out)
+  expect_false(any(truth$careless[1:5]))
+  expect_identical(sum(truth$careless), 18L)
+})
+
+test_that("an unrecorded row is fully contaminable where every arm is at full extent", {
+  x <- contam_matrix()
+  position <- withr::with_seed(4L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  position[1:5, 1:3] <- NA_integer_
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "full", order = position, seed = 29)
+  truth <- contamination_truth(out)
+  expect_true(all(truth$applied))
+  expect_identical(truth$e_person, rep(1, nrow(x)))
+})
+
+test_that("a column nobody records shortens the run instead of refusing the call", {
+  x <- contam_matrix()
+  position <- matrix(seq_len(20L), nrow(x), 20L, byrow = TRUE)
+  position[, 18:20] <- NA_integer_
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "sustained", order = position, seed = 30)
+  truth <- contamination_truth(out)
+  expect_false(truth$complete)
+  expect_true(all(!truth$applied[, 18:20]))
+  expect_lt(mean(truth$e_person), 21 / 40)
+})
+
+# ---- the container -----------------------------------------------------------
+
+test_that("the row-alignment contract is recorded on the container", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", seed = 31)
+  rows <- contamination_truth(out)$rows
+  expect_identical(rows$source, "self")
+  expect_true(rows$aligned)
+  expect_identical(rows$n, 60L)
+  # A container that does not declare the alignment is not a valid container: the
+  # exclusion of cross-person substitution cannot be reintroduced by accident.
+  mutant <- contamination_truth(out)
+  mutant$rows$aligned <- FALSE
+  expect_error(validate_cier_truth(mutant), class = "cier_error_input")
+})
+
+test_that("no changed cell is built from another respondent's row", {
+  x <- contam_matrix()
+  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                          extent = "sustained", seed = 32)
+  truth <- contamination_truth(out)
+  expect_identical(truth$clean, x)
+  # Outside the applied mask every cell is this respondent's own clean response, and
+  # inside it every cell came from the mechanism -- nothing was carried across rows.
+  expect_identical(out$responses[!truth$applied], x[!truth$applied])
+})
+
+test_that("the damage block reports five clean-versus-contaminated quantities", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.5,
+                          mechanism = "straightline", extent = "full", seed = 33)
+  damage <- contamination_truth(out)$damage
+  expect_identical(names(damage),
+                   c("mean_shift_max", "mean_shift_mean", "sd_shift_max",
+                     "sd_shift_mean", "inter_item_r_change", "inter_item_r_change_abs",
+                     "pairwise_r_change_max"))
+  expect_true(all(is.finite(damage)))
+  # Straightlining half the sample raises every inter-item correlation.
+  expect_gt(damage[["inter_item_r_change"]], 0)
+})
+
+test_that("the mean absolute correlation change is not the change in the mean", {
+  # Signed changes cancel, so the signed mean understates a mechanism that raises as many
+  # pairs as it lowers -- which is every alternating and every straightlining pattern once
+  # the items are keyed in both directions. The pair mean|dr| + max|dr| is what carries the
+  # information: the ratio between them separates a mechanism moving every pair a little
+  # from one moving a few pairs a lot.
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = c("alternating", "random"), extent = "full",
+                          seed = 77)
+  truth <- contamination_truth(out)
+  for (arm in truth$arms) {
+    damage <- arm$damage
+    # |mean| <= mean|.| always; the diagnostic is only worth carrying because the gap is
+    # wide on a real mechanism rather than a rounding difference.
+    expect_gte(damage[["inter_item_r_change_abs"]], abs(damage[["inter_item_r_change"]]))
+    expect_lte(damage[["inter_item_r_change_abs"]], damage[["pairwise_r_change_max"]])
+  }
+  alternating <- truth$arms[["alternating/full/columns"]]$damage
+  expect_gt(alternating[["inter_item_r_change_abs"]],
+            2 * abs(alternating[["inter_item_r_change"]]))
+})
+
+test_that("a mechanism preserving the marginals damages the covariance and not the means", {
+  # The midpoint mechanism moves the item means; a same-value replacement would not.
+  # What matters here is that the two halves of the block move independently.
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.5,
+                          mechanism = "random", extent = "full", seed = 34)
+  damage <- contamination_truth(out)$damage
+  expect_lt(damage[["mean_shift_mean"]], 0.5)
+  expect_gt(abs(damage[["pairwise_r_change_max"]]), 0.1)
+})
+
+test_that("the container keeps the clean copy and the storage mode of the input", {
+  x <- contam_matrix()
+  storage.mode(x) <- "double"
+  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                          seed = 35)
+  expect_identical(storage.mode(out$responses), "double")
+  expect_identical(contamination_truth(out)$clean, x)
+})
+
+test_that("zero prevalence plants nothing and still returns a whole container", {
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0,
+                          mechanism = "random", extent = "sustained", seed = 36)
+  truth <- contamination_truth(out)
+  expect_identical(out$responses, truth$clean)
+  expect_false(any(truth$applied))
+  expect_identical(truth$selection$realised, 0L)
+  expect_identical(truth$prevalence[["cell_changed"]], 0)
+})
+
+# ---- arguments ---------------------------------------------------------------
+
+test_that("an unknown or repeated level is a typed error", {
+  x <- contam_matrix()
+  items <- contam_items()
+  expect_error(cier_contaminate(x, items, mechanism = "speeder"),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = c("random", "random")),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, extent = "partial"),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism_params = list(random = list(q = 1))),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, prevalence = 1.5), class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, replicate = 0L), class = "cier_error_input")
+})
+
+test_that("a mechanism knob reaches the producer", {
+  knobs <- list(straightline = list(anchor = "value", value = 2L))
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.5,
+                          mechanism = "straightline", extent = "full",
+                          mechanism_params = knobs, seed = 37)
+  truth <- contamination_truth(out)
+  expect_true(all(out$responses[truth$careless, ] == 2L))
+})
+
+test_that("asking for more careless respondents than are eligible is a typed error", {
+  x <- contam_matrix()
+  position <- withr::with_seed(4L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  position[1:50, 1:3] <- NA_integer_
+  expect_error(
+    cier_contaminate(x, contam_items(), prevalence = 0.5, mechanism = "random",
+                     extent = "sustained", order = position,
+                     unrecorded_rows = "exclude", seed = 38),
+    class = "cier_error_prevalence"
+  )
+})
+
+# ---- printing ----------------------------------------------------------------
+
+test_that("print renders the contaminated data set and its truth container", {
+  skip_on_cran()
+  out <- quietly(
+    contam_matrix(), contam_items(), prevalence = 0.3, mechanism = c("random", "midpoint"),
+    extent = "sustained", seed = 39
+  )
+  expect_snapshot(print(out))
+  expect_snapshot(print(contamination_truth(out)))
+  single <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                             mechanism = "random", extent = "full", seed = 39)
+  expect_snapshot(print(single))
+})

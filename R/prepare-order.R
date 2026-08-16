@@ -8,6 +8,22 @@
 # whole data set cannot represent it -- and scoring the stored column order there counts
 # runs nobody experienced.
 #
+# THE TWO LAYOUT STATISTICS PART COMPANY UNDER PARTIAL COVERAGE, and the reason is not
+# symmetry. INTERLEAVING is a shape statistic of the covered sub-block, so it is legitimately
+# taken on that block and labelled with its scope. E[e_s] is WITHHELD there, because its
+# denominator lives outside the block: it is t_max, the respondent's LAST SCORED POSITION,
+# and a column recording no position may have been administered anywhere after the largest
+# one that does -- so the quantity is bounded rather than identified, and an endpoint of that
+# bound printed as a point value is the reading a user cannot correct for. That is the
+# REFUSAL half of the abstention doctrine: no number, and a reason.
+#
+# t_max AND NOT L IS E[e_s]'S DENOMINATOR, because the careless onset is conditioned on a
+# scored item remaining. L is the onset's SUPPORT and the two coincide only where nothing
+# non-scored trails. Both reference points the interleaving figure is read against are
+# likewise computed rather than quoted: they depend on the scale lengths, and a literal
+# reports a design sitting exactly on its own randomisation expectation as one that failed to
+# randomise.
+#
 # There is NO exported constructor, and that is a decision rather than an omission. The one
 # order error no validator can catch is the ORIENTATION FLIP: a caller hands "position p
 # held item q" where cier expects "item j was shown at position p", and when both are
@@ -23,8 +39,10 @@
 #                EACH COLUMN WAS SHOWN -- item to position, which is items$order's own
 #                orientation. A length-k integer vector is one order shared by everyone; an
 #                n x k integer matrix is one order per respondent.
-#   $length      L, the administered sequence length. At least k, since every scored column
-#                held a slot, and at least the largest position recorded.
+#   $length      L, the administered sequence length: DECLARED where the caller knows it,
+#                and otherwise inferred as at least k, since every scored column held a slot,
+#                and at least the largest position recorded -- which is a lower bound on the
+#                administered length rather than the length itself.
 #   $coverage    list(cells, columns, by_row): how much of the mask was recorded. NULL
 #                where there is no mask to cover.
 #   $provenance  How it arrived: "recorded" (positions as given), "joined" (matched to the
@@ -104,7 +122,8 @@ resolve_order <- function(order, items, has_order_column, responses, call) {
     return(order_declared(order, k, call))
   }
   if (is.numeric(order)) {
-    return(order_recorded(order_validate(order, responses, call = call)))
+    return(order_recorded(order_validate(order, responses, order_declared_length(order),
+                                         call = call)))
   }
   if (is.list(order)) {
     return(order_from_spec(order, items, responses, call))
@@ -188,6 +207,17 @@ order_coverage <- function(position, n) {
 }
 
 # ---- the position contract ---------------------------------------------------
+
+# The administered sequence length a caller declared beside their positions. L is a fact
+# about the questionnaire rather than about the export, so every input form can state it: a
+# list spec carries `length`, and the two forms with no list to put it in -- a bare vector or
+# matrix, and the `order` column on `items` -- carry an `admin_length` attribute on the
+# positions themselves. Absent, L is INFERRED from the largest position recorded, which is a
+# LOWER BOUND on the administered length rather than the length: the two differ exactly when
+# the last slots are unrecorded, which is when the difference matters most.
+order_declared_length <- function(position) {
+  attr(position, "admin_length", exact = TRUE)
+}
 
 # Validate a supplied order. Column alignment first, so a mask naming a subset of the
 # response columns is placed before it is measured against them.
@@ -323,8 +353,11 @@ check_order_positions <- function(position, n, k, declared_length = NULL, arg = 
     })
   }
   # Names are dropped rather than carried: they identify the columns, which the responses
-  # already do, and a named identity vector would not compare equal to one.
+  # already do, and a named identity vector would not compare equal to one. A declared length
+  # goes the same way -- it has been read into `$length` by now, and leaving it on the
+  # positions would put one fact in two places for the fingerprint to disagree about.
   position <- unname(position)
+  attr(position, "admin_length") <- NULL
   storage.mode(position) <- "integer"
   list(position = position, length = as.integer(len),
        coverage = order_coverage(position, n))
@@ -377,8 +410,11 @@ order_from_spec <- function(spec, items, responses, call) {
     )
   }
   if (!is.null(spec$position)) {
-    return(order_recorded(order_validate(spec$position, responses, spec$length,
-                                         call = call)))
+    # `length` is the spelling this form has of its own, and an `admin_length` attribute the
+    # spelling every other form has -- so positions carrying one keep it here rather than
+    # falling back to inference because they arrived inside a list.
+    declared <- spec$length %||% order_declared_length(spec$position)
+    return(order_recorded(order_validate(spec$position, responses, declared, call = call)))
   }
   order_from_rule(spec, items, nrow(responses), ncol(responses), call)
 }
@@ -579,11 +615,14 @@ order_block <- function(x, rows, m, k) {
 # Both ABSTAIN rather than fall back. On "lost" the column order is the one order known to be
 # wrong -- an instrument storing its columns in scale blocks but randomising across all of
 # them reports a wide per-scale spread for a design whose real spread is 1 -- so there is no
-# reading to give. Under partial coverage both are taken on the covered sub-block, over the
-# respondents recording all of it, and both counts are reported beside them.
+# reading to give. Under partial coverage they part company: interleaving is taken on the
+# covered sub-block, over the respondents recording all of it, and reported with both counts
+# beside it, while E[e_s] is withheld because its denominator is outside that block (header).
 order_layout <- function(order, scales, k, n) {
   out <- list(interleaving = NA_real_, scales = NA_integer_, e_share = numeric(0L),
-              onset = NA_character_, reason = NA_character_, rows = NA_integer_)
+              onset = NA_character_, reason = NA_character_, rows = NA_integer_,
+              e_share_reason = NA_character_, randomised = NA_real_, maximum = NA_real_,
+              blocks = NA_integer_)
   if (identical(order$mode, "lost")) {
     out$reason <- order_lost_reason()
     return(out)
@@ -617,8 +656,10 @@ order_layout <- function(order, scales, k, n) {
     out$reason <- "no respondent records a position for every item that has one"
     return(out)
   }
-  out$onset <- sprintf("uniform over the administered sequence (1..%d)", len)
-  out$e_share <- order_e_share(position, scales, cols, used, len)
+  share <- order_e_share(position, scales, cols, used, k)
+  out$e_share <- share$value
+  out$e_share_reason <- share$reason
+  out$onset <- share$onset
   if (out$scales < 2L) {
     # A plain string joined with paste(), not a `\` continuation: only a cli FORMAT string
     # folds one, and every reason here is rendered as a value.
@@ -632,25 +673,127 @@ order_layout <- function(order, scales, k, n) {
   }
   out$interleaving <- order_interleaving(position, labels, used, len, out$scales,
                                          length(cols))
+  references <- order_reference_points(position, labels, used, cols,
+                                       identical(order$mode, "recorded"))
+  out$randomised <- references$randomised
+  out$maximum <- references$maximum
+  out$blocks <- references$blocks
   out
 }
 
-# E[e_s]: the share of scale s a careless span is expected to corrupt, under an onset
-# uniform over the whole administered sequence. Closed form -- a cell is corrupted whenever
-# its position is at or past the onset, so it is corrupted with probability position / L and
-# the expected share is mean(position of s's items) / L exactly. It is exact only under that
-# onset, which is why the assumption travels beside the number.
-order_e_share <- function(position, scales, cols, used, len) {
-  vapply(scales, function(js) {
+# The rows both layout statistics are taken over, as a matrix. A shared order collapses to
+# ONE row rather than being recycled down `used`: it is one order everybody saw, so it
+# contributes one value to a mean over respondents and n copies of it would only cost the
+# memory.
+order_used_rows <- function(position, used) {
+  if (is.matrix(position)) position[used, , drop = FALSE] else matrix(position, nrow = 1L)
+}
+
+# E[e_s]: the share of scale s a careless span is expected to corrupt. Closed form -- a cell
+# is corrupted whenever its position is at or past the onset, and the onset is uniform on
+# 1..t_max, so the cell is corrupted with probability position / t_max and the expected share
+# is mean(position of s's items) / t_max exactly.
+#
+# The header says why the denominator is t_max rather than L. What that costs here is that
+# the ratio must be taken PER RESPONDENT and then averaged: t_max varies by respondent
+# wherever the mask does, and mean(position) / mean(t_max) is a different number.
+#
+# Withheld where whole columns record no position (header): t_max is then the largest
+# position among the columns that DO record one, which is a lower bound rather than the
+# number, since an unrecorded column may have been administered anywhere after it.
+order_e_share <- function(position, scales, cols, used, k) {
+  if (length(cols) < k) {
+    return(list(value = numeric(0L), onset = NA_character_,
+                reason = paste("E[e_s] is bounded rather than identified where whole",
+                               "columns record no position, since its denominator is the",
+                               "last scored position")))
+  }
+  rows <- order_used_rows(position, used)
+  t_max <- matrixStats::rowMaxs(rows, na.rm = TRUE)
+  value <- vapply(scales, function(js) {
     js <- intersect(js, cols)
     if (length(js) == 0L) {
       NA_real_
-    } else if (is.matrix(position)) {
-      mean(position[used, js, drop = FALSE]) / len
     } else {
-      mean(position[js]) / len
+      mean(rowMeans(rows[, js, drop = FALSE]) / t_max)
     }
   }, numeric(1L))
+  onset <- if (length(unique(t_max)) == 1L) {
+    sprintf("uniform over positions 1..%d, up to the last scored item", t_max[[1L]])
+  } else {
+    "uniform over each respondent's positions up to their own last scored item"
+  }
+  list(value = value, onset = onset, reason = NA_character_)
+}
+
+# The two reference points the interleaving figure is read against. Both are EXACT for any
+# J, K and set of scale lengths -- neither is an approximation and neither is asymptotic --
+# and neither is the constant it is usually quoted as.
+#
+#   randomisation       1 - (S/J - 1)/(J - K), with S = sum of n_s^2. A random adjacent pair
+#                       shares a scale with probability (S - J)/(J(J - 1)), so the expected
+#                       run count is J + 1 - S/J. This reduces to 1 - 1/K ONLY for
+#                       equal-length scales, and on an unequal instrument the literal errs in
+#                       the direction that misreads a good design: a data set sitting exactly
+#                       on its own expectation reads as retaining residual blocking.
+#   attainable maximum  1 where the longest scale fits in half the sequence, and
+#                       (2(J - max n_s) + 1 - K)/(J - K) otherwise, since a scale holding
+#                       more than half the items must run on alone. A fixed rotation does
+#                       NOT score 1 everywhere, so the printed ceiling is unreachable where
+#                       one scale is that long.
+#
+# THE RANDOMISATION FORM IS THE UNCONSTRAINED REFERENCE and assumes the presented order is a
+# uniformly random permutation of all J items. Where randomisation ran WITHIN BLOCKS, scales
+# in different blocks cannot be adjacent at all, so the expectation is taken within the
+# blocks the recorded positions show and the run counts add over them. Quoting the
+# unconstrained value against a design whose scales occupy disjoint spans reports the only
+# value that design could produce as a failure to randomise. There are no blocks to recover
+# from a fixed order -- it records no randomisation to have been constrained -- so there the
+# unconstrained value is the design counterfactual rather than a null the data failed.
+order_reference_points <- function(position, labels, used, cols, recorded) {
+  ids <- sort(unique(labels[cols]))
+  sizes <- vapply(ids, function(id) sum(labels[cols] == id), integer(1L))
+  n_items <- length(cols)
+  n_scales <- length(ids)
+  blocks <- if (recorded) {
+    order_position_blocks(position, labels, used, cols, ids)
+  } else {
+    rep(1L, n_scales)
+  }
+  runs <- sum(vapply(split(sizes, blocks), function(sz) {
+    sum(sz) + 1 - sum(sz^2) / sum(sz)
+  }, numeric(1L)))
+  maximum <- if (max(sizes) <= ceiling(n_items / 2)) {
+    1
+  } else {
+    (2 * (n_items - max(sizes)) + 1 - n_scales) / (n_items - n_scales)
+  }
+  list(randomised = (runs - n_scales) / (n_items - n_scales), maximum = maximum,
+       blocks = length(unique(blocks)))
+}
+
+# Which scales could ever have been adjacent: two share a block when the position spans
+# their items occupy overlap. Found by sweeping the spans in start order, so scales chained
+# through a third land in one block rather than in two overlapping pairs.
+order_position_blocks <- function(position, labels, used, cols, ids) {
+  rows <- order_used_rows(position, used)
+  spans <- vapply(ids, function(id) {
+    p <- rows[, cols[labels[cols] == id], drop = FALSE]
+    c(min(p, na.rm = TRUE), max(p, na.rm = TRUE))
+  }, numeric(2L))
+  blocks <- integer(length(ids))
+  block <- 0L
+  reach <- -Inf
+  for (i in order(spans[1L, ])) {
+    if (spans[1L, i] > reach) {
+      block <- block + 1L
+      reach <- spans[2L, i]
+    } else {
+      reach <- max(reach, spans[2L, i])
+    }
+    blocks[[i]] <- block
+  }
+  blocks
 }
 
 # Interleaving: the mean over respondents of (runs - K) / (J - K), runs being the contiguous

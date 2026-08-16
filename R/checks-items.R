@@ -137,14 +137,17 @@ check_items_min <- function(items, reverse_keyed, n_items, arg, call) {
 #
 # The contract itself is check_order_positions(), shared with the argument so a column and a
 # supplied mask cannot be held to two different ones. Returns the validated positions with
-# the sequence length and the coverage, or NULL when the column is absent.
+# the sequence length and the coverage, or NULL when the column is absent. The administered
+# length is declared by an `admin_length` attribute on the column, since a column carrying
+# one position per item has nowhere else to put a fact about the whole sequence.
 check_items_order <- function(items, n, n_items, arg = "items",
                               call = rlang::caller_env()) {
   order <- items[["order"]]
   if (is.null(order)) {
     return(NULL)
   }
-  check_order_positions(order, n, n_items, arg = arg, call = call)
+  check_order_positions(order, n, n_items, order_declared_length(order), arg = arg,
+                        call = call)
 }
 
 # Shared precondition every items validator runs first: `items` must be a data.frame with
@@ -234,6 +237,21 @@ check_items_ht <- function(items, n_items, arg = "items",
   minimum <- check_items_min(items, reverse_keyed, n_items, arg, call)
   maximum <- check_items_max(items, reverse_keyed, minimum, arg, call)
   list(reverse_keyed = reverse_keyed, min = minimum, max = maximum)
+}
+
+# Validate the `items` frame cier_contaminate() plants into. It needs the response range on
+# every item, because that is what a mechanism writes inside, and `scale` only to report the
+# per-scale realised extent -- so an unlabelled battery is contaminable and simply cannot say
+# which scales the damage landed on. Keying is deliberately NOT read: contamination is
+# applied to raw categories, and a frame that declares reverse-keyed items must give the same
+# result as one that does not. Returns list(min, max, scales).
+check_items_contaminate <- function(items, n_items, arg = "items",
+                                    call = rlang::caller_env()) {
+  check_items_frame(items, n_items, arg, call)
+  minimum <- check_items_min_personfit(items, n_items, arg, call)
+  maximum <- check_items_max_personfit(items, minimum, arg, call)
+  list(min = minimum, max = maximum,
+       scales = prepare_scale_map(items, TRUE, n_items))
 }
 
 # `max` for the person-fit (Gnormed) bridge: required on EVERY item (finite whole,

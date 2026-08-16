@@ -204,14 +204,25 @@ design_scores_from_record <- function(scores, n, call) {
 #' **The realised layout, as two numbers rather than a label.** `$design$layout_interleaving`
 #' is the mean over respondents of `(runs - K) / (J - K)`, `runs` being the contiguous scale
 #' runs in that respondent's presented order. It is exactly 0 when the `K` scales were
-#' presented as `K` blocks, exactly 1 when no two adjacent presented items shared a scale
-#' (a fixed rotation), and `1 - 1/K` under randomisation -- so a fixed rotation scores
-#' *above* randomising, and any ordered label would rank the two the wrong way round.
+#' presented as `K` blocks, and a fixed rotation scores *above* randomising, so any ordered
+#' label would rank the two the wrong way round. Its two reference points are computed for
+#' your own scale lengths rather than quoted: `$design$layout_randomised` is what a random
+#' presentation expects and `$design$layout_maximum` the most any layout of these scales
+#' attains, which is below 1 wherever one scale holds more than half the items. Where the
+#' recorded positions show the scales confined to separate blocks the randomisation point is
+#' taken within them (`$design$layout_blocks`), since scales in different blocks can never be
+#' adjacent; on a fixed order it is the unconstrained value, and reads as a counterfactual
+#' rather than as a null your data failed.
+#'
 #' `$design$layout_e_share` is `E[e_s]`, the share of each scale a careless span is expected
-#' to corrupt under an onset uniform over the administered sequence; the assumption it is
-#' exact under is on `$design$layout_onset`. The two are not monotone in each other. Both are
-#' `NA` with the reason on `$design$layout_reason` where the order was lost, and both are
-#' taken on the covered sub-block where coverage is partial.
+#' to corrupt under an onset uniform over each respondent's positions up to their last scored
+#' one; the assumption it is exact under is on `$design$layout_onset`. The two statistics are
+#' not monotone in each other. Both are `NA` with the reason on `$design$layout_reason` where
+#' the order was lost. Where coverage is partial they part company: interleaving is taken on
+#' the covered sub-block and labelled with it, being a shape statistic of that block, while
+#' `E[e_s]` is **withheld** with its own reason on `$design$layout_e_share_reason`, because
+#' its denominator is the last scored position and the columns recording none put that out of
+#' reach.
 #'
 #' **`$indices`: computable or not, with a reason.** One row per index. `computable` is
 #' `FALSE` for five kinds of obstacle, told apart by `cause`, because they are fixed
@@ -294,8 +305,12 @@ design_scores_from_record <- function(scores, n, call) {
 #'   `n` x `k` integer matrix gives one order per respondent, `[i, j]` being where
 #'   respondent `i` saw column `j`. A named vector or matrix is matched to the response
 #'   columns by name and padded, so an export covering only some items needs no filling in.
-#'   A list either carries `position` (with an optional `length`, the administered sequence
-#'   length) or builds an order from `rule`: `"columns"`, `"blocked"`, `"rotate"` or
+#'   Any of these -- and the `order` column on `items` -- may declare the administered
+#'   sequence length as an `admin_length` attribute. Declare it whenever slots after your
+#'   last recorded position were administered: without it the length is inferred from the
+#'   largest position recorded, which is a lower bound rather than the length.
+#'   A list either carries `position` (with an optional `length`, the same declaration) or
+#'   builds an order from `rule`: `"columns"`, `"blocked"`, `"rotate"` or
 #'   `"permute"`, with `per = "sample"` or `"respondent"`, an optional `blocks` grouping
 #'   permuted inside, and an optional `seed`. Declaring anything alongside an `order` column
 #'   is a contradiction, and a typed error.
@@ -637,39 +652,68 @@ design_decode_lines <- function(x, dg, show = 6L) {
 # The realised layout, as two numbers against reference points computed for THIS design.
 # Never a category name: a fixed rotation interleaves above randomisation, so any ordered
 # label inverts the recommendation the corpus actually earns -- interleave with a fixed
-# rotation, which spreads more than randomising and needs no order recording at all.
+# rotation, which spreads more than randomising and needs no order recording at all. Never a
+# literal either: both reference points depend on the scale lengths, so a quoted constant
+# reports a design sitting exactly on its own expectation as one that failed to randomise.
 design_layout_lines <- function(dg, covered = dg$k) {
   if (is.na(dg$layout_interleaving)) {
     return(if (!is.na(dg$layout_reason)) {
       design_wrap(sprintf("Layout: not reported -- %s.", dg$layout_reason))
     })
   }
-  shares <- dg$layout_e_share[!is.na(dg$layout_e_share)]
-  low <- names(shares)[which.min(shares)]
-  high <- names(shares)[which.max(shares)]
-  # Labelled wherever it was taken on less than the whole design, because a figure over a
-  # sub-block is a reading of that sub-block and not of the questionnaire.
-  scope <- if (covered < dg$k || dg$layout_rows < dg$n) {
-    sprintf(" Taken over the %d item%s with a recorded position and the %d respondent%s
-             recording all of them.",
-            covered, if (covered == 1L) "" else "s", dg$layout_rows,
-            if (dg$layout_rows == 1L) "" else "s")
+  c(
+    design_wrap(sprintf(
+      "Layout: interleaving %.3f. Computed for these %d scales: 0.000 with each presented
+       as one contiguous block, %.3f the most any layout of them attains, and %.3f under
+       randomisation%s.",
+      dg$layout_interleaving, dg$layout_scales, dg$layout_maximum, dg$layout_randomised,
+      design_reference_note(dg)
+    )),
+    design_e_share_line(dg),
+    # The scope is its own sentence and not a clause on the first line, because it labels
+    # whatever was reported above: a figure over a sub-block is a reading of that sub-block
+    # and not of the questionnaire, and that is as true of the second statistic as the first.
+    if (covered < dg$k || dg$layout_rows < dg$n) {
+      design_wrap(sprintf("Taken over the %d item%s with a recorded position and the %d
+                           respondent%s recording all of them.",
+                          covered, if (covered == 1L) "" else "s", dg$layout_rows,
+                          if (dg$layout_rows == 1L) "" else "s"))
+    }
+  )
+}
+
+# Which reading the randomisation point is. Within recovered blocks it is the null this
+# design could actually produce; on a fixed order there is no randomisation to have been
+# constrained, so it is the counterfactual a caller weighing a layout change is after.
+design_reference_note <- function(dg) {
+  if (!is.na(dg$layout_blocks) && dg$layout_blocks > 1L) {
+    sprintf(" within the %d position blocks this order shows, since scales in different
+             blocks are never adjacent", dg$layout_blocks)
+  } else if (identical(dg$order_mode, "fixed")) {
+    " -- a counterfactual for this design, which randomised nothing"
   } else {
     ""
   }
-  c(
-    design_wrap(sprintf(
-      "Layout: interleaving %.3f. At %d scales the reference points are 0.000 for each
-       scale presented as one contiguous block, 1.000 for a fixed rotation through the
-       scales, and %.3f for randomised presentation.%s",
-      dg$layout_interleaving, dg$layout_scales, 1 - 1 / dg$layout_scales, scope
-    )),
-    design_wrap(sprintf(
-      "Expected share corrupted by a careless span, per scale: %.3f (%s) to %.3f (%s), a
-       %.1f-fold spread, under an onset %s.",
-      min(shares), low, max(shares), high, max(shares) / min(shares), dg$layout_onset
-    ))
-  )
+}
+
+# E[e_s] as a range over the scales, or the reason it has no form at this resolution. It is
+# withheld rather than approximated where whole columns record no position: its denominator
+# is the last scored position, which those columns put out of reach, so the figure would be
+# an endpoint of a bound printed as if it were identified.
+design_e_share_line <- function(dg) {
+  shares <- dg$layout_e_share[!is.na(dg$layout_e_share)]
+  if (length(shares) == 0L) {
+    return(if (!is.na(dg$layout_e_share_reason)) {
+      design_wrap(sprintf("Expected share corrupted by a careless span: not reported -- %s.",
+                          dg$layout_e_share_reason))
+    })
+  }
+  design_wrap(sprintf(
+    "Expected share corrupted by a careless span, per scale: %.3f (%s) to %.3f (%s), a
+     %.1f-fold spread, under an onset %s.",
+    min(shares), names(shares)[which.min(shares)], max(shares),
+    names(shares)[which.max(shares)], max(shares) / min(shares), dg$layout_onset
+  ))
 }
 
 design_missing_lines <- function(dg) {

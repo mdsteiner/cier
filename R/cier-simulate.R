@@ -9,35 +9,37 @@ sim_default_patterns <- function() {
   stats::setNames(rep(1 / 8, 8L), sim_pattern_names())
 }
 
-# Validate the per-pattern knob list: a named list whose names subset the active patterns,
-# each entry a list. Catches typos that would otherwise plant nothing silently.
-sim_check_pattern_params <- function(pattern_params, patterns, call) {
+# Validate a per-pattern knob list: a named list whose names subset `allowed`, each entry a
+# list. Catches typos that would otherwise plant nothing silently. Shared with
+# cier_contaminate(), whose mechanisms are the same content producers under `mechanism_params`
+# -- so `arg` names whichever the caller wrote.
+sim_check_pattern_params <- function(pattern_params, allowed, arg = "pattern_params",
+                                     call = rlang::caller_env()) {
   if (!is.list(pattern_params)) {
     cier_abort("cier_error_input",
-               "{.arg pattern_params} must be a list.",
-               data = list(arg = "pattern_params"), call = call)
+               "{.arg {arg}} must be a list.",
+               data = list(arg = arg), call = call)
   }
   if (length(pattern_params) == 0L) {
     return(invisible(NULL))
   }
   nms <- names(pattern_params)
-  check_unique_names(nms, "pattern_params", call)
-  reject_unknown_keys(nms, names(patterns), "pattern_params",
-                      "pattern_params name", call)
+  check_unique_names(nms, arg, call)
+  reject_unknown_keys(nms, allowed, arg, paste(arg, "name"), call)
   knob_names <- sim_pattern_knob_names()
   for (nm in nms) {
     knobs <- pattern_params[[nm]]
     if (!is.list(knobs)) {
       cier_abort(
         "cier_error_input",
-        "{.arg pattern_params${nm}} must be a named list of knobs.",
-        data = list(arg = "pattern_params", observed = nm), call = call
+        "{.arg {arg}${nm}} must be a named list of knobs.",
+        data = list(arg = arg, observed = nm), call = call
       )
     }
     if (length(knobs) > 0L) {
-      check_unique_names(names(knobs), paste0("pattern_params$", nm), call)
+      check_unique_names(names(knobs), paste0(arg, "$", nm), call)
       reject_unknown_keys(names(knobs), knob_names[[nm]],
-                          paste0("pattern_params$", nm), "knob", call)
+                          paste0(arg, "$", nm), "knob", call)
     }
   }
   invisible(NULL)
@@ -283,7 +285,7 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
     patterns <- sim_default_patterns()
   }
   patterns <- sim_validate_patterns(patterns, call)
-  sim_check_pattern_params(pattern_params, patterns, call)
+  sim_check_pattern_params(pattern_params, names(patterns), call = call)
   sim_validate_scalars(prop_partial, prop_temporary, onset_window, p, n_checks,
                        p_fail_careless, p_fail_attentive, call)
   resolved_timing <- sim_resolve_timing(timing, call)

@@ -51,12 +51,13 @@
           presentation was randomised and you did not record it, declare `order =
           "lost"`: scoring the stored column order then counts runs no respondent
           saw.
-        Layout: interleaving 0.000. At 4 scales the reference points are 0.000 for
-          each scale presented as one contiguous block, 1.000 for a fixed rotation
-          through the scales, and 0.750 for randomised presentation.
+        Layout: interleaving 0.000. Computed for these 4 scales: 0.000 with each
+          presented as one contiguous block, 1.000 the most any layout of them
+          attains, and 0.750 under randomisation -- a counterfactual for this design,
+          which randomised nothing.
         Expected share corrupted by a careless span, per scale: 0.136 (A) to 0.886
-          (D), a 6.5-fold spread, under an onset uniform over the administered
-          sequence (1..44).
+          (D), a 6.5-fold spread, under an onset uniform over positions 1..44, up to
+          the last scored item.
         Missing responses: none.
       
       Mixed response formats, by index:
@@ -115,12 +116,13 @@
           presentation was randomised and you did not record it, declare `order =
           "lost"`: scoring the stored column order then counts runs no respondent
           saw.
-        Layout: interleaving 0.974. At 5 scales the reference points are 0.000 for
-          each scale presented as one contiguous block, 1.000 for a fixed rotation
-          through the scales, and 0.800 for randomised presentation.
+        Layout: interleaving 0.974. Computed for these 5 scales: 0.000 with each
+          presented as one contiguous block, 1.000 the most any layout of them
+          attains, and 0.798 under randomisation -- a counterfactual for this design,
+          which randomised nothing.
         Expected share corrupted by a careless span, per scale: 0.420 (EX) to 0.602
-          (OP), a 1.4-fold spread, under an onset uniform over the administered
-          sequence (1..44).
+          (OP), a 1.4-fold spread, under an onset uniform over positions 1..44, up to
+          the last scored item.
         Missing responses: none.
       
 
@@ -284,12 +286,12 @@
         The columns are NOT in that order. cier scores the sequence it derives from
           the order, so cier_longstring, cier_autocorrelation and cier_lazr read it
           rather than the columns.
-        Layout: interleaving 0.974. At 5 scales the reference points are 0.000 for
-          each scale presented as one contiguous block, 1.000 for a fixed rotation
-          through the scales, and 0.800 for randomised presentation.
+        Layout: interleaving 0.974. Computed for these 5 scales: 0.000 with each
+          presented as one contiguous block, 1.000 the most any layout of them
+          attains, and 0.798 under randomisation.
         Expected share corrupted by a careless span, per scale: 0.420 (OP) to 0.602
-          (EX), a 1.4-fold spread, under an onset uniform over the administered
-          sequence (1..44).
+          (EX), a 1.4-fold spread, under an onset uniform over positions 1..44, up to
+          the last scored item.
         Respondent 1 saw, in order: v_BFI_OP10, v_BFI_CON9_R, v_BFI_AG9, v_BFI_OP9_R,
           v_BFI_OP8, v_BFI_NEU9, ... (44 items). If that is not the sequence they
           saw, `order` is transposed -- each entry is read as the POSITION its item

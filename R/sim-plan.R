@@ -102,6 +102,10 @@ sim_draw_speeded <- function(careless, pattern, prop_speeded) {
 # Inclusive careless span [onset, offset] per row, by extent: full = [1, p];
 # partial = [onset in window, p]; temporary = [onset, offset] with offset <= p - 1 so
 # at least one recovery column follows.
+#
+# The generator's own draw, and no longer the contamination layer's: one onset bound for
+# the whole sample is what this takes, and there the bound is the respondent's last scored
+# position.
 sim_draw_spans <- function(extents, lo, hi, p) {
   n <- length(extents)
   onset <- integer(n)

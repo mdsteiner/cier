@@ -195,7 +195,10 @@ design_record <- function(responses, items, frame, scales, order, keyed_reason) 
     order_length = order$length, order_provenance = order$provenance,
     order_matches_columns = order_matches_columns(order, k),
     layout_interleaving = layout$interleaving, layout_scales = layout$scales,
+    layout_randomised = layout$randomised, layout_maximum = layout$maximum,
+    layout_blocks = layout$blocks,
     layout_e_share = layout$e_share, layout_onset = layout$onset,
+    layout_e_share_reason = layout$e_share_reason,
     layout_rows = layout$rows, layout_reason = layout$reason,
     # The smallest review budget this n can cut, exactly: a percentile needs
     # ceiling(1 / share) finite scores, and ceiling(x) <= n is x <= n for whole n.

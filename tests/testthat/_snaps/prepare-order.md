@@ -49,12 +49,13 @@
           presentation was randomised and you did not record it, declare `order =
           "lost"`: scoring the stored column order then counts runs no respondent
           saw.
-        Layout: interleaving 0.000. At 4 scales the reference points are 0.000 for
-          each scale presented as one contiguous block, 1.000 for a fixed rotation
-          through the scales, and 0.750 for randomised presentation.
+        Layout: interleaving 0.000. Computed for these 4 scales: 0.000 with each
+          presented as one contiguous block, 1.000 the most any layout of them
+          attains, and 0.750 under randomisation -- a counterfactual for this design,
+          which randomised nothing.
         Expected share corrupted by a careless span, per scale: 0.150 (A) to 0.900
-          (D), a 6.0-fold spread, under an onset uniform over the administered
-          sequence (1..20).
+          (D), a 6.0-fold spread, under an onset uniform over positions 1..20, up to
+          the last scored item.
         Missing responses: none.
       
 
@@ -109,14 +110,15 @@
           respondents are missing a position the rest of the sample records, so
           cier_longstring, cier_autocorrelation and cier_lazr abstain for them and
           for nobody else.
-        Layout: interleaving 0.000. At 3 scales the reference points are 0.000 for
-          each scale presented as one contiguous block, 1.000 for a fixed rotation
-          through the scales, and 0.667 for randomised presentation. Taken over the
-          15 items with a recorded position and the 38 respondents recording all of
-          them.
-        Expected share corrupted by a careless span, per scale: 0.136 (A) to 0.655
-          (C), a 4.8-fold spread, under an onset uniform over the administered
-          sequence (1..22).
+        Layout: interleaving 0.000. Computed for these 3 scales: 0.000 with each
+          presented as one contiguous block, 1.000 the most any layout of them
+          attains, and 0.000 under randomisation within the 3 position blocks this
+          order shows, since scales in different blocks are never adjacent.
+        Expected share corrupted by a careless span: not reported -- E[e_s] is
+          bounded rather than identified where whole columns record no position,
+          since its denominator is the last scored position.
+        Taken over the 15 items with a recorded position and the 38 respondents
+          recording all of them.
         Respondent 1 saw, in order: q1, q2, q4, q5, q6, q7, ... (14 items). If that
           is not the sequence they saw, `order` is transposed -- each entry is read
           as the POSITION its item was shown at, not as the item shown at that

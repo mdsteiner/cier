@@ -15,8 +15,16 @@
 # form and a search is a result; agreement between two spellings of the same closed form is
 # not.
 #
-# ONE ORACLE HERE WAS RE-DERIVED RATHER THAN KEPT, under the definitional-change exception
-# and not because it disagreed with the implementation. `ref_presentation()` transcribed a
+# TWO ORACLES HERE WERE RE-DERIVED RATHER THAN KEPT, under the definitional-change exception
+# and neither because it disagreed with the implementation.
+#
+# `ref_e_share()` averaged over every onset in 1..L, the whole administered sequence. The
+# onset is conditioned on a scored item remaining -- one landing past the last scored
+# position corrupts nothing at all, so it is not a contamination that a detector could miss
+# but one that never happened -- so the support is t_max, that respondent's last scored
+# position. The definition moved first, on its own grounds; the oracle followed.
+#
+# `ref_presentation()` transcribed a
 # SINGLE COLUMN PERMUTATION for the whole data set -- `order(items$order)`, the inverse
 # orientation of the column it read. Presentation is randomised per person on most real
 # instruments and recorded per person wherever it is recorded at all, so one order for the
@@ -127,14 +135,36 @@ ref_interleaving <- function(position, labels, len) {
   }, numeric(1L)))
 }
 
-# E[e_s] by averaging over EVERY onset in 1..L rather than by the closed form
-# `mean(position) / L` the production code uses. Exact agreement is the evidence that the
-# closed form's uniform-onset assumption is the one it claims to be exact under.
-ref_e_share <- function(position, cols, len) {
+# E[e_s] by averaging over EVERY onset the draw can take -- 1..t_max, respondent by
+# respondent -- rather than by the closed form `mean(position) / t_max` the production code
+# uses. Exact agreement is the evidence that the closed form's uniform-onset assumption is
+# the one it claims to be exact under.
+ref_e_share <- function(position, cols) {
   p <- if (is.matrix(position)) position else matrix(position, nrow = 1L)
   mean(vapply(seq_len(nrow(p)), function(i) {
-    mean(vapply(seq_len(len), function(onset) mean(p[i, cols] >= onset), numeric(1L)))
+    t_max <- max(p[i, ], na.rm = TRUE)
+    mean(vapply(seq_len(t_max), function(onset) mean(p[i, cols] >= onset), numeric(1L)))
   }, numeric(1L)))
+}
+
+# The interleaving figure a uniformly random presentation expects, by DRAWING permutations
+# and counting their runs rather than by the closed form 1 - (S/J - 1)/(J - K). A simulated
+# expectation against an exact one is evidence; two spellings of the same closed form are
+# not. `sizes` is one item count per scale, `blocks` one block label per scale -- scales in
+# different blocks are never adjacent, so each block is permuted within itself.
+ref_randomisation_reference <- function(sizes, blocks = rep(1L, length(sizes)),
+                                        draws = 4000L) {
+  labels <- rep(seq_along(sizes), sizes)
+  n_items <- sum(sizes)
+  n_scales <- length(sizes)
+  runs <- vapply(seq_len(draws), function(i) {
+    presented <- unlist(lapply(unique(blocks), function(b) {
+      inside <- labels[blocks[labels] == b]
+      inside[sample.int(length(inside))]
+    }), use.names = FALSE)
+    length(rle(presented)$lengths)
+  }, numeric(1L))
+  (mean(runs) - n_scales) / (n_items - n_scales)
 }
 
 # Whether a `share` resolves at this n, from the DEFINITION rather than from a count: a

@@ -290,7 +290,81 @@ test_that("the interleaving figure hits its reference points exactly", {
                            order = list(rule = "permute", per = "respondent",
                                         blocks = rep(1L, k), seed = 4L))
     expect_equal(random$design$layout_interleaving, 1 - 1 / scales, tolerance = 0.08)
+    expect_equal(random$design$layout_randomised, 1 - 1 / scales)
   }
+})
+
+test_that("the interleaving reference points are computed, never the two literals", {
+  # Both literals are wrong in general and each fails in the direction that misreads a
+  # design. On unequal scales 1 - 1/K over-states what randomisation gives, so a data set
+  # sitting exactly on its own expectation reads as retaining residual blocking; and a fixed
+  # rotation cannot reach 1 where one scale holds more than half the items.
+  responses <- ord_responses()
+  dominant <- data.frame(scale = c(rep("A", 11L), rep(c("B", "C", "D"), each = 3L)),
+                         max = 5L, stringsAsFactors = FALSE)
+  prepared <- cier_prepare(responses, dominant)
+  # S = 11^2 + 3*3^2 = 148, J = 20, K = 4: 1 - (148/20 - 1)/16.
+  expect_equal(prepared$design$layout_randomised, 0.6)
+  expect_false(isTRUE(all.equal(prepared$design$layout_randomised, 1 - 1 / 4)))
+  # (2 * (20 - 11) + 1 - 4) / (20 - 4), since the 11-item scale must run on alone.
+  expect_equal(prepared$design$layout_maximum, 0.9375)
+  expect_lt(cier_prepare(responses, dominant,
+                         order = list(rule = "rotate"))$design$layout_interleaving, 1)
+  # Against a simulated expectation rather than a second spelling of the closed form.
+  expect_equal(prepared$design$layout_randomised,
+               withr::with_seed(4L, ref_randomisation_reference(c(11L, 3L, 3L, 3L))),
+               tolerance = 0.02)
+  # Equal-length scales are the special case the literal describes, and there it holds.
+  equal <- cier_prepare(responses, ord_items())
+  expect_equal(equal$design$layout_randomised, 1 - 1 / 4)
+  expect_identical(equal$design$layout_maximum, 1)
+})
+
+test_that("randomisation within blocks is the reference the recorded order earns", {
+  # Where the scales occupy disjoint position spans they can never be adjacent, so the
+  # unconstrained expectation is a null the design could not have met. Quoting it would
+  # report the only value that design can produce as a failure to randomise.
+  responses <- ord_responses()
+  items <- ord_items(20L, 2L)
+  within <- withr::with_seed(5L, t(vapply(seq_len(40L), function(i) {
+    c(sample.int(10L), 10L + sample.int(10L))
+  }, integer(20L))))
+  prepared <- cier_prepare(responses, items, order = within)
+  expect_identical(prepared$design$layout_blocks, 2L)
+  expect_equal(prepared$design$layout_randomised, 0)
+  expect_equal(prepared$design$layout_interleaving, 0)
+  # Randomised across all 20 items instead, the same two scales recover the unconstrained
+  # reference -- one block, because every scale's span is then the whole sequence.
+  across <- cier_prepare(responses, items,
+                         order = list(rule = "permute", per = "respondent", seed = 6L))
+  expect_identical(across$design$layout_blocks, 1L)
+  expect_equal(across$design$layout_randomised, 1 - 1 / 2)
+  # A fixed order records no randomisation to have been constrained, so there are no blocks
+  # to recover from it and the reference is the design counterfactual.
+  expect_identical(cier_prepare(responses, items)$design$layout_blocks, 1L)
+})
+
+test_that("E[e_s] divides by each respondent's last scored position, not by L", {
+  # t_max is the respondent's own, so the ratio is taken per respondent and then averaged.
+  # Two respondents saw the four items in slots 1..4 and two in slots 3..6, which makes
+  # mean-of-ratios, ratio-of-means and the old mean(position)/L three different numbers.
+  responses <- ord_responses(n = 4L, k = 4L)
+  items <- data.frame(scale = c("A", "A", "B", "B"), max = 5L, stringsAsFactors = FALSE)
+  mask <- rbind(c(1L, 2L, 3L, 4L), c(1L, 2L, 3L, 4L),
+                c(3L, 4L, 5L, 6L), c(3L, 4L, 5L, 6L))
+  prepared <- cier_prepare(responses, items, order = mask)
+  expect_identical(prepared$order$length, 6L)
+  expect_equal(prepared$design$layout_e_share[["A"]],
+               mean(c(1.5 / 4, 1.5 / 4, 3.5 / 6, 3.5 / 6)))
+  expect_equal(prepared$design$layout_e_share[["B"]],
+               mean(c(3.5 / 4, 3.5 / 4, 5.5 / 6, 5.5 / 6)))
+  # Not the ratio of the means, and not the administered length underneath.
+  expect_false(isTRUE(all.equal(prepared$design$layout_e_share[["A"]],
+                                mean(c(1.5, 1.5, 3.5, 3.5)) / mean(c(4, 4, 6, 6)))))
+  expect_false(isTRUE(all.equal(prepared$design$layout_e_share[["A"]],
+                                mean(c(1.5, 1.5, 3.5, 3.5)) / 6)))
+  expect_identical(prepared$design$layout_onset,
+                   "uniform over each respondent's positions up to their own last scored item")
 })
 
 test_that("both layout statistics agree with the oracle's second derivation", {
@@ -311,14 +385,16 @@ test_that("both layout statistics agree with the oracle's second derivation", {
     len <- prepared$order$length
     expect_equal(prepared$design$layout_interleaving,
                  ref_interleaving(position, labels, len), info = nm)
-    # E[e_s] in closed form against the oracle's average over EVERY onset. Exact, which is
-    # the evidence that the uniform-onset assumption is the one it is exact under.
+    # E[e_s] in closed form against the oracle's average over EVERY onset the draw can
+    # take. Exact, which is the evidence that the uniform-onset assumption is the one it is
+    # exact under.
     for (s in names(scales)) {
       expect_equal(prepared$design$layout_e_share[[s]],
-                   ref_e_share(position, scales[[s]], len), info = paste(nm, s))
+                   ref_e_share(position, scales[[s]]), info = paste(nm, s))
     }
     expect_identical(prepared$design$layout_onset,
-                     sprintf("uniform over the administered sequence (1..%d)", len))
+                     sprintf("uniform over positions 1..%d, up to the last scored item",
+                             len))
   }
 })
 
@@ -369,6 +445,74 @@ test_that("partial coverage is scoped and labelled, never a fall-back", {
   keep <- prepared$order$position[5:40, , drop = FALSE]
   expect_equal(prepared$design$layout_interleaving,
                ref_interleaving(keep, labels, prepared$order$length))
+})
+
+test_that("partial coverage withholds E[e_s] rather than printing a bound as a point", {
+  # The two statistics part company here, and the reason is not symmetry: interleaving is a
+  # SHAPE statistic of the covered sub-block, so it is legitimately taken on that block and
+  # labelled. E[e_s]'s denominator is the LAST SCORED POSITION, which lives outside it -- a
+  # column recording no position may have been administered anywhere after the largest one
+  # that does, so the quantity is bounded and not identified. A refusal, not an abstention:
+  # no number at all, and a reason.
+  responses <- ord_responses()
+  items <- ord_items()
+  mask <- matrix(rep(seq_len(20L), each = 40L), 40L, 20L)
+  mask[, c(5L, 6L)] <- NA
+  prepared <- cier_prepare(responses, items, order = mask)
+  expect_false(is.na(prepared$design$layout_interleaving))
+  expect_length(prepared$design$layout_e_share, 0L)
+  expect_match(prepared$design$layout_e_share_reason, "bounded rather than identified")
+  expect_true(is.na(prepared$design$layout_reason))
+  out <- capture.output(print(prepared))
+  expect_false(any(grepl("fold spread", out, fixed = TRUE)))
+  expect_true(any(grepl("Expected share corrupted by a careless span: not reported", out,
+                        fixed = TRUE)))
+  # A row-level gap alone is not this case: the respondents short of the rest are dropped
+  # from the figure, and for those retained every column carries a position, so t_max is the
+  # number rather than a bound.
+  holed <- matrix(rep(seq_len(20L), each = 40L), 40L, 20L)
+  holed[1:4, 9L] <- NA
+  rows_only <- cier_prepare(responses, items, order = holed)
+  expect_length(rows_only$design$layout_e_share, 4L)
+  expect_true(is.na(rows_only$design$layout_e_share_reason))
+})
+
+# ---- the administered length -------------------------------------------------
+
+test_that("every input form can declare the administered length", {
+  # L is the support the careless onset is drawn over, and it differs from the largest
+  # position observed exactly when the last slots are unrecorded -- which is when it matters
+  # most. Inference is the documented fallback and reports a LOWER BOUND, so every form that
+  # carries positions has to be able to state the length instead.
+  responses <- ord_responses()
+  items <- ord_items()
+  declared <- structure(seq_len(20L), admin_length = 26L)
+  expect_identical(cier_prepare(responses, items, order = declared)$order$length, 26L)
+  mask <- matrix(rep(seq_len(20L), each = 40L), 40L, 20L)
+  expect_identical(
+    cier_prepare(responses, items,
+                 order = structure(mask, admin_length = 26L))$order$length, 26L
+  )
+  carried <- items
+  carried$order <- structure(seq_len(20L), admin_length = 26L)
+  expect_identical(cier_prepare(responses, carried)$order$length, 26L)
+  # Inside a list spec the positions keep the declaration they arrived with, and the spec's
+  # own `length` wins where both are given -- so one object cannot mean two lengths.
+  expect_identical(cier_prepare(responses, items,
+                                order = list(position = declared))$order$length, 26L)
+  spec <- list(position = declared, length = 30L)
+  expect_identical(cier_prepare(responses, items, order = spec)$order$length, 30L)
+  # It is held to the contract the list spec's `length` is held to, and the declaration does
+  # not ride along on the positions -- one fact in two places is one the fingerprint could
+  # find disagreeing with itself.
+  expect_error(cier_prepare(responses, items,
+                            order = structure(seq_len(20L), admin_length = 19L)),
+               class = "cier_error_input")
+  expect_null(attr(cier_prepare(responses, items, order = declared)$order$position,
+                   "admin_length"))
+  # Absent, the fallback still reports at least k and at least the largest position seen.
+  expect_identical(cier_prepare(responses, items,
+                                order = replace(seq_len(20L), 3L, 25L))$order$length, 25L)
 })
 
 # ---- the generated orders ----------------------------------------------------

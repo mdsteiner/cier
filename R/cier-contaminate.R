@@ -1,0 +1,413 @@
+# The cier_contaminate() verb and the object it returns. The plan behind it is in
+# R/contaminate-plan.R and the truth container in R/contaminate-truth.R.
+#
+# TAKES ANY CLEAN MATRIX. Generated rows and real archived rows go through identical code,
+# which is what lets a simulated condition and its real-data twin be compared without also
+# comparing two code paths.
+#
+# WHAT THE PUBLIC OBJECT HOLDS, AND WHAT IT DELIBERATELY DOES NOT. `$responses`, `$order`
+# and `$items` are exactly the three inputs the scoring workflow consumes, so a contaminated
+# replicate flows straight back into it with nothing re-declared. Everything derived from
+# the clean copy -- the two cell masks, the realised extents, the damage block, the clean
+# copy itself -- is in the truth container and nothing on the workflow path refers to it.
+#
+# ARMS INSIDE THE CALL, REPLICATES OUTSIDE IT. `mechanism`, `extent` and `order` each take
+# more than one value, and the arms then share one clean copy, one careless set, one set of
+# onsets and one draw digest. Running them as N separate calls at one seed would make that
+# sharing true only by a reproducibility argument that any change in draw counts silently
+# breaks; running them in one call makes it structural.
+
+# The public object: the scoring workflow's three inputs, the per-arm copies of them, and
+# the truth container beside them. A one-arm call promotes that arm onto the object, so the
+# common case reads flat; a crossed call leaves `$responses` and `$order` empty, because
+# there is no single contaminated matrix to name.
+new_cier_contamination <- function(responses, order, items, arms, truth) {
+  structure(list(responses = responses, order = order, items = items, arms = arms,
+                 truth = truth),
+            class = "cier_contamination")
+}
+
+# The slot set IS the firewall claim, so it is checked on every object built rather than
+# only in a test of one construction: `$responses`, `$order` and `$items` are exactly what
+# the scoring workflow consumes, `$arms` repeats them per arm, and truth reaches the caller
+# only through `$truth`. A slot added beside them is the one way a truth quantity could
+# ride onto the handoff, and it fails here instead of shipping.
+validate_cier_contamination <- function(x, call = rlang::caller_env()) {
+  slots <- c("responses", "order", "items", "arms", "truth")
+  arm_slots <- c("responses", "order", "mechanism", "extent", "layout")
+  arms_ok <- length(x$arms) > 0L &&
+    all(vapply(x$arms, function(arm) identical(names(arm), arm_slots), logical(1L)))
+  if (!inherits(x, "cier_contamination") || !identical(names(x), slots) || !arms_ok) {
+    cier_abort(
+      "cier_error_input",
+      c("Invalid {.cls cier_contamination} object: the slot set changed.",
+        "i" = "The public half carries the responses, the administration order and the \\
+               items, and nothing else. Everything derived from the clean copy belongs \\
+               in the truth container."),
+      data = list(arg = "x"), call = call
+    )
+  }
+  # A flat object names one arm; a crossed one names none, because there is no single
+  # contaminated matrix. Anything else means the two shapes have come apart.
+  if (is.null(x$responses) != (length(x$arms) > 1L)) {
+    cier_abort(
+      "cier_error_input",
+      c("Invalid {.cls cier_contamination} object: the arm count and the flat slots \\
+         disagree.",
+        "i" = "One arm fills {.field $responses} and {.field $order}; more than one \\
+               leaves both empty and carries them per arm."),
+      data = list(arg = "x"), call = call
+    )
+  }
+  invisible(x)
+}
+
+# The only door to the truth container, and it raises rather than returning nothing when
+# the container is not there. A consumer that shrugged and returned NULL would let a
+# sensitivity figure be computed against an empty truth set and reported as a number.
+contamination_truth <- function(x, arg = "x", call = rlang::caller_env()) {
+  if (!inherits(x, "cier_contamination") || !inherits(x$truth, "cier_truth")) {
+    cier_abort(
+      c("cier_error_no_truth", "cier_error_input"),
+      c("{.arg {arg}} carries no contamination truth.",
+        "i" = "Truth comes from {.fn cier_contaminate} and travels only on the object \\
+               it returns. Nothing recovers it from the responses."),
+      data = list(arg = arg), call = call
+    )
+  }
+  x$truth
+}
+
+# ---- argument checking -------------------------------------------------------
+
+# A character vector of levels over an allowlist: at least one, no duplicates, all known.
+# Duplicates are refused rather than collapsed, since a repeated level is an arm asked for
+# twice and the caller means one of the two spellings to be something else.
+check_levels <- function(x, allowed, arg, call) {
+  if (!is.character(x) || length(x) == 0L || anyNA(x)) {
+    cier_abort(
+      "cier_error_input",
+      "{.arg {arg}} must be one or more of {.val {allowed}}.",
+      data = list(arg = arg, observed = x), call = call
+    )
+  }
+  if (anyDuplicated(x) > 0L) {
+    cier_abort(
+      "cier_error_input",
+      "{.arg {arg}} names {.val {unique(x[duplicated(x)])}} more than once.",
+      data = list(arg = arg, observed = x), call = call
+    )
+  }
+  reject_unknown_keys(x, allowed, arg, paste(arg, "level"), call)
+  x
+}
+
+# Crossed layouts must lay the same sequence out differently, not lay out different
+# sequences: the onset is one presented position shared by every arm, so it has to mean the
+# same thing in each.
+contaminate_check_lengths <- function(orders, call) {
+  lengths <- vapply(orders, function(order) as.integer(order$length), integer(1L))
+  if (length(unique(lengths)) > 1L) {
+    cier_abort(
+      "cier_error_input",
+      c("Crossed layouts must share one administered sequence length.",
+        "x" = "Got {.val {lengths}}.",
+        "i" = "The careless onset is one presented position, shared by every arm."),
+      data = list(arg = "order", observed = lengths), call = call
+    )
+  }
+  lengths[[1L]]
+}
+
+# ---- building an arm ---------------------------------------------------------
+
+# One arm: apply the mechanism over the cells its extent and layout select, then record what
+# it did. The mechanism draws on a substream keyed by its own id and the replicate, so the
+# same mechanism draws the same variates in every arm it appears in -- common random numbers
+# across layouts -- and adding or dropping a mechanism moves no other arm's draws.
+contaminate_arm <- function(row, clean, it, spine, positions, orders, params, shared,
+                            call) {
+  k <- ncol(clean)
+  pos <- positions[[row$layout]]
+  applied <- contaminate_applied(spine$careless, spine$onset, spine$offset,
+                                 pos$position, row$extent, dimnames(clean))
+  key <- sprintf("contaminate_mechanism:%s:%d", row$mechanism,
+                 as.integer(shared$replicate))
+  stream <- if (is.null(shared$seed)) NULL else derive_stream_seed(shared$seed, key)
+  affected <- which(rowSums(applied) > 0L)
+  contaminated <- with_local_seed(stream, function() {
+    contaminate_apply(clean, it, applied, affected, pos$position, row$mechanism,
+                      params[[row$mechanism]] %||% list(), call)
+  })
+  changed <- contaminate_changed(applied, clean, contaminated)
+  counts <- truth_counts(applied, changed)
+  e_scale <- truth_e_scale(applied, it$scales)
+  applied_by <- matrix(NA_character_, nrow(clean), k, dimnames = dimnames(clean))
+  applied_by[applied] <- row$mechanism
+  list(
+    public = list(responses = contaminated, order = orders[[row$layout]],
+                  mechanism = row$mechanism, extent = row$extent, layout = row$layout),
+    truth = list(mechanism = row$mechanism, extent = row$extent, layout = row$layout,
+                 order = orders[[row$layout]], applied = applied, changed = changed,
+                 applied_by = applied_by, e_person = truth_e_person(counts, k),
+                 e_scale = e_scale$value, e_scale_reason = e_scale$reason,
+                 selected = truth_selected(applied, counts, shared$baseline$collision),
+                 prevalence = truth_prevalence(counts, shared$target, nrow(clean), k),
+                 damage = truth_damage(shared$baseline, contaminated))
+  )
+}
+
+#' Plant careless responding in a clean response matrix
+#'
+#' Applies a careless-responding mechanism to a share of the respondents in any clean
+#' matrix -- generated rows or real archived rows -- and returns the contaminated data
+#' beside a container recording exactly which cells were touched and which of them actually
+#' changed. The contaminated data flows straight into the normal workflow:
+#' `cier_prepare(out$responses, items, order = out$order)`.
+#'
+#' @details
+#' **Two cell masks, and they are not the same set.** `$applied` records the cells the
+#' mechanism ran on; `$changed` records the cells whose value actually moved. A replacement
+#' that reproduces the response already there is careless behaviour that left no trace, and
+#' no response-pattern index can see it -- so `$changed` is the set to score a detector
+#' against, and `$applied` is the wider one. The gap is large on the peaked, floor-heavy
+#' items common in symptom instruments: a uniform replacement leaves a selected cell
+#' unchanged with probability `1/k`, a replacement drawn from the item's own marginal with
+#' probability `sum(p^2)`, which can approach one in two. `$selected` reports the realised
+#' counts and the realised per-item `sum(p^2)` so the gap is measured rather than assumed.
+#'
+#' **Raw responses, before any key reversal.** Reverse-keyed items are not reflected here
+#' and the result does not depend on whether `items` declares keying at all. Contaminating
+#' key-reversed data would make a straightliner's row vary across reverse-keyed items,
+#' which would make straightlining both undetectable and harmless by construction.
+#'
+#' **Extent and the administration order.** At `extent = "full"` every cell of a selected
+#' respondent is affected, so the order is inert. Under `extent = "sustained"` an onset is
+#' drawn uniformly over that respondent's presented positions **up to their last scored
+#' one**, and every item from there on is affected. The onset stops there because an onset
+#' past it would corrupt nothing at all -- a contamination that never happened rather than a
+#' careless respondent to detect -- and the planted share would quietly fall below
+#' `prevalence`. Where the sequence is exactly the scored items the realised per-person
+#' extent is then uniform on `1/k, ..., 1` with mean `(k + 1) / 2k`; where administered slots
+#' carry no scored column it is not, and `$e_person` reports what was realised. A
+#' per-respondent presentation order is a permutation of the same columns, so it moves which
+#' cells the run lands on -- and therefore which scales are damaged -- without changing how
+#' many. An item whose position nobody recorded is never inside a run, which shortens it;
+#' `$complete` says whether the order left any such gap.
+#'
+#' **Missing responses.** A mechanism writes into the cells its span covers whether or not a
+#' response was recorded there, so a missing cell inside a careless run becomes an observed
+#' one. That counts as a change, as does the reverse; missing to missing does not.
+#'
+#' **Crossed arms.** `mechanism`, `extent` and `order` each accept more than one value, and
+#' the arms then share one clean copy, one careless set, one set of onsets and one draw
+#' stream, so the contrast between them carries no Monte-Carlo noise. Mechanism arms apply
+#' their mechanism to exactly the same cells, so `$applied` is identical and only `$changed`
+#' moves -- which measures directly how much of a mechanism's work leaves no trace. Layout
+#' arms move which columns the run lands on, and therefore `$e_scale`.
+#'
+#' At `extent = "full"` the layout is inert for everything that depends on *which* cells were
+#' affected -- `$applied`, both realised extents, the corrupted presented positions and the
+#' selected-cell count all agree exactly across layout arms, which is a free check that the
+#' crossing is doing what it claims. It is not inert for the *values*: a mechanism runs along
+#' the presented sequence, so a layout that reorders the sequence hands a different item each
+#' step of the walk. Layout arms are byte-identical only where the mechanism writes one value
+#' along the whole run (`straightline`, `midpoint`); elsewhere each arm's row is a
+#' permutation of the same presented row. Realised values are never forced to agree -- a
+#' mechanism drawing from an item's own marginal necessarily draws different values through a
+#' different item.
+#'
+#' The full factorial of the three axes is not the intended use, and above `max_arms` it is
+#' a typed error rather than a silent allocation: cross one axis at a time against a
+#' reference level.
+#'
+#' **One call is one replicate.** Loop over `replicate` yourself, scoring and summarising
+#' each replicate before discarding its matrices. `replicate` enters the careless count --
+#' `floor(t*n*p) - floor((t-1)*n*p)` rather than a fixed rounding -- so realised prevalence
+#' converges to `prevalence` across replicates instead of rounding the same way every time.
+#' A call at a given `seed` and `replicate` reproduces bytewise.
+#'
+#' @param responses Clean responses: a numeric matrix or data frame, one row per respondent,
+#'   one column per item. Returned untouched in the truth container as the baseline.
+#' @param items Data frame describing the battery, one row per item: `max` (largest response
+#'   option, required), optionally `min` (default 1) and `scale` (needed for the per-scale
+#'   realised extent). Returned untouched as `$items`.
+#' @param prevalence Number in `[0, 1]` (default 0.2). Share of respondents made careless.
+#' @param mechanism One or more mechanism ids: `"random"`, `"straightline"`, `"midpoint"`,
+#'   `"extreme"`, `"diagonal"`, `"alternating"`, `"markov"`. More than one crosses them.
+#' @param mechanism_params Named list of per-mechanism knob lists, e.g.
+#'   `list(straightline = list(anchor = "value", value = 5))`. An unknown knob name is a
+#'   typed error. See [cier_simulate()] for the knobs each mechanism takes.
+#' @param extent One or both of `"full"` (every cell of a selected respondent) and
+#'   `"sustained"` (a drawn onset to the end of the presented sequence).
+#' @param order The administration order the careless run is planted in: `NULL` (default,
+#'   the stored column order), one position per item as a vector or an `n x k` matrix, a
+#'   list spec such as `list(rule = "blocked")`, or a `cier_data` whose order is reused. To
+#'   cross layouts, pass a named list of such arguments -- `list(blocked = list(rule =
+#'   "blocked"), rotate = list(rule = "rotate"))`. A list carrying any of the order settings
+#'   (`position`, `length`, `rule`, `per`, `blocks`, `seed`) is one order rather than a set.
+#'   `"lost"` is a typed error: a run cannot be planted in a sequence you decline to name.
+#' @param unrecorded_rows What to do with a respondent whose supplied order records fewer
+#'   positions than the rest of the sample, and who therefore cannot carry a sustained run
+#'   over their whole sequence: `"error"` (default) names them, `"exclude"` drops them from
+#'   the eligible pool before selection so the careless count is still met exactly. Neither
+#'   applies where every arm is at full extent, since the order is inert there. A column
+#'   *nobody* records is a different gap -- it shortens the run for everyone equally, and
+#'   shows up in the realised extent rather than being refused.
+#' @param replicate Positive whole number (default 1): which replicate this call produces.
+#' @param max_arms Positive whole number (default 16): the arm count above which a crossed
+#'   call is refused.
+#' @param seed Optional single whole number. Seeds the draws locally; the caller's RNG state
+#'   is restored and the same seed reproduces the object bytewise.
+#'
+#' @return A `cier_contamination` object: `$responses` (the contaminated matrix),
+#'   `$order` (the administration order it was planted in, ready for [cier_prepare()]),
+#'   `$items`, `$arms` (one entry per arm, each with its own `$responses`, `$order`,
+#'   `$mechanism`, `$extent` and `$layout`), and
+#'   `$truth` -- a `cier_truth` container holding the clean copy, the careless set, the
+#'   per-person onset, the `$applied` and `$changed` cell masks, the per-cell mechanism
+#'   identifier, the realised per-person and per-scale extents, the realised prevalences and
+#'   selection counts, the draw digest, and a descriptive clean-versus-contaminated `$damage`
+#'   block. On a crossed call `$responses` and `$order` are `NULL` and the arms carry them.
+#'
+#'   **The truth container is not an input to anything that scores.** Hand
+#'   `$responses`, `$items` and `$order` onward; keep the container to score the answers
+#'   against.
+#'
+#' @seealso [cier_simulate()] to generate a clean matrix first, [cier_prepare()] and
+#'   [cier_score()] for the workflow the result feeds.
+#' @export
+#' @examples
+#' items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
+#' clean <- matrix(sample.int(5L, 60L * 12L, replace = TRUE), 60L, 12L)
+#'
+#' out <- cier_contaminate(clean, items, prevalence = 0.2,
+#'                         mechanism = "straightline", extent = "sustained", seed = 1)
+#' out
+#'
+#' # The contaminated data flows straight into the workflow.
+#' scores <- cier_score(out$responses, out$items)
+#'
+#' # Score the answers against the cells that actually changed.
+#' truth <- out$truth
+#' careless <- rowSums(truth$changed) > 0L
+#' tapply(scores$value[, "cier_longstring"], careless, median)
+cier_contaminate <- function(responses, items, prevalence = 0.2,
+                             mechanism = "random", extent = "full",
+                             mechanism_params = list(), order = NULL,
+                             unrecorded_rows = c("error", "exclude"),
+                             replicate = 1L, max_arms = contaminate_max_arms(),
+                             seed = NULL) {
+  call <- rlang::current_env()
+  clean <- check_responses(responses, call = call)
+  n <- nrow(clean)
+  k <- ncol(clean)
+  it <- check_items_contaminate(items, k, call = call)
+  check_number(prevalence, "prevalence", lower = 0, upper = 1, call = call)
+  mechanism <- check_levels(mechanism, contaminate_mechanisms(), "mechanism", call)
+  extent <- check_levels(extent, contaminate_extents(), "extent", call)
+  sim_check_pattern_params(mechanism_params, mechanism, "mechanism_params", call = call)
+  unrecorded_rows <- check_choice(unrecorded_rows[1L], "unrecorded_rows",
+                                  c("error", "exclude"), call)
+  check_count(replicate, "replicate", call = call)
+  check_count(max_arms, "max_arms", call = call)
+  if (!is.null(seed)) {
+    check_int(seed, "seed", call = call)
+  }
+  specs <- contaminate_order_arms(order)
+  labels <- contaminate_order_labels(specs, items)
+  check_unique_names(labels, "order", call = call)
+  grid <- contaminate_grid(mechanism, extent, labels)
+  contaminate_check_arms(grid, n, k, max_arms, call)
+  # Everything an arm needs that does not vary between arms. Every summary the clean copy
+  # alone decides -- its item means and SDs, its item pair correlations, its marginal
+  # collision probabilities -- is taken once here rather than once per arm.
+  shared <- list(target = contaminate_target_count(n, prevalence, replicate),
+                 baseline = truth_baseline(clean), replicate = replicate, seed = seed)
+  built <- with_local_seed(seed, function() {
+    orders <- contaminate_orders(specs, labels, items, clean, seed, replicate, call)
+    len <- contaminate_check_lengths(orders, call)
+    pool <- contaminate_pool(orders, extent, unrecorded_rows, n, call)
+    positions <- lapply(orders, contaminate_positions, n = n, k = k)
+    spine <- contaminate_spine(n, pool, shared$target,
+                               contaminate_t_max(positions, n), len, call)
+    arms <- lapply(seq_len(nrow(grid)), function(i) {
+      contaminate_arm(grid[i, ], clean, it, spine, positions, orders, mechanism_params,
+                      shared, call)
+    })
+    names(arms) <- grid$arm
+    list(spine = spine, positions = positions, arms = arms, len = len)
+  })
+  contamination_assemble(clean, it, items, grid, built, shared, call)
+}
+
+# Put the two halves together: the public arms, and the truth container the spine and the
+# per-arm truth records go into.
+contamination_assemble <- function(clean, it, items, grid, built, shared, call) {
+  spine <- built$spine
+  arms <- lapply(built$arms, `[[`, "public")
+  truth_arms <- lapply(built$arms, `[[`, "truth")
+  complete <- all(vapply(built$positions, `[[`, logical(1L), "complete"))
+  truth <- new_cier_truth(
+    list(clean = clean, careless = spine$careless, onset = spine$onset,
+         offset = spine$offset, length = built$len, complete = complete,
+         selection = list(rule = "uniform", target = shared$target,
+                          realised = length(spine$rows), anchor = NULL),
+         rows = list(n = nrow(clean), source = "self", aligned = TRUE),
+         scales = it$scales,
+         digest = contaminate_digest(spine, built$len, shared$replicate),
+         replicate = as.integer(shared$replicate), seed = shared$seed, grid = grid),
+    truth_arms
+  )
+  validate_cier_truth(truth, call = call)
+  single <- length(arms) == 1L
+  out <- new_cier_contamination(
+    responses = if (single) arms[[1L]]$responses,
+    order = if (single) arms[[1L]]$order,
+    items = items, arms = arms, truth = truth
+  )
+  validate_cier_contamination(out, call = call)
+  out
+}
+
+# ---- printing ----------------------------------------------------------------
+
+#' Print a contaminated data set
+#'
+#' Summarizes what [cier_contaminate()] returned: the arms, the planted share, and where
+#' the truth container sits.
+#'
+#' @param x A `cier_contamination` object from [cier_contaminate()].
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @export
+print.cier_contamination <- function(x, ...) {
+  truth <- contamination_truth(x)
+  n <- length(truth$careless)
+  k <- ncol(truth$clean)
+  n_careless <- sum(truth$careless)
+  pct <- sprintf("%.1f", round(100 * n_careless / n, 1))
+  grid <- truth$grid
+  n_arms <- nrow(grid)
+  shape <- if (is.null(x$responses)) {
+    "$arms carries one $responses and $order per arm."
+  } else {
+    "$responses and $order feed cier_prepare() directly."
+  }
+  lines <- cli::cli_format_method({
+    cli::cli_rule(left = "cier_contaminate")
+    cli::cli_text("Respondents: {n} x {k} items -- {n_careless} made careless \\
+                   ({pct}%), replicate {truth$replicate}.")
+    cli::cli_text("Mechanisms: {.val {unique(grid$mechanism)}}; \\
+                   extent: {.val {unique(grid$extent)}}; \\
+                   layouts: {.val {unique(grid$layout)}}.")
+    cli::cli_text("Arms: {n_arms}. {shape}")
+    cli::cli_text("Truth: $truth -- the clean copy, the cell masks, the realised \\
+                   extents and the damage block.")
+    cli::cli_text("Simulated carelessness is more stylized than the real thing; anchor \\
+                   accuracy claims to labelled data.")
+  })
+  cat(lines, sep = "\n")
+  cat("\n")
+  invisible(x)
+}
