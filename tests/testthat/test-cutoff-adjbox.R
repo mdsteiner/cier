@@ -141,7 +141,7 @@ test_that("a missing engine abstains, and only where the engine was needed", {
   expect_identical(adjbox_fence(c(1, 2, rep(5, 30L), 8, 9))$status, "zero_scale")
   expect_warning(res <- resolve_adjbox_cutoff(as.numeric(1:20)),
                  class = "cier_warning_insufficient_items")
-  expect_identical(res, NA_real_)
+  expect_identical(res$cutoff, NA_real_)
 })
 
 test_that("the registry declares the engine exactly where a selector has one", {
@@ -182,7 +182,7 @@ test_that("resolve_adjbox_cutoff warns with the declared status on each abstenti
   for (status in names(cases)) {
     expect_warning(res <- resolve_adjbox_cutoff(cases[[status]]),
                    class = "cier_warning_insufficient_items", info = status)
-    expect_identical(res, NA_real_, info = status)
+    expect_identical(res$cutoff, NA_real_, info = status)
     w <- tryCatch(resolve_adjbox_cutoff(cases[[status]]),
                   cier_warning_insufficient_items = function(w) w)
     expect_identical(cier_condition_data(w)$status, status)

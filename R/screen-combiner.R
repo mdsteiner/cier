@@ -1,34 +1,52 @@
-# The vote combiner: how per-index flags collapse into per-construct votes, and how those
-# votes become per-respondent evidence.
+# The combiner: how per-column flags fuse into COMPONENTS, and how a respondent's
+# components become one verdict. cier_flag() is the verb; this is the arithmetic behind
+# its `rule`.
 #
 # TWO INDICES THAT SEE THE SAME BEHAVIOUR ARE ONE PIECE OF EVIDENCE, however differently
 # they are computed. Indices sharing a vote group (the registry's `vote_group`, or a
-# caller's own map) collapse into one vote, which fires when any member flagged the
-# respondent. A construct the battery measures four times must not count as four.
+# caller's own map) fuse into one component, so a construct the battery measures four
+# times does not count as four. A component is a (vote group x scoring unit) pair: within
+# one scale, correlated indices are one piece of evidence; the same index on two scales is
+# two, because two item blocks are two observations.
 #
-# The collapse is deliberately lossy in one direction, so its eligibility twin carries
-# what it cannot: under the OR an abstaining member becomes FALSE, which makes "this vote
-# ran and did not fire" and "this vote never ran" the same cell. collapse_eligible() is
-# the only thing that tells them apart, and screen_evidence() is why it has to.
+# THE COLLAPSE IS A THREE-VALUED OR, and that is what keeps the doctrine intact one level
+# up. A component is POSITIVE when any member flagged; NEGATIVE only when every member
+# looked and cleared; UNRESOLVED when no member flagged and at least one could not
+# evaluate that respondent -- because a member that abstained might have flagged, and
+# reading its silence as "did not flag" is exactly the substitution `value = NA` forces
+# `flagged = NA` to prevent.
+#
+# THE DENOMINATOR NEVER SHRINKS. With M components, p positive and z unresolved, a
+# threshold of kappa gives 1 when p >= kappa (enough evidence whatever the unknowns are),
+# 0 when p + z < kappa (kappa is out of reach even if every unknown were positive), and
+# `?` otherwise. M is every component the record carries, never "the ones that worked":
+# the primary analysis maps `?` to not-flagged and reports the bounds under `?` -> 0 and
+# `?` -> 1, and a denominator that shrank with each respondent's own missingness would
+# make those bounds incomparable between two respondents.
 
-# A data.frame with `n` rows and no columns: the empty flag / vote table when no index
-# ran. Keeping the row count lets `rowSums()` yield one zero per respondent, and
-# `ncol == 0` signals "no agreement".
-empty_n_row_df <- function(n) {
-  as.data.frame(matrix(nrow = n, ncol = 0L))
+# What a (vote group, scoring unit) pair is called. The same `@` spelling a score column
+# uses, because it is the same distinction: a label with no unit is the whole instrument.
+component_key <- function(group, scale) {
+  as.character(ifelse(is.na(scale), group, paste0(group, "@", scale)))
 }
 
-# Resolve the method -> vote-group map over `selected`: `NULL` takes the registry,
-# otherwise a user map keyed by method id. Every selected method must be covered and
-# every name must be a registered id, so a typo cannot silently leave an index voting
-# on its own. Extra entries for methods that are not running are harmless.
-screen_resolve_vote_group <- function(vote_group, selected, call) {
-  specs <- cier_method_specs()
-  if (is.null(vote_group)) {
-    return(stats::setNames(specs$vote_group[match(selected, specs$method)], selected))
+# Each score column's component. `vote_group` is NULL for the registry's own grouping, or
+# a caller's map keyed by method id; every method in the record must be covered, so a typo
+# cannot silently leave an index voting alone. A column with no registered index (a bare
+# score vector) is its own component -- there is nothing to fuse it with.
+resolve_components <- function(vote_group, methods, call) {
+  labels <- if (is.null(vote_group)) {
+    specs <- cier_method_specs()
+    specs$vote_group[match(methods$method, specs$method)]
+  } else {
+    check_vote_group_map(vote_group, methods$method, call)
+    unname(vote_group[methods$method])
   }
-  if (!is.character(vote_group) || anyNA(vote_group) ||
-        any(!nzchar(vote_group))) {
+  component_key(ifelse(is.na(labels), methods$column, labels), methods$scale)
+}
+
+check_vote_group_map <- function(vote_group, used, call) {
+  if (!is.character(vote_group) || anyNA(vote_group) || any(!nzchar(vote_group))) {
     cier_abort(
       "cier_error_input",
       c("{.arg vote_group} must be a named character vector mapping method ids \\
@@ -40,105 +58,89 @@ screen_resolve_vote_group <- function(vote_group, selected, call) {
   }
   nms <- names(vote_group)
   check_unique_names(nms, "vote_group", call = call)
-  reject_unknown_keys(nms, specs$method, "vote_group", "method id", call = call)
-  uncovered <- setdiff(selected, nms)
+  reject_unknown_keys(nms, cier_method_specs()$method, "vote_group", "method id",
+                      call = call)
+  uncovered <- setdiff(stats::na.omit(used), nms)
   if (length(uncovered) > 0L) {
     cier_abort(
       "cier_error_input",
-      c("{.arg vote_group} does not cover every method being run: \\
+      c("{.arg vote_group} does not cover every method in the record: \\
          {.val {uncovered}}.",
-        "i" = "Give every selected method a group, even a group of its own."),
+        "i" = "Give every method a group, even a group of its own."),
       data = list(arg = "vote_group", observed = uncovered), call = call
     )
   }
-  vote_group[selected]
+  invisible(NULL)
 }
 
-# The methods that ran and share vote group `g`, in `vote_group` order. The one spelling
-# of vote-group membership: the collapse, the null rate and the dead-vote test all read it
-# from here, so a change to how groups are represented lands in one place.
-vote_members <- function(vote_group, g) {
-  names(vote_group)[vote_group == g]
+# Fuse the flag columns of each component into one three-valued column. Columns keep the
+# order of their first appearance, so the component table reads in the order the score
+# record does.
+collapse_components <- function(flag, component) {
+  groups <- unique(component)
+  out <- vapply(groups, function(g) {
+    members <- flag[, component == g, drop = FALSE]
+    fired <- rowSums(members, na.rm = TRUE) > 0L
+    # Kleene: TRUE wins outright, and an abstaining member leaves the rest undecided.
+    ifelse(fired, TRUE, ifelse(rowSums(is.na(members)) > 0L, NA, FALSE))
+  }, logical(nrow(flag)))
+  matrix(out, nrow = nrow(flag), dimnames = list(NULL, groups))
 }
 
-# Fold each vote group's member flag columns into one logical column. `cell` maps a
-# member's flags to the per-respondent contribution the OR accumulates. Group order is the
-# first-appearance order of `vote_group` across the flag columns. The votes table and its
-# eligibility twin walk membership through here, so they cannot disagree about which
-# indices belong to a group or about column order.
-collapse_by_group <- function(flags, vote_group, cell) {
-  methods <- names(flags)
-  if (length(methods) == 0L) {
-    return(empty_n_row_df(nrow(flags)))
-  }
-  groups <- unique(unname(vote_group[methods]))
-  out <- lapply(groups, function(g) {
-    acc <- rep(FALSE, nrow(flags))
-    for (m in vote_members(vote_group, g)) {
-      acc <- acc | cell(flags[[m]])
-    }
-    acc
-  })
-  names(out) <- groups
-  as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE)
+# Per-respondent evidence over components: how many fired, how many could not be
+# evaluated, and how many are in play at all. `n_components` is the same number for every
+# respondent, which is the point of it.
+component_evidence <- function(votes) {
+  n_positive <- as.integer(rowSums(votes, na.rm = TRUE))
+  n_unresolved <- as.integer(rowSums(is.na(votes)))
+  data.frame(respondent = seq_len(nrow(votes)), n_components = ncol(votes),
+             n_positive = n_positive, n_unresolved = n_unresolved,
+             n_resolved = ncol(votes) - n_unresolved, stringsAsFactors = FALSE)
 }
 
-# Collapse a per-index flag table to per-vote-group votes by OR, with NA -> FALSE.
-collapse_votes <- function(flags, vote_group) {
-  collapse_by_group(flags, vote_group, function(f) !is.na(f) & f)   # abstain -> no flag
+# The three-valued verdict at threshold `kappa`, over a fixed denominator.
+verdict_kappa <- function(evidence, kappa) {
+  ifelse(evidence$n_positive >= kappa, TRUE,
+         ifelse(evidence$n_positive + evidence$n_unresolved < kappa, FALSE, NA))
 }
 
-# The eligibility twin of collapse_votes: TRUE where the vote COULD have fired for that
-# respondent, i.e. at least one member produced a flag rather than an NA. It carries the
-# one thing the OR above deliberately cannot -- an abstaining member becomes FALSE there,
-# so "this vote ran and did not fire" and "this vote never ran" are the same cell. A vote
-# whose every member abstained is FALSE in both tables, and only this one says why.
-collapse_eligible <- function(flags, vote_group) {
-  collapse_by_group(flags, vote_group, function(f) !is.na(f))
-}
-
-# Per-respondent evidence, counted over VOTES rather than raw indices. `n_eligible` is
-# the number of votes that could have fired for that respondent, `n_flagging` the number
-# that did, `n_abstained` the rest.
+# The review-budget combination: rank respondents by how many components flagged them and
+# take the top `share`. It exists so a combination and a single index can be compared at
+# the SAME WORKLOAD -- otherwise "the combination found more" only says it looked at more
+# people.
 #
-# A vote that fires is necessarily an eligible one, so n_flagging <= n_eligible -- which
-# is why `k` changes only what the rule refuses to call cleared, never who is flagged.
-screen_evidence <- function(votes, eligible, k) {
-  n_eligible <- as.integer(rowSums(as.matrix(eligible)))
-  n_flagging <- as.integer(rowSums(as.matrix(votes)))
-  data.frame(
-    respondent  = seq_len(nrow(votes)),
-    n_eligible  = n_eligible,
-    n_flagging  = n_flagging,
-    n_abstained = ncol(votes) - n_eligible,
-    # Too few votes could speak to apply the rule at all: not evaluable, and in
-    # particular not cleared.
-    status = ifelse(n_eligible < k, "partial_evidence",
-                    ifelse(n_flagging >= k, "flagged", "cleared")),
-    stringsAsFactors = FALSE
-  )
+# THE COUNT IS OVER RESOLVED COMPONENTS ONLY and is a COUNT, never a proportion of them:
+# dividing by each respondent's own resolved total is the shrinking denominator this
+# module exists to refuse. How many were resolved is reported beside the count instead.
+#
+# Ties are broken by the strongest standardised score the respondent produced, oriented so
+# that larger is more suspicious on either tail. Ties the tie-break cannot separate are
+# taken WHOLE: cutting inside them would decide two identical respondents differently by
+# their row position, so the realised burden can exceed the budget (and falls short of it
+# when fewer respondents were flagged by anything at all -- the budget is a cap, not a
+# quota, and a rule that flags on evidence cannot manufacture some to fill it).
+verdict_joint <- function(evidence, strength, share) {
+  n <- nrow(evidence)
+  n_take <- min(ceiling(share * n), sum(evidence$n_positive > 0L))
+  if (n_take == 0L) {
+    # Nothing fired anywhere, so there is no line to draw -- but a respondent with an
+    # unresolved component is still not someone the rule cleared.
+    return(ifelse(evidence$n_unresolved > 0L, NA, FALSE))
+  }
+  key <- order(evidence$n_positive, strength, decreasing = TRUE)
+  boundary <- c(evidence$n_positive[key[[n_take]]], strength[key[[n_take]]])
+  # The line sits inside the positives by construction, so nobody with a zero count can
+  # clear it. A respondent below it whose unresolved components could carry them over is
+  # undetermined rather than cleared; the line itself is held where the resolved evidence
+  # put it.
+  taken <- joint_at_or_above(evidence$n_positive, strength, boundary)
+  reachable <- joint_at_or_above(evidence$n_positive + evidence$n_unresolved, strength,
+                                 boundary)
+  ifelse(taken, TRUE, ifelse(reachable, NA, FALSE))
 }
 
-# Resolve `rule` / `k` to the one vote threshold the combiner applies: "any" IS
-# k_of_eligible at k = 1. `k` under "any" is a typed error rather than a silent no-op --
-# a caller passing k = 3 there means to require three votes. Validated before the clash
-# test, so a bad `k` is named as such.
-screen_resolve_k <- function(rule, k, call) {
-  check_choice(rule, "rule", cier_screen_rules(), call = call)
-  if (!is.null(k)) {
-    check_count(k, "k", call = call)
-  }
-  if (identical(rule, "any")) {
-    if (!is.null(k)) {
-      cier_abort(
-        "cier_error_input",
-        c("{.arg k} applies only to {.code rule = \"k_of_eligible\"}.",
-          "i" = "{.code rule = \"any\"} flags a respondent at one vote; pass \\
-                 {.code rule = \"k_of_eligible\"} to require several."),
-        data = list(arg = "k", observed = k), call = call
-      )
-    }
-    return(1L)
-  }
-  if (is.null(k)) 2L else as.integer(k)
+# Lexicographic "at least as suspicious as the boundary": more positives, or the same
+# number and at least as extreme a score.
+joint_at_or_above <- function(count, strength, boundary) {
+  count > boundary[[1L]] | (count == boundary[[1L]] & strength >= boundary[[2L]])
 }

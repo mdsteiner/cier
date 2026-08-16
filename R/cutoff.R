@@ -1,7 +1,15 @@
 # The cutoff -> flag tail: resolve_cutoff() turns a score vector into one numeric cutoff,
 # apply_flag() turns that cutoff into logical flags. They are two steps and stay two --
 # scoring and cutting are separate decisions taken by separate verbs, so nothing here
-# assembles a record or reads one.
+# assembles a record or reads one. R/cier-find-cutoff.R and R/cier-flag.R are the verbs
+# that do.
+#
+# EVERY RESOLVER RETURNS list(cutoff, grid, n_grid, diagnostics), normalised by
+# as_cutoff_record(). `cutoff` is NA_real_ on abstention; the grid pair is NA for a
+# selector that walks no sorted curve; `diagnostics` is whatever the selector's kernel
+# computed -- the fence, the medcouple, the calibration rank -- and travels on the
+# abstaining path too, because what the rule computed before withdrawing is what says why
+# it withdrew.
 #
 # These resolvers TRUST their inputs (the caller validated the rate and literal `cutoff`;
 # method/direction come from the method spec). The only conditions are the runtime
@@ -268,16 +276,34 @@ warn_saturated_cutoff <- function(cutoff, finite, direction, what, tie, call) {
 
 # The record an abstaining selector returns. `cutoff = NA` forces every flag to NA, and
 # the grid pair is empty because a selector that resolved nothing walked no curve it can
-# stand behind -- what it *did* walk before giving up is in the kernel's diagnostics.
-abstain_record <- function() {
-  c(list(cutoff = NA_real_), no_grid())
+# stand behind -- what it *did* walk before giving up is in the kernel's diagnostics,
+# which travel either way: the fence it computed before withdrawing is what tells a reader
+# why it withdrew.
+abstain_record <- function(diagnostics = list()) {
+  c(list(cutoff = NA_real_), no_grid(), list(diagnostics = diagnostics))
 }
 
 # The record a resolved selector returns, taking the realised grid from the kernel's own
-# diagnostics so the cutoff and the curve it was read off travel together.
+# diagnostics so the cutoff and the curve it was read off travel together. A selector that
+# walks no curve leaves the grid pair empty and still carries its diagnostics.
 kernel_record <- function(result) {
-  list(cutoff = result$cutoff, grid = result$diagnostics$grid,
-       n_grid = result$diagnostics$n_grid)
+  list(cutoff = result$cutoff,
+       grid = result$diagnostics$grid %||% no_grid()$grid,
+       n_grid = result$diagnostics$n_grid %||% no_grid()$n_grid,
+       diagnostics = result$diagnostics)
+}
+
+# The one shape every kernel-backed selector's resolver has: a non-"ok" status becomes the
+# package's abstention warning and an abstaining record, an "ok" one becomes the record
+# carrying the cutoff. `what` names the rule in the warning and `cause` is the selector's
+# own status -> cause map. Written once because five selectors differ only in those two.
+kernel_cutoff_record <- function(result, what, cause, call) {
+  if (!identical(result$status, "ok")) {
+    warn_selector_abstention(what, cause(result$status, result$diagnostics),
+                             result$status, call)
+    return(abstain_record(result$diagnostics))
+  }
+  kernel_record(result)
 }
 
 # Whether a selector's Suggests engine is installed. One named seam rather than a bare
@@ -445,7 +471,11 @@ resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
   }
   knee <- chord_knee(points)
   warn_saturated_cutoff(knee, finite, "upper", "chord knee", knobs$tie, call)
-  list(cutoff = knee, grid = grid, n_grid = length(points))
+  # The one selector with no kernel of its own, so its record is assembled here rather
+  # than by kernel_record() -- and it carries the same diagnostics the others do.
+  kernel_record(list(cutoff = knee,
+                     diagnostics = list(n_used = length(finite), grid = grid,
+                                        n_grid = length(points))))
 }
 
 # Resolve a fixed cutoff. With `n_items` the value is a fraction of the item count
@@ -458,14 +488,15 @@ resolve_fixed_cutoff <- function(value, n_items) {
   ceiling(round(as.numeric(value) * n_items, 9L))
 }
 
-# Normalise a resolver's return into the record every caller reads. A selector that walks
-# no curve returns the scalar cutoff alone (there is no grid to declare); a curve selector
-# returns list(cutoff, grid, n_grid) -- see resolve_chord_cutoff.
+# Normalise a resolver's return into the record every caller reads,
+# list(cutoff, grid, n_grid, diagnostics). A selector with no kernel behind it (a
+# quantile, a chi-square tail, a threshold the caller supplied) returns the scalar cutoff
+# alone: there is no curve to declare and nothing computed on the way to report.
 as_cutoff_record <- function(x) {
   if (is.list(x)) {
     x
   } else {
-    c(list(cutoff = x), no_grid())
+    c(list(cutoff = x), no_grid(), list(diagnostics = list()))
   }
 }
 
@@ -594,31 +625,42 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
       call = call
     )
   }
-  if (is.function(bridge)) {
-    # A bridged selector reads its own index's reference distribution, never a curve.
-    resolved <- as_cutoff_record(bridge(cutoff$rate))
-    return(spec_cutoff_record(resolved, cutoff, spec_row))
-  }
-  # One rate under whichever name this selector's resolver reads it by; the registry
-  # already guaranteed only one of them is meaningful. The eligibility wrapper reads this
-  # index's own scores to decide, then wraps -- see support_vetoed_resolver().
-  resolve <- support_vetoed_resolver(function(values) {
-    resolve_cutoff_record(values = values, direction = row$flag_direction,
-                          method = cutoff$method, share = cutoff$rate,
-                          alpha = cutoff$rate, frac = cutoff$rate,
-                          grid = cutoff$grid, n_grid = cutoff$n_grid,
-                          tie = cutoff$tie, params = cutoff$params, call = call)
-  }, value, spec_row, call)
-  spec_cutoff_record(resolve(value), cutoff, spec_row)
+  spec_resolve(cutoff, value, spec_row, row$flag_direction, bridge, call)
 }
 
-# Turn a resolver record into what every wrapper reads back from a spec: the cutoff, the
-# provenance to record beside it, and the comparator the spec asked for.
+# Resolve one spec on one score vector, with the eligibility veto and the provenance the
+# caller records beside the number. Split from spec_cutoff() because a cut can be asked
+# for on scores that belong to no registered index -- a bare numeric vector, whose tail
+# the caller names -- and there is no index row to check the spec against there. Everything
+# downstream of that check is the same cut.
+spec_resolve <- function(spec, value, spec_row, direction, bridge = NULL,
+                         call = rlang::caller_env()) {
+  if (is.function(bridge)) {
+    # A bridged selector reads its own index's reference distribution, never a curve.
+    return(spec_cutoff_record(as_cutoff_record(bridge(spec$rate)), spec, spec_row))
+  }
+  # One rate under whichever name this selector's resolver reads it by; the registry
+  # already guaranteed only one of them is meaningful. The eligibility wrapper reads these
+  # scores to decide, then wraps -- see support_vetoed_resolver().
+  resolve <- support_vetoed_resolver(function(values) {
+    resolve_cutoff_record(values = values, direction = direction,
+                          method = spec$method, share = spec$rate,
+                          alpha = spec$rate, frac = spec$rate,
+                          grid = spec$grid, n_grid = spec$n_grid,
+                          tie = spec$tie, params = spec$params, call = call)
+  }, value, spec_row, call)
+  spec_cutoff_record(resolve(value), spec, spec_row)
+}
+
+# Turn a resolver record into what every caller reads back from a spec: the cutoff, the
+# provenance to record beside it, the comparator the spec asked for, and whatever the
+# selector's kernel computed on the way.
 spec_cutoff_record <- function(resolved, spec, spec_row) {
   list(cutoff = resolved$cutoff,
        provenance = cutoff_provenance(spec_row$provenance, spec$rate, resolved$grid,
                                       resolved$n_grid),
-       tie = if (is.na(spec$tie)) NULL else spec$tie)
+       tie = if (is.na(spec$tie)) NULL else spec$tie,
+       diagnostics = resolved$diagnostics %||% list())
 }
 
 # The comparator a resolved spec asks for, or the package default when it names none
@@ -643,13 +685,16 @@ flag_comparator <- function(direction, tie) {
 # Apply a resolved cutoff to index values: "upper" flags values past the cutoff on the
 # high side, "lower" on the low side; `tie = "inclusive"` (the default) flags a
 # respondent sitting exactly on it, `"strict"` does not. Returns a logical vector the
-# length of `values`. NA values are never flagged.
+# length of `values`.
 #
 # THIS IS THE ONLY PRODUCER OF FLAGS in the package, which is what keeps the abstention
-# doctrine in one place. An NA cutoff -- the resolver abstained -- leaves every flag NA,
-# not FALSE: nobody was evaluated, and an all-FALSE vector is indistinguishable from
-# "evaluated everyone, flagged nobody". The two are told apart by the provenance recorded
-# beside the cutoff, never by the flags.
+# doctrine in one place, and it produces NA on BOTH ways of not being evaluated. An NA
+# cutoff -- the resolver abstained -- leaves every flag NA, because nobody was measured
+# against anything. An NA value -- the index abstained on that respondent -- leaves that
+# flag NA, because a FALSE there says the rule looked at them and cleared them, which is
+# the one thing that did not happen. Either way an all-FALSE column would be
+# indistinguishable from "evaluated everyone, flagged nobody", and the combination rule
+# one layer up counts the difference.
 apply_flag <- function(values, cutoff, direction, tie = cier_flag_ties()[[1L]],
                        call = rlang::caller_env()) {
   check_choice(direction, "direction", cier_flag_directions(), call = call)
@@ -657,8 +702,7 @@ apply_flag <- function(values, cutoff, direction, tie = cier_flag_ties()[[1L]],
   if (is.na(cutoff)) {
     return(rep(NA, length(values)))
   }
-  comparator <- flag_comparator(direction, tie)$fn
-  !is.na(values) & comparator(values, cutoff)
+  flag_comparator(direction, tie)$fn(values, cutoff)
 }
 
 # The cutoff provenance record that travels with a resolved cutoff: how it was cut, at

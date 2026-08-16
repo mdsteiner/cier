@@ -126,7 +126,8 @@ warn_unattainable_alpha <- function(diagnostics, cutoff, call) {
 }
 
 # Split-conformal cutoff for either tail (cutoff_method = "conformal"). Walks no curve, so
-# it returns the cutoff alone.
+# the record's grid pair is empty; the calibration size and the rank the cutoff was read
+# at travel with it as diagnostics.
 #
 # No saturation diagnostic, unlike the selectors that read the shape of the scores they cut:
 # the cut comes from the calibration sample, so a majority flag rate here means the sample
@@ -137,16 +138,12 @@ resolve_conformal_cutoff <- function(value, direction = cier_flag_directions()[[
                                      call = rlang::caller_env()) {
   if (is_unset(alpha)) alpha <- 0.05
   result <- conformal_threshold(value, calib, direction, alpha)
+  # The one status that RESOLVES: +/-Inf flags nobody but evaluates everybody, so it takes
+  # the resolved branch (the record carries the rank and the calibration size that made it
+  # unattainable) rather than the abstaining one.
   if (identical(result$status, "alpha_unattainable")) {
     warn_unattainable_alpha(result$diagnostics, result$cutoff, call)
-    return(result$cutoff)
+    return(kernel_record(result))
   }
-  if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "conformal", conformal_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(NA_real_)
-  }
-  result$cutoff
+  kernel_cutoff_record(result, "conformal", conformal_abstention_cause, call)
 }

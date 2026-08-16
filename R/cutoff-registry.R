@@ -2,6 +2,13 @@
 # score vector into one threshold. `cier_method_specs()` says what each INDEX does;
 # this says what each SELECTOR does, and the two are joined by `default_cutoff_method`.
 #
+# `family` is WHAT THE RULE PROMISES, and it is the first thing to compare two selectors
+# on -- ahead of accuracy, because a rule that cannot decide that nobody is careless is
+# answering a different question from one that can. cutoff_promises() composes the
+# family's promise with the selector's own level clause into the sentence a resolved
+# cutoff carries, so a user reads the promise beside the number rather than in a help page
+# they may never open.
+#
 # `rate_arg` is the name of the argument carrying the selector's level, and is also what
 # that level MEANS. The three are not interchangeable: `share` is a review budget (cut
 # this share of the sample -- a ranking convention controlling no error rate), `alpha` is
@@ -45,6 +52,23 @@
     "conformal",
     "max_gap",
     "literal"
+  ),
+  # chisq is CONVENTIONAL, not calibrated, and that is a registration rather than a
+  # nicety: with the centroid and covariance estimated from the same sample the exact null
+  # is a scaled Beta, so p < .001 is a published number applied verbatim (which is what
+  # practice does) and its nominal level is not an error rate anyone controls.
+  family = c(
+    "review_budget",
+    "conventional",
+    "conventional",
+    "calibrated",
+    "shape_gap",
+    "shape_gap",
+    "robust_tail",
+    "robust_tail",
+    "calibrated",
+    "shape_gap",
+    "conventional"
   ),
   default_rate = c(
     0.05,
@@ -345,8 +369,81 @@
   literal         = function(a) as.numeric(a$value)
 )
 
+# ---- what each rule promises -------------------------------------------------
+#
+# Three clauses, composed rather than written out eleven times: the FAMILY's promise (what
+# claim the rule entitles you to make, and what it assumes), the LEVEL's meaning (a review
+# budget, a calibrated level or a multiplier -- three different quantities that must never
+# be read as one another), and, for two selectors, a CONDITION without which the promise
+# is not the promise.
+
+.cier_cutoff_family_promises <- c(
+  conventional = "the published number, verbatim, so your burden is comparable with the
+                  studies that used it -- assuming the number transfers to your
+                  questionnaire.",
+  review_budget = "your workload, and nothing else. It cuts this share of the sample
+                   whatever its quality, so it can never flag nobody and says nothing
+                   about who is careless.",
+  robust_tail = "unusual relative to the bulk of this sample, assuming that bulk is
+                 careful and roughly unimodal. On a clean sample it often flags nobody.",
+  shape_gap = "a visible break between two groups, assuming there is one to find.",
+  calibrated = "a stated error rate under a named null -- which is your error rate only
+                if that null is the right one."
+)
+
+.cier_cutoff_level_promises <- c(
+  share = "Its level is a REVIEW BUDGET (`share`) and controls no error rate.",
+  alpha = "Its level is a CALIBRATED LEVEL (`alpha`) read off a reference distribution,
+           so the share of your sample flagged is free to differ from it.",
+  frac = "Its level is a MULTIPLIER (`frac`) on a sample statistic."
+)
+
+# A selector whose level does not mean what its argument name means elsewhere. Only
+# chisq: `alpha` is arithmetically a chi-square tail probability, so no other name would
+# be truthful either, and the clause has to say so where the level is read.
+.cier_cutoff_level_overrides <- list(
+  chisq = "Its level is a chi-square tail probability (`alpha`), applied verbatim because
+           that is what practice does -- but with the centroid and covariance estimated
+           from the same sample the exact null is a scaled Beta, so the number is a
+           convention and NOT a calibrated level."
+)
+
+# A condition without which the promise is not the promise. Only conformal: its
+# finite-sample rank correction assumes exchangeable ROWS, so repeated administrations by
+# one person do not perturb the estimate the way they would for a percentile -- they void
+# the guarantee. cier holds no respondent id, so this cannot be checked at run time, which
+# is exactly why it travels beside the promise.
+.cier_cutoff_promise_conditions <- list(
+  conformal = "The guarantee holds for a respondent EXCHANGEABLE with the calibration
+               sample, which repeated administrations by one person break -- and cier
+               holds no respondent id, so it cannot check that for you."
+)
+
+# One sentence per selector: family promise, level clause, condition. Squashed to single
+# spaces so the source can wrap and the string stays one line to render.
+cutoff_promises <- function(method) {
+  row <- cier_cutoff_spec_row(method)
+  level <- .cier_cutoff_level_overrides[[method]] %||%
+    if (is.na(row$rate_arg)) {
+      "It takes no level: the cut comes from the shape of the scores."
+    } else {
+      .cier_cutoff_level_promises[[row$rate_arg]]
+    }
+  text <- paste("Promises", .cier_cutoff_family_promises[[row$family]], level,
+                .cier_cutoff_promise_conditions[[method]])
+  trimws(gsub("[ \t\r\n]+", " ", text))
+}
+
+# Validated ONCE per session rather than once per access, as the method registry is: it is
+# a package constant, so a second validation can only reach the same verdict, and cutting
+# a battery with every admissible rule reads it several hundred times.
+.cier_cutoff_specs_checked <- new.env(parent = emptyenv())
+
 cier_cutoff_specs <- function() {
-  validate_cier_cutoff_specs(.cier_cutoff_specs)
+  if (!isTRUE(.cier_cutoff_specs_checked$ok)) {
+    validate_cier_cutoff_specs(.cier_cutoff_specs)
+    .cier_cutoff_specs_checked$ok <- TRUE
+  }
   .cier_cutoff_specs
 }
 
@@ -357,8 +454,8 @@ validate_cier_cutoff_specs <- function(x) {
 }
 
 validate_cier_cutoff_spec_schema <- function(x) {
-  required <- c("method", "default_rate", "rate_arg", "params", "required", "input",
-                "direction", "forced_tie", "supports_grid", "min_grid", "seeded",
+  required <- c("method", "family", "default_rate", "rate_arg", "params", "required",
+                "input", "direction", "forced_tie", "supports_grid", "min_grid", "seeded",
                 "engine", "eligibility", "abstains", "provenance", "user_selectable")
   if (!identical(names(x), required)) {
     cier_abort(
@@ -385,6 +482,7 @@ validate_cier_cutoff_spec_values <- function(x) {
   if (anyNA(x$input) || length(setdiff(x$input, cier_cutoff_inputs())) > 0L) {
     cier_abort("cier_error_state", "Unknown selector input kind.")
   }
+  validate_cier_cutoff_spec_family(x)
   # Only a value-resolvable selector may carry a resolver: the rest need data
   # resolve_cutoff() never sees, so a resolver there would run on the wrong inputs.
   has_resolver <- !vapply(.cier_cutoff_resolvers, is.null, logical(1L))
@@ -448,6 +546,18 @@ validate_cier_cutoff_spec_values <- function(x) {
     )
   }
   validate_cier_cutoff_spec_flags(x)
+  invisible(x)
+}
+
+# Every family must be a declared one and must have a promise sentence to compose, or a
+# resolved cutoff would carry a blank where the claim it entitles you to make belongs.
+validate_cier_cutoff_spec_family <- function(x) {
+  known <- cier_cutoff_families()
+  if (anyNA(x$family) || length(setdiff(x$family, known)) > 0L ||
+        length(setdiff(known, names(.cier_cutoff_family_promises))) > 0L) {
+    cier_abort("cier_error_state",
+               "Unknown selector family, or a family with no promise.")
+  }
   invisible(x)
 }
 

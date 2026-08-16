@@ -45,17 +45,26 @@ test_that("the threshold plus the strict comparator IS the conformal p-value rul
   # The two halves of the oracle cross-check each other: flagging `values > cutoff` must
   # select exactly the respondents whose conformal p-value is at most alpha. This is the
   # whole warrant for the strict comparator, so it is asserted rather than only written up.
+  #
+  # Compared on the SCORED respondents. The oracle states the conformal rule, which says
+  # nothing about a respondent who has no score; cier's own doctrine does -- that flag is
+  # NA, not FALSE -- and it is asserted below rather than read into Vovk.
   for (nm in names(conformal_samples)) {
     s <- conformal_samples[[nm]]
+    # `!is.na`, not `is.finite`: an infinite score was still measured against the cutoff
+    # and compares perfectly well, so only a missing one abstains.
+    scored <- !is.na(s$values)
     for (direction in cier_flag_directions()) {
       for (alpha in c(0.02, 0.05, 0.20)) {
         got <- conformal_threshold(s$values, s$calib, direction, alpha)
         info <- paste(nm, direction, alpha)
+        flags <- apply_flag(s$values, got$cutoff, direction, "strict")
         expect_identical(
-          apply_flag(s$values, got$cutoff, direction, "strict"),
-          ref_conformal_flagged(s$values, s$calib, direction, alpha),
+          flags[scored],
+          ref_conformal_flagged(s$values, s$calib, direction, alpha)[scored],
           info = info
         )
+        expect_true(all(is.na(flags[!scored])), info = info)
       }
     }
   }

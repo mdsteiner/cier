@@ -146,7 +146,12 @@ test_that("resolve_max_gap_cutoff warns with the declared status on each abstent
     args <- cases[[status]]
     expect_warning(res <- do.call(resolve_max_gap_cutoff, args),
                    class = "cier_warning_insufficient_items", info = status)
-    expect_identical(res, abstain_record(), info = status)
+    # No cutoff and no grid it can stand behind -- but what the kernel computed before
+    # withdrawing travels with the abstention, since that is what says why.
+    expect_identical(res[c("cutoff", "grid", "n_grid")],
+                     abstain_record()[c("cutoff", "grid", "n_grid")], info = status)
+    expect_identical(names(res$diagnostics),
+                     names(max_gap_break(args[[1L]])$diagnostics), info = status)
     w <- tryCatch(do.call(resolve_max_gap_cutoff, args),
                   cier_warning_insufficient_items = function(w) w)
     expect_identical(cier_condition_data(w)$status, status)

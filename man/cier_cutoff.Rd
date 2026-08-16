@@ -87,12 +87,12 @@ distribution for the globally widest spacing).
 }}
 }
 \value{
-A \code{cier_cutoff_spec}. Hand it to the cutoff layer as the rule to cut by;
+A \code{cier_cutoff_spec}. Pass it to \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} as a rule to cut by;
 \code{print()} describes it.
 }
 \description{
 Builds a \code{cier_cutoff_spec}: a portable description of how to turn per-respondent
-index scores into one threshold. Hand it to the layer that resolves a cutoff, in
+index scores into one threshold. Pass it to \code{\link[=cier_find_cutoff]{cier_find_cutoff()}}, in
 place of naming a rule and its knobs separately. Every
 knob a rule takes lives on the spec, so choosing a different rule never means learning
 a different argument.
@@ -352,7 +352,9 @@ World}. Springer. \doi{10.1007/b106715}
 }
 \seealso{
 Other orchestration:
-\code{\link[=cier_flagged_cases]{cier_flagged_cases()}},
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}},
+\code{\link[=cier_flag]{cier_flag()}},
+\code{\link[=cier_flagged_cases.cier_flags]{cier_flagged_cases.cier_flags()}},
 \code{\link[=cier_prepare]{cier_prepare()}},
 \code{\link[=cier_score]{cier_score()}}
 }

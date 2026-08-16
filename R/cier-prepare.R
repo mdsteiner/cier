@@ -334,7 +334,8 @@ design_scores_from_record <- function(scores, n, call) {
 #' (2024). Careless responding detection revisited: Accuracy of direct and indirect
 #' measures. *Behavior Research Methods*, 56, 8422-8449.
 #'
-#' @seealso [cier_cutoff()] for the rules `$cells` reports on
+#' @seealso [cier_cutoff()] for the rules `$cells` reports on, and
+#'   [cier_find_cutoff()], which resolves them once the scores exist
 #' @family orchestration
 #' @export
 #' @examples

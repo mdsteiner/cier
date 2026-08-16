@@ -1,5 +1,5 @@
 # The cier_cutoff_spec object: a validated, printable description of ONE cutoff rule,
-# built by cier_cutoff() and read by the layer that resolves a cutoff, in
+# built by cier_cutoff() and read by cier_find_cutoff(), in
 # place of the `cutoff` argument. Every knob a selector takes lives here, so adding a
 # selector adds no wrapper argument. The registry (R/cutoff-registry.R) says which
 # knobs each selector accepts; this file enforces it.
@@ -237,7 +237,7 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' Describe one cutoff rule
 #'
 #' Builds a `cier_cutoff_spec`: a portable description of how to turn per-respondent
-#' index scores into one threshold. Hand it to the layer that resolves a cutoff, in
+#' index scores into one threshold. Pass it to [cier_find_cutoff()], in
 #' place of naming a rule and its knobs separately. Every
 #' knob a rule takes lives on the spec, so choosing a different rule never means learning
 #' a different argument.
@@ -482,7 +482,7 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'     suspicious end (a number in `(0, 1]`, `0.5` by default; `1` searches the whole
 #'     distribution for the globally widest spacing).
 #'
-#' @return A `cier_cutoff_spec`. Hand it to the cutoff layer as the rule to cut by;
+#' @return A `cier_cutoff_spec`. Pass it to [cier_find_cutoff()] as a rule to cut by;
 #'   `print()` describes it.
 #'
 #' @references
@@ -711,7 +711,7 @@ print.cier_cutoff_spec <- function(x, ...) {
     cli::cli_text("Ties at the cutoff: {tie}.")
     if (!is.null(side)) cli::cli_text("Applies to {side}-tail indices only.")
     if (!is.null(seed_line)) cli::cli_text("{seed_line}")
-    cli::cli_alert_info("Pass as the rule to cut a set of scores by.")
+    cli::cli_alert_info("Pass to {.fn cier_find_cutoff} as a rule to cut by.")
   })
   cat(lines, sep = "\n")
   cat("\n")

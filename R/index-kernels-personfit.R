@@ -348,7 +348,8 @@ personfit_null_cutoff <- function(z, ncat, score, tail = "upper",
   # the selector takes it as `alpha`; this chain keeps the neutral `level` because it also
   # carries Ht's `share`, and carrying `alpha` any further up would put a calibrated-level
   # name on a review budget -- the one conflation the package refuses.
-  resolve_mc_null_cutoff(pfs, direction = tail, alpha = level, breps = breps, call = call)
+  resolve_mc_null_cutoff(pfs, direction = tail, alpha = level, breps = breps,
+                         call = call)$cutoff
 }
 
 # Resolve a person-fit Monte-Carlo null cutoff: fit the model-conforming null to the scored

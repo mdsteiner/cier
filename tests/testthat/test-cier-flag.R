@@ -1,0 +1,342 @@
+# cier_flag(), the cier_flags record, and the three-valued combination.
+#
+# ref-vote-combiner.R derives the collapse and the verdict from their truth tables, by
+# enumerating the unknowns rather than by the p + z shortcut production uses, so the two
+# agree on the specification and not on the implementation.
+
+source(test_path("..", "reference", "ref-vote-combiner.R"))
+
+fl_items <- function() {
+  nm <- names(bfi_careless)[1:44]
+  data.frame(scale = substr(sub("^v_BFI_", "", nm), 1L, 2L),
+             reverse_keyed = grepl("_R$", nm), max = 5L, stringsAsFactors = FALSE)
+}
+
+# Four columns in two components: three straightlining indices fuse, Mahalanobis stands
+# alone. Enough to exercise the collapse, the denominator and the attribution.
+fl_scores <- function(n = 394L, methods = c("cier_longstring", "cier_irv",
+                                            "cier_lazr", "cier_mahalanobis")) {
+  suppressWarnings(cier_score(bfi_careless[seq_len(n), 1:44], fl_items(),
+                              methods = methods))
+}
+
+fl_cuts <- function(scores, ...) {
+  suppressWarnings(cier_find_cutoff(scores, method = "percentile", ...))
+}
+
+# ---- the flag table ----------------------------------------------------------
+
+test_that("a flag is three-valued, and neither NA is a FALSE", {
+  scores <- fl_scores(120L)
+  cuts <- fl_cuts(scores)
+  flags <- cier_flag(scores, cuts)
+  expect_true(is.logical(flags$flag))
+  expect_identical(colnames(flags$flag), cuts$cutoffs$column)
+  for (j in seq_len(ncol(flags$flag))) {
+    values <- scores$value[, colnames(flags$flag)[[j]]]
+    # A respondent the index abstained on was not evaluated, so the cell is NA. FALSE
+    # there would say the rule looked at them and cleared them.
+    expect_identical(is.na(flags$flag[, j]) & !is.na(cuts$cutoffs$cutoff[[j]]),
+                     unname(is.na(values)), info = colnames(flags$flag)[[j]])
+  }
+})
+
+test_that("an unresolved cutoff leaves its whole column unevaluated", {
+  # The order was randomised and never recorded, so the sequence indices score nobody and
+  # their percentile cutoff cannot resolve. Every cell of those columns is NA -- not a
+  # column of cleared respondents.
+  prepared <- cier_prepare(bfi_careless[1:120, 1:44], fl_items(), order = "lost")
+  scores <- suppressWarnings(cier_score(prepared, methods = c("cier_longstring",
+                                                              "cier_irv")))
+  cuts <- fl_cuts(scores)
+  flags <- cier_flag(scores, cuts)
+  expect_true(all(is.na(flags$flag[, "cier_longstring"])))
+  unevaluated <- flags$columns$n_unevaluated[flags$columns$column == "cier_longstring"]
+  expect_identical(unevaluated, 120L)
+  expect_false(any(is.na(flags$flag[, "cier_irv"])))
+})
+
+test_that("a bare score vector flags without naming its tail twice", {
+  values <- fl_scores(120L, methods = "cier_longstring")$value[, 1L]
+  cuts <- suppressWarnings(cier_find_cutoff(values, direction = "upper",
+                                            method = "percentile"))
+  flags <- cier_flag(values, cuts, kappa = 1)
+  # The tail was named when the cutoff was found; the record carries it from there.
+  expect_identical(flags$columns$direction, "upper")
+  expect_identical(unname(flags$flag[, 1L]),
+                   unname(apply_flag(values, cuts$cutoffs$cutoff[[1L]], "upper",
+                                     "inclusive")))
+  expect_identical(cier_flagged_cases(flags), which(flags$flag[, 1L] %in% TRUE))
+})
+
+test_that("cutoffs from other scores are refused", {
+  scores <- fl_scores(120L)
+  other <- fl_scores(200L)
+  # Cutting one sample and flagging another produces a whole table of plausible flags
+  # with nothing to show it went wrong, so the fingerprint is a guard rather than a note.
+  expect_error(cier_flag(scores, fl_cuts(other)), class = "cier_error_input")
+  expect_error(cier_flag(scores, scores), class = "cier_error_input")
+})
+
+test_that("no component to combine is an error, not a sample of cleared respondents", {
+  # Every method refused at this resolution, so there is no column, no component and
+  # nothing to combine. A verdict here would clear all thirty on no evidence at all.
+  items <- data.frame(scale = rep("A", 6L), reverse_keyed = FALSE, max = 5L,
+                      stringsAsFactors = FALSE)
+  scores <- suppressWarnings(cier_score(bfi_careless[1:30, 1:6], items, by = "scale",
+                                        methods = c("cier_longstring", "cier_lazr")))
+  cuts <- suppressWarnings(cier_find_cutoff(scores))
+  expect_identical(nrow(cuts$cutoffs), 0L)
+  flags <- cier_flag(scores, cuts)
+  expect_identical(ncol(flags$votes), 0L)
+  expect_error(cier_flag(scores, cuts, rule = "joint"), class = "cier_error_input")
+  expect_error(cier_flag(scores, cuts, kappa = 1), class = "cier_error_input")
+  skip_on_cran()
+  expect_false(any(grepl("cut with .", utils::capture.output(print(flags)),
+                         fixed = TRUE)))
+})
+
+test_that("a record holding several rules per column needs one named", {
+  scores <- fl_scores(120L, methods = c("cier_irv", "cier_mahalanobis"))
+  many <- suppressWarnings(cier_find_cutoff(scores))
+  err <- expect_error(cier_flag(scores, many), class = "cier_error_input")
+  expect_identical(cier_condition_data(err)$arg, "selector")
+  expect_s3_class(cier_flag(scores, many, selector = "percentile"), "cier_flags")
+  # chisq resolves on Mahalanobis alone, and flagging the rest with nothing would shrink
+  # the denominator the verdict counts against -- so it is an error, not a dropped column.
+  expect_error(cier_flag(scores, many, selector = "chisq"), class = "cier_error_input")
+  # A name that is nowhere in the record is a typo, and says so rather than reporting a
+  # resolution that failed on every column.
+  typo <- expect_error(cier_flag(scores, many, selector = "percentle"),
+                       class = "cier_error_input")
+  expect_match(conditionMessage(typo), "no rule called")
+})
+
+# ---- the collapse ------------------------------------------------------------
+
+test_that("correlated indices fuse into one component, per scoring unit", {
+  scores <- fl_scores(120L)
+  flags <- cier_flag(scores, fl_cuts(scores))
+  expect_setequal(colnames(flags$votes), c("straightlining", "cier_mahalanobis"))
+  expect_identical(
+    flags$components$columns[flags$components$component == "straightlining"],
+    commas(c("cier_longstring", "cier_irv", "cier_lazr"))
+  )
+  # A caller's own map replaces the registered grouping, and must cover every method.
+  own <- c(cier_longstring = "runs", cier_irv = "runs", cier_lazr = "runs",
+           cier_mahalanobis = "distance")
+  expect_setequal(colnames(cier_flag(scores, fl_cuts(scores),
+                                     vote_group = own)$votes),
+                  c("runs", "distance"))
+  expect_error(cier_flag(scores, fl_cuts(scores),
+                         vote_group = own[1:2]), class = "cier_error_input")
+})
+
+test_that("the collapse is a three-valued OR, matching the oracle", {
+  # Every combination of {TRUE, FALSE, NA} over three members of one component, plus a
+  # second single-member component, so the group arithmetic is exercised exhaustively.
+  cells <- expand.grid(a = c(TRUE, FALSE, NA), b = c(TRUE, FALSE, NA),
+                       c = c(TRUE, FALSE, NA))
+  flag <- as.matrix(cells)
+  colnames(flag) <- c("a", "b", "c")
+  component <- c("g", "g", "h")
+  got <- collapse_components(flag, component)
+  want <- ref_collapse_components(flag, component)
+  expect_identical(got, want)
+  # Spelled out once, because it is the whole doctrine: a member that abstained might
+  # have flagged, so it cannot make the component negative -- but it cannot undo a flag
+  # another member already produced either.
+  expect_identical(unname(got[cells$a %in% TRUE & is.na(cells$b), "g"]),
+                   rep(TRUE, sum(cells$a %in% TRUE & is.na(cells$b))))
+  expect_identical(unname(got[cells$a %in% FALSE & is.na(cells$b), "g"]),
+                   rep(NA, sum(cells$a %in% FALSE & is.na(cells$b))))
+})
+
+# ---- the combination rule ----------------------------------------------------
+
+test_that("the kappa verdict matches the oracle at every threshold", {
+  votes <- as.matrix(expand.grid(x = c(TRUE, FALSE, NA), y = c(TRUE, FALSE, NA),
+                                 z = c(TRUE, FALSE, NA)))
+  evidence <- component_evidence(votes)
+  for (kappa in 1:3) {
+    expect_identical(verdict_kappa(evidence, kappa), ref_verdict_kappa(votes, kappa),
+                     info = paste("kappa", kappa))
+  }
+})
+
+test_that("the denominator never shrinks", {
+  # THE REVERSAL THIS RULE EXISTS FOR. A respondent with one positive and one unresolved
+  # component is undetermined at kappa = 2, because the unknown could carry them over.
+  # A rule dividing by what was available would call them flagged (1 of 1 resolved) and
+  # a rule reading NA as FALSE would call them cleared; both are answers the data does
+  # not support.
+  votes <- matrix(c(TRUE, NA, FALSE,
+                    NA, TRUE, TRUE), nrow = 2L, byrow = TRUE,
+                  dimnames = list(NULL, c("a", "b", "c")))
+  evidence <- component_evidence(votes)
+  expect_identical(evidence$n_components, c(3L, 3L))
+  expect_identical(evidence$n_positive, c(1L, 2L))
+  expect_identical(verdict_kappa(evidence, 2L), c(NA, TRUE))
+  # The second respondent's third component could still take them to three; the first
+  # one's cannot, so that is a decided FALSE rather than an undetermined cell.
+  expect_identical(verdict_kappa(evidence, 3L), c(FALSE, NA))
+  # And the count of components is the same for both respondents, whatever each of them
+  # could support.
+  expect_identical(evidence$n_resolved, c(2L, 2L))
+})
+
+test_that("a component unresolved for the whole sample makes the burden a bound", {
+  # Not hypothetical: where presentation order was randomised and never exported, the
+  # sequence indices score nobody. At kappa = 1 every respondent no other component
+  # flagged is undetermined and NONE is cleared, so the burden is reportable only as a
+  # bound -- and print() has to name the component rather than leave it to be inferred.
+  prepared <- cier_prepare(bfi_careless[1:120, 1:44], fl_items(), order = "lost")
+  scores <- suppressWarnings(cier_score(prepared,
+                                        methods = c("cier_longstring",
+                                                    "cier_mahalanobis")))
+  cuts <- fl_cuts(scores)
+  flags <- cier_flag(scores, cuts, kappa = 1)
+  dead <- flags$components[flags$components$component == "straightlining", ]
+  expect_identical(dead$n_unresolved, 120L)
+  expect_identical(dead$n_positive, 0L)
+  expect_identical(sum(flags$evidence$status == "cleared"), 0L)
+  expect_gt(sum(flags$evidence$status == "undetermined"), 0L)
+  skip_on_cran()
+  out <- utils::capture.output(print(flags))
+  expect_true(any(grepl("Burden is between", out, fixed = TRUE)))
+  expect_true(any(grepl("straightlining", out, fixed = TRUE)))
+  expect_true(any(grepl("Unresolved for EVERY respondent", out, fixed = TRUE)))
+})
+
+test_that("kappa = 1 is the any rule, and kappa above the component count is an error", {
+  scores <- fl_scores(120L)
+  cuts <- fl_cuts(scores)
+  flags <- cier_flag(scores, cuts, kappa = 1)
+  any_fired <- rowSums(flags$votes, na.rm = TRUE) > 0L
+  expect_identical(flags$evidence$verdict %in% TRUE, any_fired)
+  expect_error(cier_flag(scores, cuts, kappa = 5), class = "cier_error_input")
+  expect_error(cier_flag(scores, cuts, rule = "kappa"), class = "cier_error_input")
+})
+
+test_that("nothing collapses to a verdict until a rule is named", {
+  scores <- fl_scores(120L)
+  flags <- cier_flag(scores, fl_cuts(scores))
+  expect_null(flags$rule)
+  expect_true(all(is.na(flags$evidence$verdict)))
+  expect_true(all(is.na(flags$evidence$status)))
+  # And the extractor says so rather than guessing which rule was meant.
+  expect_error(cier_flagged_cases(flags), class = "cier_error_input")
+  expect_error(cier_flag(scores, fl_cuts(scores), share = 0.05),
+               class = "cier_error_input")
+  expect_error(cier_flag(scores, fl_cuts(scores), rule = "joint", kappa = 2),
+               class = "cier_error_input")
+})
+
+# ---- the review-budget combination -------------------------------------------
+
+test_that("joint takes the top share by component count, over resolved components", {
+  scores <- fl_scores()
+  cuts <- fl_cuts(scores)
+  joint <- cier_flag(scores, cuts, rule = "joint", share = 0.05)
+  taken <- which(joint$evidence$verdict %in% TRUE)
+  # The workload the budget asked for, give or take the ties it refuses to split.
+  expect_gte(length(taken), 1L)
+  expect_lte(abs(length(taken) - ceiling(0.05 * 394)), 5L)
+  # Ranked by how many components fired: nobody taken has fewer positives than anybody
+  # left behind.
+  left <- which(joint$evidence$verdict %in% FALSE)
+  expect_gte(min(joint$evidence$n_positive[taken]),
+             max(joint$evidence$n_positive[left]))
+  # And never a respondent no component flagged: the budget is a cap, not a quota.
+  expect_true(all(joint$evidence$n_positive[taken] > 0L))
+})
+
+test_that("joint clears nobody it could not evaluate, even with nothing to rank", {
+  # No component fired anywhere, so there is no line to draw -- and a respondent whose
+  # only component went unresolved is undetermined rather than swept into the cleared
+  # remainder to make the budget add up.
+  prepared <- cier_prepare(bfi_careless[1:60, 1:44], fl_items(), order = "lost")
+  scores <- suppressWarnings(cier_score(prepared, methods = "cier_longstring"))
+  flags <- cier_flag(scores, fl_cuts(scores), rule = "joint")
+  expect_true(all(is.na(flags$evidence$verdict)))
+  expect_true(all(flags$evidence$status == "undetermined"))
+})
+
+test_that("joint reports the resolved count beside the flag count, and breaks ties", {
+  scores <- fl_scores()
+  joint <- cier_flag(scores, fl_cuts(scores), rule = "joint")
+  expect_true(all(c("n_positive", "n_resolved", "n_unresolved") %in%
+                    names(joint$evidence)))
+  # The tie-break is the standardised score under each index's registered tail, so two
+  # respondents with the same count are separated by how extreme they were -- and never
+  # by where they sit in the matrix.
+  set.seed(9L)
+  perm <- sample(nrow(scores$value))
+  shuffled <- scores
+  shuffled$value <- scores$value[perm, , drop = FALSE]
+  shuffled$reason <- scores$reason[perm, , drop = FALSE]
+  shuffled$certified <- scores$certified[perm, , drop = FALSE]
+  moved <- cier_flag(shuffled, fl_cuts(shuffled), rule = "joint")
+  expect_identical(moved$evidence$verdict, joint$evidence$verdict[perm])
+})
+
+# ---- attribution and extraction ----------------------------------------------
+
+test_that("which component supplied each flag is recorded", {
+  scores <- fl_scores()
+  flags <- cier_flag(scores, fl_cuts(scores), kappa = 1)
+  # Whether a combination repairs a panel's blind spot depends on which families are in
+  # it, so the per-component contribution is on the record rather than only in a total.
+  expect_identical(nrow(flags$components), ncol(flags$votes))
+  for (i in seq_len(nrow(flags$components))) {
+    g <- flags$components$component[[i]]
+    expect_identical(flags$components$n_positive[[i]],
+                     sum(flags$votes[, g], na.rm = TRUE))
+    expect_identical(flags$components$n_columns[[i]],
+                     sum(flags$columns$component == g))
+  }
+  long <- as.data.frame(flags)
+  expect_identical(nrow(long), nrow(flags$flag) * ncol(flags$flag))
+  expect_setequal(unique(long$status), c("flagged", "cleared"))
+  expect_true(all(long$tail %in% cier_flag_directions()))
+})
+
+test_that("cier_flagged_cases returns the respondents the rule flagged, and no others", {
+  scores <- fl_scores()
+  flags <- cier_flag(scores, fl_cuts(scores), kappa = 1)
+  cases <- cier_flagged_cases(flags)
+  expect_identical(cases, which(flags$evidence$status == "flagged"))
+  # An undetermined respondent is never returned: the rule could not evaluate them, and
+  # a short result is absent evidence rather than evidence of attentiveness.
+  prepared <- cier_prepare(bfi_careless[1:120, 1:44], fl_items(), order = "lost")
+  lost <- suppressWarnings(cier_score(prepared, methods = c("cier_longstring",
+                                                            "cier_mahalanobis")))
+  undecided <- cier_flag(lost, fl_cuts(lost), kappa = 1)
+  expect_false(any(cier_flagged_cases(undecided) %in%
+                     which(undecided$evidence$status == "undetermined")))
+})
+
+test_that("print renders the locked cli output, with and without a rule", {
+  skip_on_cran()
+  scores <- fl_scores(60L)
+  cuts <- fl_cuts(scores)
+  expect_snapshot(print(cier_flag(scores, cuts)))
+  expect_snapshot(print(cier_flag(scores, cuts, kappa = 2)))
+  expect_snapshot(print(cier_flag(scores, cuts, rule = "joint")))
+})
+
+test_that("flagging is invariant to where a respondent sits", {
+  scores <- fl_scores(200L)
+  set.seed(6L)
+  perm <- sample(nrow(scores$value))
+  shuffled <- scores
+  shuffled$value <- scores$value[perm, , drop = FALSE]
+  shuffled$reason <- scores$reason[perm, , drop = FALSE]
+  shuffled$certified <- scores$certified[perm, , drop = FALSE]
+  a <- cier_flag(scores, fl_cuts(scores), kappa = 2)
+  b <- cier_flag(shuffled, fl_cuts(shuffled), kappa = 2)
+  expect_identical(b$flag, a$flag[perm, , drop = FALSE])
+  expect_identical(b$votes, a$votes[perm, , drop = FALSE])
+  expect_identical(b$evidence$verdict, a$evidence$verdict[perm])
+  expect_identical(b$columns, a$columns)
+})

@@ -64,18 +64,11 @@ mad_abstention_cause <- function(status, diagnostics) {
   )
 }
 
-# Modified-Z cutoff for either tail (cutoff_method = "mad"). Walks no curve, so it
-# returns the cutoff alone.
+# Modified-Z cutoff for either tail (cutoff_method = "mad"). Walks no curve, so the
+# record's grid pair is empty; the median and the scale the fence was built in travel with
+# it as diagnostics.
 resolve_mad_cutoff <- function(value, direction = cier_flag_directions()[[1L]],
                                z = NULL, call = rlang::caller_env()) {
   if (is_unset(z)) z <- 3.5
-  result <- mad_fence(value, direction, z)
-  if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "MAD", mad_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(NA_real_)
-  }
-  result$cutoff
+  kernel_cutoff_record(mad_fence(value, direction, z), "MAD", mad_abstention_cause, call)
 }

@@ -176,11 +176,7 @@ resolve_kneedle_cutoff <- function(value, S = NULL, spar = NULL, curve = NULL,
   result <- kneedle_knee(value, S = S, spar = spar, curve = curve,
                          grid = knobs$grid, n_grid = knobs$n_grid)
   if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "Kneedle", kneedle_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(abstain_record())
+    return(kernel_cutoff_record(result, "Kneedle", kneedle_abstention_cause, call))
   }
   warn_saturated_cutoff(result$cutoff, value[is.finite(value)], "upper",
                         "Kneedle knee", knobs$tie, call)

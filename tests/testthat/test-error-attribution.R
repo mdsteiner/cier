@@ -39,6 +39,11 @@ keyed_items <- function(max = 5L) blocked_items(2L, 3L, max, reverse_keyed = FAL
 # frames under the verb the caller invoked, which must still be blamed on the verb.
 error_cases <- list(
   cier_cutoff           = function() cier_cutoff("nope"),
+  # The two cutting verbs are blamed for what a helper they delegate to rejects:
+  # cier_find_cutoff() re-raises cier_cutoff()'s knob error under its own name, and
+  # cier_flag() refuses a cutoff record that belongs to other scores.
+  cier_find_cutoff      = function() cier_find_cutoff(as.numeric(1:20), direction = "up"),
+  cier_flag             = function() cier_flag(as.numeric(1:20), "not a record"),
   cier_flagged_cases    = function() cier_flagged_cases(1),
   cier_prepare          = function() cier_prepare(bad_matrix()),
   cier_psychsyn_critval = function() cier_psychsyn_critval(bad_matrix()),

@@ -64,7 +64,8 @@ per-method inventory and \code{summary()} for the score distributions.
 \description{
 Computes one score per respondent for each C/IER method, and nothing else: no cutoff
 is resolved and no respondent is flagged. Choosing a threshold is a separate decision
-taken on the scores this returns.
+taken on the scores this returns: \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} resolves the candidate cutoffs
+and \code{\link[=cier_flag]{cier_flag()}} applies the one you choose.
 }
 \details{
 \strong{What each method measures, what it catches and what it misses} is on its own
@@ -172,7 +173,9 @@ by_scale$refusals      # the methods with no within-scale form
 \seealso{
 Other orchestration:
 \code{\link[=cier_cutoff]{cier_cutoff()}},
-\code{\link[=cier_flagged_cases]{cier_flagged_cases()}},
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}},
+\code{\link[=cier_flag]{cier_flag()}},
+\code{\link[=cier_flagged_cases.cier_flags]{cier_flagged_cases.cier_flags()}},
 \code{\link[=cier_prepare]{cier_prepare()}}
 }
 \concept{orchestration}

@@ -102,14 +102,6 @@ resolve_mc_null_cutoff <- function(null_scores,
                                    alpha = NULL, breps = 1000L,
                                    call = rlang::caller_env()) {
   if (is_unset(alpha)) alpha <- 0.05
-  result <- mc_null_threshold(null_scores, direction, alpha, breps)
-  if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "Monte-Carlo null",
-      mc_null_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(NA_real_)
-  }
-  result$cutoff
+  kernel_cutoff_record(mc_null_threshold(null_scores, direction, alpha, breps),
+                       "Monte-Carlo null", mc_null_abstention_cause, call)
 }

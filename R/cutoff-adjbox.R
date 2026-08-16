@@ -108,19 +108,12 @@ adjbox_abstention_cause <- function(status, diagnostics) {
   )
 }
 
-# Skew-adjusted fence for either tail (cutoff_method = "adjbox"). Walks no curve, so it
-# returns the cutoff alone.
+# Skew-adjusted fence for either tail (cutoff_method = "adjbox"). Walks no curve, so the
+# record's grid pair is empty; the medcouple and the hinges the whisker was scaled from
+# travel with it as diagnostics.
 resolve_adjbox_cutoff <- function(value, direction = cier_flag_directions()[[1L]],
                                   k = NULL, call = rlang::caller_env()) {
   if (is_unset(k)) k <- 1.5
-  result <- adjbox_fence(value, direction, k)
-  if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "skew-adjusted boxplot",
-      adjbox_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(NA_real_)
-  }
-  result$cutoff
+  kernel_cutoff_record(adjbox_fence(value, direction, k), "skew-adjusted boxplot",
+                       adjbox_abstention_cause, call)
 }

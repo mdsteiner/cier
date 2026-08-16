@@ -8,6 +8,20 @@ cier_cutoff_methods <- function() {
     "conformal", "max_gap", "literal")
 }
 
+# What a selector PROMISES, and the order the families are reported in. A cutoff rule is
+# usually chosen on accuracy; it should first be chosen on what claim it entitles you to
+# make. R/cutoff-registry.R holds one promise sentence per family and the per-selector
+# level clause that goes with it.
+#
+#   "conventional"   the published number, verbatim, carrying its source
+#   "review_budget"  a share of THIS sample, fixing your workload and nothing else
+#   "robust_tail"    a fence in a robust scale: unusual relative to the bulk
+#   "shape_gap"      a break in the sorted score curve
+#   "calibrated"     a threshold at a nominal error rate under a named null
+cier_cutoff_families <- function() {
+  c("conventional", "review_budget", "robust_tail", "shape_gap", "calibrated")
+}
+
 # What a selector's resolver needs. "values" reads the score vector alone, so it can cut
 # any index; "values_calib" reads the score vector plus a reference sample the USER
 # supplies on the spec (conformal), so it too can cut any index but only one at a time --
@@ -202,26 +216,14 @@ cier_index_cutoff_provenance <- function() {
     "max_gap", "literal")
 }
 
-# How the vote combiner turns a respondent's votes into a verdict. "any" flags at one vote;
-# "k_of_eligible" flags at `k` of the votes that could evaluate that respondent, and
-# refuses to call a respondent with fewer than `k` eligible votes cleared.
-cier_screen_rules <- function() {
-  c("any", "k_of_eligible")
+# How several components combine into one verdict. "kappa" flags a respondent at `kappa`
+# positive components out of ALL of them; "joint" ranks respondents by how many components
+# flagged them and takes the top `share`, so a combination and a single index can be
+# compared at the same workload.
+cier_combination_rules <- function() {
+  c("kappa", "joint")
 }
 
-# The per-respondent verdict a rule reaches. "partial_evidence" is not a middle verdict
-# between flagged and cleared -- it says the rule could not be applied at all.
-cier_evidence_statuses <- function() {
-  c("flagged", "cleared", "partial_evidence")
-}
-
-# The respondent x index cell status: a flag cell with its name, splitting
-# the three ways a flag can be NA (this respondent has no score; the index resolved no
-# cutoff; no cutoff was asked for). Anything but "flagged" / "cleared" means the index did
-# not evaluate that respondent.
-cier_index_statuses <- function() {
-  c("flagged", "cleared", "abstained", "unresolved", "not_requested")
-}
 
 # Latent trait distributions cier_simulate draws from.
 sim_trait_distributions <- function() {

@@ -104,7 +104,10 @@ test_that("resolve_mad_cutoff warns with the declared status on each abstention"
   for (status in names(cases)) {
     expect_warning(res <- resolve_mad_cutoff(cases[[status]]),
                    class = "cier_warning_insufficient_items", info = status)
-    expect_identical(res, NA_real_, info = status)
+    expect_identical(res$cutoff, NA_real_, info = status)
+    # The fence it had already computed comes back with the abstention: the collapsed
+    # scale is what says why there is no cutoff.
+    expect_identical(res$diagnostics$n_used, length(cases[[status]]), info = status)
     w <- tryCatch(resolve_mad_cutoff(cases[[status]]),
                   cier_warning_insufficient_items = function(w) w)
     expect_identical(cier_condition_data(w)$status, status)

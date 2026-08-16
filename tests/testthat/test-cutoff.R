@@ -245,18 +245,21 @@ test_that("healthy continuous data resolves silently (no saturation warning)", {
 test_that("apply_flag flags the correct tail and includes ties at the cutoff", {
   v <- c(1, 5, 10, NA)
   expect_identical(apply_flag(v, cutoff = 5, direction = "upper"),
-                   c(FALSE, TRUE, TRUE, FALSE))
+                   c(FALSE, TRUE, TRUE, NA))
   expect_identical(apply_flag(v, cutoff = 5, direction = "lower"),
-                   c(TRUE, TRUE, FALSE, FALSE))
+                   c(TRUE, TRUE, FALSE, NA))
 })
 
-test_that("apply_flag never flags NA values and abstains on an NA cutoff", {
+test_that("apply_flag abstains on an NA cutoff AND on an unscored respondent", {
   v <- c(1, 5, NA, 10)
   # An NA cutoff evaluated nobody, so every flag is NA -- an all-FALSE vector would be
   # indistinguishable from "evaluated everyone, flagged nobody".
   expect_identical(apply_flag(v, cutoff = NA_real_, direction = "upper"),
                    rep(NA, 4L))
-  expect_false(apply_flag(v, cutoff = 5, direction = "upper")[[3L]])
+  # The same doctrine per respondent: the index abstained on the third, so the rule did
+  # not clear them -- it never saw them. FALSE there is the substitution the abstention
+  # contract exists to prevent, and the combination rule counts the difference.
+  expect_identical(apply_flag(v, cutoff = 5, direction = "upper")[[3L]], NA)
 })
 
 test_that("apply_flag's tie rule decides the respondent sitting ON the cutoff", {
@@ -264,9 +267,9 @@ test_that("apply_flag's tie rule decides the respondent sitting ON the cutoff", 
   # direction; everyone else must be flagged identically.
   v <- c(1, 5, 10, NA)
   expect_identical(apply_flag(v, cutoff = 5, direction = "upper", tie = "strict"),
-                   c(FALSE, FALSE, TRUE, FALSE))
+                   c(FALSE, FALSE, TRUE, NA))
   expect_identical(apply_flag(v, cutoff = 5, direction = "lower", tie = "strict"),
-                   c(TRUE, FALSE, FALSE, FALSE))
+                   c(TRUE, FALSE, FALSE, NA))
   # "inclusive" is the default, so an unnamed call must not have changed.
   expect_identical(apply_flag(v, cutoff = 5, direction = "upper"),
                    apply_flag(v, cutoff = 5, direction = "upper",

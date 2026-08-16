@@ -125,7 +125,7 @@ test_that("the resolver turns that status into the package's typed abstention", 
     cutoff <- resolve_mc_null_cutoff(c(NA_real_, Inf), "upper", alpha = 0.05),
     class = "cier_warning_insufficient_items"
   )
-  expect_identical(cutoff, NA_real_)
+  expect_identical(cutoff$cutoff, NA_real_)
   cond <- tryCatch(resolve_mc_null_cutoff(numeric(0L), "upper", alpha = 0.05),
                    cier_warning_insufficient_items = function(w) w)
   expect_identical(cond$data$status, "no_null")

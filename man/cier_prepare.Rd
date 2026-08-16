@@ -309,11 +309,14 @@ Goldammer, P., Stöckli, P. L., Escher, Y. A., Annen, H., Jonas, K., & Antonakis
 measures. \emph{Behavior Research Methods}, 56, 8422-8449.
 }
 \seealso{
-\code{\link[=cier_cutoff]{cier_cutoff()}} for the rules \verb{$cells} reports on
+\code{\link[=cier_cutoff]{cier_cutoff()}} for the rules \verb{$cells} reports on, and
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}}, which resolves them once the scores exist
 
 Other orchestration:
 \code{\link[=cier_cutoff]{cier_cutoff()}},
-\code{\link[=cier_flagged_cases]{cier_flagged_cases()}},
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}},
+\code{\link[=cier_flag]{cier_flag()}},
+\code{\link[=cier_flagged_cases.cier_flags]{cier_flagged_cases.cier_flags()}},
 \code{\link[=cier_score]{cier_score()}}
 }
 \concept{orchestration}

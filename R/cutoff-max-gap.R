@@ -130,11 +130,7 @@ resolve_max_gap_cutoff <- function(value, direction = cier_flag_directions()[[1L
   result <- max_gap_break(value, direction, region = region, grid = knobs$grid,
                           n_grid = knobs$n_grid)
   if (!identical(result$status, "ok")) {
-    warn_selector_abstention(
-      "maximum-gap", max_gap_abstention_cause(result$status, result$diagnostics),
-      result$status, call
-    )
-    return(abstain_record())
+    return(kernel_cutoff_record(result, "maximum-gap", max_gap_abstention_cause, call))
   }
   warn_saturated_cutoff(result$cutoff, value[is.finite(value)], direction,
                         "widest-spacing break", knobs$tie, call)

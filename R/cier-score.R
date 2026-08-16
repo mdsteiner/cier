@@ -85,7 +85,8 @@ validate_new_cier_scores <- function(value, reason, certified, methods) {
 #' @description
 #' Computes one score per respondent for each C/IER method, and nothing else: no cutoff
 #' is resolved and no respondent is flagged. Choosing a threshold is a separate decision
-#' taken on the scores this returns.
+#' taken on the scores this returns: [cier_find_cutoff()] resolves the candidate cutoffs
+#' and [cier_flag()] applies the one you choose.
 #'
 #' @details
 #' **What each method measures, what it catches and what it misses** is on its own
@@ -1130,7 +1131,8 @@ scores_mahalanobis_range <- function(x, at) {
 
 # cli_verbatim() with nothing to render is an empty block rather than no block, and the
 # print output is snapshot-locked; a section that has nothing to say emits no lines.
-scores_verbatim <- function(lines) {
+# Shared by every record's print method, so none of them has to remember it.
+verbatim_lines <- function(lines) {
   if (length(lines) > 0L) {
     cli::cli_verbatim(lines)
   }
@@ -1201,12 +1203,12 @@ print.cier_scores <- function(x, ...) {
     } else {
       cli::cli_text("{m} method{?s} on {n} respondent{?s}; no cutoff resolved.")
     }
-    scores_verbatim(paste0("  ", scores_column_lines(x)))
+    verbatim_lines(paste0("  ", scores_column_lines(x)))
     if (nrow(abst) > 0L) {
       cli::cli_text("Abstentions:")
       cli::cli_verbatim(paste0("  ", scores_abstention_lines(x, abst)))
     }
-    scores_verbatim(scores_mahalanobis_lines(x, detail = FALSE))
+    verbatim_lines(scores_mahalanobis_lines(x, detail = FALSE))
     scores_resolution_report(x)
     if (any(x$certified)) {
       cli::cli_text("Certified respondents were SCORED, not skipped, on a row that \\
@@ -1261,7 +1263,7 @@ summary.cier_scores <- function(object, ...) {
     } else {
       seq_len(ncol(x$value))
     }
-    scores_verbatim(paste0("  ", vapply(shown, quartile_line, character(1L))))
+    verbatim_lines(paste0("  ", vapply(shown, quartile_line, character(1L))))
     if (length(shown) < ncol(x$value)) {
       cli::cli_text("{ncol(x$value) - length(shown)} of {ncol(x$value)} columns scored \\
                      nobody and have no distribution to quote; their causes are below.")
@@ -1270,7 +1272,7 @@ summary.cier_scores <- function(object, ...) {
       cli::cli_text("Abstentions, by cause:")
       cli::cli_verbatim(paste0("  ", scores_abstention_lines(x, abst)))
     }
-    scores_verbatim(scores_mahalanobis_lines(x, detail = TRUE))
+    verbatim_lines(scores_mahalanobis_lines(x, detail = TRUE))
     scores_resolution_report(x)
     n_cert <- colSums(x$certified)
     if (any(n_cert > 0L)) {
