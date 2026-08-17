@@ -13,49 +13,21 @@ coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.cod
 <!-- badges: end -->
 
 `cier` detects careless and insufficient-effort responding (C/IER) in
-survey data using **indirect, response-pattern indices**. It favours a
-small, validated set of indices and an auditable flagging layer with a
-user-set target flag rate over a large method count – every number
-traces to a paper or a trusted package. The core battery follows the
-indirect indices evaluated by Goldammer et al. (2024); sequence, timing,
-and attention-check indices join it on request.
+survey data using **indirect, response-pattern indices** — transparent
+statistics computed from the item responses, the scale key and the
+administration order. Every number traces to a paper.
 
-## The indices
+Four verbs, in this order:
 
-| Index | Function | Construct family | Flags | Default cutoff |
-|----|----|----|----|----|
-| Longstring | `cier_longstring` | – | long identical runs | half the items |
-| Response variability (IRV) | `cier_irv` | – | low variability | 5% percentile |
-| Even-odd consistency | `cier_even_odd` | consistency | low consistency | 5% percentile |
-| Personal reliability (PR/RPR) | `cier_personal_reliability` | consistency | low reliability | 5% percentile |
-| Psychometric synonyms | `cier_psychsyn` | – | low agreement | 5% percentile |
-| Psychometric antonyms | `cier_psychant` | – | high agreement | 5% percentile |
-| Mahalanobis distance | `cier_mahalanobis` | – | multivariate outlier | chi-square, *p* \< .001 |
-| Person-total correlation | `cier_person_total` | – | low correlation | 5% percentile |
-| Gnormed (person-fit) | `cier_gnormed` | person-fit | aberrant pattern | Monte-Carlo null, *p* = .05 |
-| Ht (person-fit) | `cier_ht` | person-fit | aberrant pattern | 5% percentile |
+| verb                 | question it answers             |
+|----------------------|---------------------------------|
+| `cier_prepare()`     | what can this data support?     |
+| `cier_score()`       | how did each respondent answer? |
+| `cier_find_cutoff()` | where would each rule cut?      |
+| `cier_flag()`        | who does one rule remove?       |
 
-`cier_gnormed` and `cier_ht` both run in pure R (no backend required);
-the suggested `PerFit` and `mokken` packages are used only as the tests’
-parity oracles.
-
-Five further indices sit outside that default battery: they read inputs
-the response matrix does not carry (timestamps, check keys), or
-re-measure a construct the battery already counts. Call any of them
-directly, or hand `cier_screen()` the payload and it runs them as full
-voting members.
-
-| Index | Function | Joins the screen via | Flags | Default cutoff |
-|----|----|----|----|----|
-| Autocorrelation | `cier_autocorrelation` | `methods =` | repetitive / periodic answers | 5% percentile |
-| Laz.R (Markov predictability) | `cier_lazr` | `methods =` | predictable transitions | 5% percentile |
-| Total time | `cier_total_time` | `seconds =` | fast completion | 5% percentile (lower) |
-| Page time | `cier_page_time` | `page_seconds =`, `items_per_page =` | pages under 2 s/item | any rapid page |
-| Attention checks | `cier_attention` | `checks =`, `pass =` | failed checks | any failed check |
-
-Autocorrelation and Laz.R measure the same construct as longstring and
-IRV, so all four share one `straightlining` vote; total and page time
-share a `timing` vote; a failed attention check votes on its own.
+Scoring and cutting are separate decisions taken by separate functions.
+Nothing is flagged until you name a rule.
 
 ## Installation
 
@@ -67,8 +39,9 @@ share a `timing` vote; a failed attention check votes on its own.
 pak::pak("mdsteiner/cier")
 ```
 
-The suggested `PerFit` and `mokken` packages are needed only to run the
-package’s parity tests:
+The suggested packages are needed only for the optional generator
+(`EFAtools`), the adjusted-boxplot cutoff (`robustbase`) and the parity
+tests (`careless`, `mokken`, `PerFit`, `psych`, `responsePatterns`):
 
 ``` r
 pak::pak("mdsteiner/cier", dependencies = TRUE)
@@ -76,198 +49,182 @@ pak::pak("mdsteiner/cier", dependencies = TRUE)
 
 ## Quick start
 
-`cier_screen()` runs the whole battery over one response set and prints
-a transparent flag table. Pass **only the item columns** — an ID, label,
-or free-text column makes the matrix non-numeric (or, if numeric,
-silently corrupts every index). The four metadata-using indices need an
-`items` frame aligned to the columns; the bundled `bfi_careless` makes
-one easy to build from the column names:
+Pass **only the item columns**. An ID, label, or free-text column makes
+the matrix non-numeric — or, if numeric, silently corrupts every index.
+`items` is one row per response column, aligned to it.
 
 ``` r
 library(cier)
 
 resp <- bfi_careless[, 1:44]
 nm   <- names(resp)
+
 items <- data.frame(
   scale         = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
   reverse_keyed = grepl("_R$", nm),
   max           = 5L
 )
 
-cier_screen(resp, items, seed = 1)
-#> ── cier_screen ─────────────────────────────────────────────────────────────────
-#> 10 indices on 394 respondents; 8 votes after collapsing shared constructs.
+d <- cier_prepare(resp, items)
+d
+#> ── cier_data ───────────────────────────────────────────────────────────────────
+#> Indices this data can support: 12 of 14, over 394 respondents x 44 items.
+#>   cier_total_time            no -- needs completion times (seconds = NULL)
+#>   cier_page_time             no -- needs page times (page_seconds = NULL)
 #> 
-#> Per-index flags (transparent; not independent votes):
-#>   cier_longstring            25 / 394 (6.3%)  [straightlining]
-#>   cier_irv                   20 / 394 (5.1%)  [straightlining]
-#>   cier_even_odd              37 / 375 (9.9%)  [consistency]
-#>   cier_personal_reliability  19 / 377 (5.0%)  [consistency]
-#>   cier_psychsyn              -- / 0 (cutoff unresolved)  *
-#>   cier_psychant              -- / 0 (cutoff unresolved)  *
-#>   cier_mahalanobis           33 / 394 (8.4%)
-#>   cier_person_total          19 / 376 (5.1%)
-#>   cier_gnormed               60 / 394 (15.2%)
-#>   cier_ht                    19 / 377 (5.0%)
+#> Cutoff rules over the whole instrument (index x selector): 90 cells over 12 indices.
+#>   27 eligible, 0 ruled out, 63 undecided.
+#>   Undecided: two of the four structural rules read the scores, and nothing has
+#>     been scored yet. Score them and hand the values back as `scores`.
+#>   Undecided: `conformal`, permanently. Its rule asks whether YOUR calibration
+#>     sample attains the level you ask of it, and that sample rides on the
+#>     cier_cutoff() spec rather than on the data.
 #> 
-#> Notes:
-#>   * cier_psychsyn: no synonym pairs at critical_r = 0.6 (strongest in-tail r = 0.59); see cier_psychsyn_critval()
-#>   * cier_psychant: no antonym pairs at critical_r = 0.6 (strongest in-tail r = -0.475); see cier_psychsyn_critval(antonym = TRUE)
+#> Per scale (245 more cells, over 7 indices x 5 scales): 80 eligible, 0 ruled
+#>   out, 165 undecided. Scored with `cier_score(by = "scale")`, each rule is
+#>   answered on the scale's own item count and the scale's own scores rather than
+#>   the survey's.
 #> 
-#> Evidence per respondent:
-#>   Rule: any -- flagged at >= 1 of the votes able to evaluate them.
-#>   Votes able to evaluate: median 6 of 8 (range 3-6).
-#>   132 flagged, 262 cleared, 0 partial evidence (not evaluable).
+#> Review budgets at n = 394:
+#>   share = 0.01, 0.025, 0.05 and 0.1 all resolve; the smallest that resolves is
+#>     0.00254 (1 / 394).
+#>   Counted on respondents where the cutoff counts finite scores, so an index
+#>     that abstains for anybody has fewer -- read this as an upper bound.
 #> 
-#> Cross-index agreement (observed vs no-alignment baseline; 6 of 8 votes could evaluate anyone):
-#>   flagged by >= 1 vote: 132 / 394 (33.5%); baseline 40.5%
-#>   flagged by >= 2 votes: 41 / 394 (10.4%); baseline 7.9%
-#>   flagged by >= 3 votes: 16 / 394 (4.1%); baseline 0.8%
-#>   flagged by >= 4 votes: 4 / 394 (1.0%); baseline <0.1%
-#>   flagged by >= 5 votes: 1 / 394 (0.3%); baseline <0.1%
-#>   flagged by >= 6 votes: 0 / 394 (0.0%); baseline <0.1%
-#>   Attentive samples overlap above this baseline too, so a gap is not by itself
-#>   evidence of careless responding; see ?cier_screen.
-#> 
-#> Skipped: 0
+#> The design:
+#>   Response options: 5 on every item.
+#>   Keying: 28 forward, 16 reverse-keyed, reflected onto the trait direction in
+#>     `$keyed`.
+#>   Item scales: 5, of which 5 carry two or more items.
+#>   Administration order: not recorded -- cier reads the COLUMN order as the
+#>     order the items were administered, and cier_longstring,
+#>     cier_autocorrelation and cier_lazr score that sequence. Record it with an
+#>     integer `order` column on `items`, or in `order` itself, if you have it. If
+#>     presentation was randomised and you did not record it, declare `order =
+#>     "lost"`: scoring the stored column order then counts runs no respondent
+#>     saw.
+#>   Layout: interleaving 0.974. Computed for these 5 scales: 0.000 with each
+#>     presented as one contiguous block, 1.000 the most any layout of them
+#>     attains, and 0.798 under randomisation -- a counterfactual for this design,
+#>     which randomised nothing.
+#>   Expected share corrupted by a careless span, per scale: 0.420 (EX) to 0.602
+#>     (OP), a 1.4-fold spread, under an onset uniform over positions 1..44, up to
+#>     the last scored item.
+#>   Missing responses: none.
 ```
 
-The `cier_psychsyn` / `cier_psychant` rows read `-- / 0`: on the BFI no
-item pairs clear the default pairing threshold, so those indices score
-no one and abstain. The `*` marks the reason, spelled out under
-**Notes** (lower `critical_r`, or see `cier_psychsyn_critval()`, to
-surface pairs). A battery-wide `cier_screen(share = )` sweeps the
-percentile family’s flag rate in one call.
+`cier_prepare()` runs before any index does. It reports what the data
+can support, never a result. The two commonest real-data verdicts are
+one argument away: drop `items` and the consistency and person-fit
+indices withdraw, and declare `order = "lost"` — presentation
+randomised, sequence not exported — and the whole sequence family
+withdraws rather than scoring a column order no respondent saw.
 
-**Evidence per respondent** is the denominator behind the votes. An
-index that abstains contributes `FALSE` to the collapse – the same value
-as an index that ran and cleared the respondent – so the screen reports
-how many votes could actually evaluate each person. That matters most
-for straightliners: the consistency family is a within-person
-correlation, undefined when a respondent’s answers have no variance, so
-it falls silent on exactly the people it should be loudest about.
-`$evidence` and `$status` carry the per-respondent and per-cell detail,
-and `cier_screen(rule = "k_of_eligible")` records a respondent with too
-few eligible votes as `partial_evidence` rather than cleared.
-
-`seed` fixes the two randomised members (resampled personal reliability
-and Gnormed’s Monte-Carlo null) without touching your random stream; a
-plain `set.seed()` before the call works too. If you only want the
-scores – because your pipeline applies its own cutoff layer –
-`cier_screen(resp, items, cutoff = "none")` skips every cutoff, and so
-does any single index (`cier_gnormed(resp, items, cutoff = "none")`,
-which drops most of that call’s cost).
-
-## Simulating careless responding
-
-Alongside detection, `cier` can **generate** survey data with planted
-careless responding – a known pattern, extent, and onset in a known
-share of respondents – for power analysis, method comparison, and
-recovery tests. `cier_simulate()` is a data generator, not an index: it
-has no cutoff and never enters `cier_screen()`, and its output is *not*
-evidence of real-world validity (anchor accuracy claims to labelled
-data).
+Then score, cut and flag:
 
 ``` r
-sim <- cier_simulate(
-  n          = 120,
-  items      = data.frame(scale = rep(c("E", "A", "C"), each = 6L), max = 5L),
-  prevalence = 0.2,
-  n_checks   = 2L,
-  seed       = 2026
-)
-sim
-#> ── cier_simulate ───────────────────────────────────────────────────────────────
-#> Respondents: 120 x 18 items (3 scales) -- 24 careless (20.0%).
-#> Patterns: alternating 4, diagonal 5, extreme 3, markov 3, midpoint 1, random 3,
-#> speeder 4, straightline 1.
-#> Extent: 24 full.
-#> Timing: $seconds (totals) + $page_seconds (3 pages: 6+6+6 items).
-#> Checks: 2 attention checks in $checks (pass sets in $pass).
-#> Truth: $truth -- careless, pattern, extent, onset_item, offset_item, speeded,
-#> params.
-#> Simulated data (power analysis / method comparison / recovery tests), not
-#> evidence of real-world validity.
+scores <- cier_score(d, seed = 1)
+cuts   <- cier_find_cutoff(scores)
+flags  <- cier_flag(scores, cuts, selector = "percentile", kappa = 2)
+
+table(flags$evidence$status)
+#> 
+#>      flagged undetermined 
+#>           33          361
 ```
 
-Each slot feeds a shipped function directly –
-`cier_screen(sim$responses, sim$items)`, `cier_total_time(sim$seconds)`,
-`cier_page_time(sim$page_seconds, sim$items_per_page)`, and
-`cier_attention(sim$checks, sim$pass)` – scored against the planted
-`sim$truth`. See `vignette("simulation")` for a worked study.
+`seed` makes the randomised methods reproducible. It is applied locally,
+so your own random stream is left byte-identical, and each method draws
+from its own substream — which methods you ask for cannot move another
+method’s scores.
 
-## How the flagging works
-
-The detection signal lives in **multi-index agreement**, not any single
-index. Indices measuring one construct collapse to **one vote**, never
-weighted as independent evidence: even-odd + resampled personal
-reliability (internal consistency), and longstring + IRV (response-range
-compression – they flag near-identical people, phi = 0.89 on
-`bfi_careless`). So the ten indices cast eight votes, and
-`cier_screen(vote_group = )` takes your own grouping if you can justify
-one. There is no trained classifier in this release.
-
-Four things to keep in mind:
-
-- The percentile cutoff is a **ranking convention**, not a calibrated
-  false-positive rate – it flags roughly `share`% of *this* sample by
-  construction (more when coarse-scale responses tie at the cutoff), and
-  is not Goldammer’s simulated-null Sen95 operating point. (Mahalanobis
-  and Gnormed are the exceptions: they reference a calibrated null
-  instead.)
-- **Vote agreement is a description, not a test.** The screen prints the
-  observed share flagged by \>= k votes beside a baseline of “same vote
-  rates, unrelated people”, but a gap above that baseline is not
-  evidence of careless responding: correlated indices overlap whether or
-  not anyone is careless, so a sample with *zero* careless respondents
-  runs above the baseline too at the thresholds anyone acts on (table
-  below).
-- The bundled attention-check labels are a **partial, biased** signal,
-  not ground truth – design checks in advance and do not treat them as a
-  key.
-- **Report results before and after exclusion**, and show the flag rate
-  across `share` (for example 0.01, 0.05, 0.10).
-
-### What the default costs on a clean sample
-
-Before excluding anyone, the number to know is how many *attentive*
-people the battery flags. Run it on 1000 simulated respondents, none of
-whom is careless, and read the percentage flagged at each vote threshold
-beside the screen’s own no-alignment baseline:
+Both calls warn about what they could not evaluate, and that is the
+point. Every cause is on the records themselves, so you never have to
+read it out of a warning:
 
 ``` r
-clean <- cier_simulate(
-  n = 1000, prevalence = 0, seed = 1,
-  items = data.frame(scale = rep(c("E", "A", "C", "N"), each = 10L),
-                     reverse_keyed = rep(c(FALSE, TRUE), times = 20L), max = 5L)
-)
-clean_screen <- cier_screen(clean$responses, clean$items, seed = 1)
-
-agree <- head(clean_screen$agreement$agreement, 3L)
-cost  <- round(100 * agree$observed, 1)
-data.frame(votes = paste0(">= ", agree$k), flagged_pct = cost,
-           baseline_pct = round(100 * agree$expected, 1))
-#>   votes flagged_pct baseline_pct
-#> 1  >= 1        21.6         24.6
-#> 2  >= 2         5.1          2.7
-#> 3  >= 3         0.7          0.1
+unique(as.vector(scores$reason[!is.na(scores$reason)]))
+#> [1] "no score for this respondent"      "no synonym pairs clear critical_r"
+#> [3] "no antonym pairs clear critical_r"
+unique(cuts$cutoffs$reason[!is.na(cuts$cutoffs$reason)])
+#> [1] "the cutoff (2.481) is outside the attainable range, 1.23x the attainable maximum of 2.023"
+#> [2] "the cutoff (-0.3239) is outside the attainable range, past an attainable minimum of 0"    
+#> [3] "the cutoff (2.125) is outside the attainable range, 1.05x the attainable maximum of 2.023"
+#> [4] "the cutoff (-0.01191) is outside the attainable range, past an attainable minimum of 0"   
+#> [5] "too few finite scores to cut the share tail"                                              
+#> [6] "fewer than two finite scores"                                                             
+#> [7] "fewer than five finite scores"                                                            
+#> [8] "fewer than four finite scores"                                                            
+#> [9] "fewer than three finite scores, or all equal"
 ```
 
-- **One vote costs 21.6% of a careless-free sample.** Each percentile
-  index flags 5% of *any* sample by construction, so the union of the
-  battery’s tails reaches a fifth of one. `min_votes = 1` is a tail
-  union, not a screen.
-- **Two votes cost 5.1%** – roughly one attentive respondent in twenty,
-  the same order as a single index’s nominal. This is the threshold the
-  vignettes use.
-- **Three votes cost 0.7%**, and buy that precision with a steep drop in
-  sensitivity.
+Nobody is *cleared* in the table above because two components are
+unresolved for every respondent — an unresolved component leaves a
+verdict undetermined and never counts as a pass. Abstention is a return
+value, not a zero.
 
-`vignette("calibration")` regenerates this table, adds the sensitivity /
-FPR / PPV side of the trade at known prevalence, and says which cutoffs
-are calibrated against a null and which are ranking conventions.
+`cier_find_cutoff()` resolves **every rule the data admits**, not a
+sensible default, and prints the spread across them beside what each one
+promises. On this dataset the seven rules that cut the longest-string
+score remove between 18 and 65 of 394 people. Choosing a cutoff is a
+ranking decision, not a calibration.
 
-See `vignette("cier")` for the full walk-through.
+`cier_contaminate()` plants careless responding in a clean matrix with
+cell-level truth, and `cier_simulate()` generates both halves from
+nothing — for testing a screening decision against data whose answer you
+know.
+
+See `vignette("cier")` for the walk-through, including what the battery
+costs on a sample containing nobody careless.
+
+## The indices
+
+Fourteen methods, each with its own reference page listing what it
+catches, what it misses, and — where it has not been evaluated against
+known careless responding — what the package can and cannot say about
+it.
+
+| Index | Reads | Suspicious tail | Registered threshold |
+|----|----|----|----|
+| Longest string | responses, order | upper | half the items |
+| Response variability (IRV) | responses | **both** | 5% review budget |
+| Autocorrelation | responses, order | upper | 5% review budget |
+| Laz.R (transition predictability) | responses, order | upper | 5% review budget |
+| Even-odd consistency | keyed responses | upper | 5% review budget |
+| Personal reliability (PR / RPR) | keyed responses | upper | 5% review budget |
+| Psychometric synonyms | responses | lower | 5% review budget |
+| Psychometric antonyms | responses | upper | 5% review budget |
+| Mahalanobis distance | responses | upper | chi-square, *p* \< .001 |
+| Person-total correlation | responses | lower | 5% review budget |
+| Gnormed (person fit) | keyed responses | upper | Monte-Carlo null, α = .05 |
+| Ht (person fit) | keyed responses | lower | 5% review budget |
+| Total time | seconds | lower | 5% review budget |
+| Rapid pages | page seconds | upper | any rapid page |
+
+Which matrix each index reads is a property of the index, not a knob:
+the same statistic on the same row gives a different verdict on the
+responses as collected and on the keyed ones. `cier_gnormed` and
+`cier_ht` run in pure R; no backend is required.
+
+Eleven cutoff rules cut those scores, grouped by **what they promise** —
+the published number, a review budget, a robust fence, a visible break,
+or a stated error rate. See `?cier_cutoff`.
+
+## What cier will not do
+
+- **It ships no default screening policy.** No recommended battery, no
+  recommended rule, no recommended vote threshold. Those are decisions
+  and they belong in your methods section.
+- **Nothing reports a probability that a respondent is careless.** There
+  is no `p_careless` field and no score that may be read as one.
+- **A burden is not a verdict.** `cier` tells you how many people each
+  rule would remove, how far the rules disagree, and who could not be
+  evaluated. Whether removing them improves anything is a question this
+  package does not answer.
+- **An abstention is a return value, not an error, and never a zero.**
+  An index that cannot evaluate a respondent returns `NA` with a reason.
+  Read an empty flag set as absent evidence, not as evidence of
+  attention.
 
 ## Licence
 

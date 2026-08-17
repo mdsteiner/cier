@@ -259,19 +259,63 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' a careful respondent would be surprising, and a chord knee cuts where the sorted
 #' scores bend.
 #'
-#' | `method` | cuts at | source |
+#' | `method` | family | cuts at |
 #' |---|---|---|
-#' | `"percentile"` | the `share` quantile of the observed scores | ranking convention |
-#' | `"fixed"` | `frac` times the item count, rounded up | the published number |
-#' | `"literal"` | the threshold you supply as `value` | the published number |
-#' | `"chisq"` | the chi-square tail at `alpha`, `df` = items | Tabachnick & Fidell (2014) |
-#' | `"mc_null"` | the `alpha` tail of a null simulated from your data | Niessen et al. (2016) |
-#' | `"chord"` | the knee furthest below the chord of the score curve | Biemann et al. (2025) |
-#' | `"kneedle"` | the first knee of that curve clearing a margin | Satopaa et al. (2011) |
-#' | `"mad"` | `z` robust standard deviations from the median | Iglewicz & Hoaglin (1993) |
-#' | `"adjbox"` | a boxplot whisker lengthened by the sample's skew | Hubert & Vandervieren (2008) |
-#' | `"conformal"` | an `alpha` order statistic of a clean reference sample | Vovk et al. (2005) |
-#' | `"max_gap"` | the midpoint of the widest spacing in the tail | Dixon (1950) |
+#' | `"percentile"` | review_budget | the `share` quantile of the observed scores |
+#' | `"fixed"` | conventional | `frac` times the item count, rounded up |
+#' | `"literal"` | conventional | the threshold you supply as `value` |
+#' | `"chisq"` | conventional | the chi-square tail at `alpha`, `df` = items |
+#' | `"mc_null"` | calibrated | the `alpha` tail of a null simulated from your data |
+#' | `"chord"` | shape_gap | the knee furthest below the chord of the score curve |
+#' | `"kneedle"` | shape_gap | the first knee of that curve clearing a margin |
+#' | `"mad"` | robust_tail | `z` robust standard deviations from the median |
+#' | `"adjbox"` | robust_tail | a boxplot whisker lengthened by the sample's skew |
+#' | `"conformal"` | calibrated | an `alpha` order statistic of a clean reference sample |
+#' | `"max_gap"` | shape_gap | the midpoint of the widest spacing in the tail |
+#'
+#' Those are the labels [cier_find_cutoff()] puts on `$cutoffs$family`, spelled the same
+#' way, so the table and the record read against each other. Note that a family is not a
+#' level: `review_budget` names what the rule promises, `share` names the argument it
+#' takes, and the two are never interchangeable.
+#'
+#' **The family is what the rule promises, and it is the first thing to compare two rules
+#' on** -- ahead of accuracy, because a rule that cannot decide that nobody is careless is
+#' answering a different question from one that can. A *conventional* rule promises
+#' comparability with the studies that used the number. A *review_budget* rule promises
+#' your workload and nothing else. A *robust_tail* rule promises "unusual relative to the
+#' bulk of this sample". A *shape_gap* rule promises "there is a visible break between two
+#' groups". A *calibrated* rule promises a stated error rate under a named null. Only the
+#' conventional family transports a number between questionnaires; every other rule is
+#' refitted inside each dataset, which is why what travels is the algorithm and not the
+#' threshold. The promise is carried on the resolved record itself, in
+#' `cier_find_cutoff()`'s `promises` column, so it is read beside the number.
+#'
+#' Two of them can never answer "nobody": `"percentile"` cuts its share whatever the
+#' sample's quality, and `"chord"` takes a global argmax and so always returns a point.
+#' The rest can, and a zero-flag result from them is a finding rather than a failure --
+#' provided the cutoff itself was attainable (below).
+#'
+#' **Where each rule comes from.** Where two entries differ, the first states the
+#' construction and the second is the source the number cier ships was read from.
+#'
+#' | `method` | introduced by | and read from |
+#' |---|---|---|
+#' | `"percentile"` | no source: an empirical quantile | -- |
+#' | `"fixed"` | the number you quote, or the index's registered one | -- |
+#' | `"literal"` | the number you quote; there is no fall-back | -- |
+#' | `"chisq"` | Mahalanobis (1936) | Tabachnick & Fidell (2014); Meade & Craig (2012) |
+#' | `"mc_null"` | Niessen et al. (2016) | -- |
+#' | `"chord"` | Biemann et al. (2025) | -- |
+#' | `"kneedle"` | Satopaa et al. (2011) | -- |
+#' | `"mad"` | Hampel (1974) | Iglewicz & Hoaglin (1993); Leys et al. (2013) |
+#' | `"adjbox"` | Hubert & Vandervieren (2008) | -- |
+#' | `"conformal"` | Vovk et al. (2005) | Lei et al. (2018), the split form |
+#' | `"max_gap"` | Dixon (1950) | -- |
+#'
+#' `"chord"` and `"kneedle"` are the one pair where attribution needs care: Biemann et
+#' al. (2025) name their rule after Satopaa et al.'s Kneedle algorithm but deploy the
+#' chord construction, which is a different procedure. cier ships both, each under the
+#' paper whose construction it implements.
 #'
 #' When to use which:
 #'
@@ -311,8 +355,8 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   deviation under normality (`z = 3.5` is Iglewicz & Hoaglin's default). Unlike a
 #'   percentile it is not a budget -- it flags whatever the tail holds, which on a clean
 #'   sample is often nobody -- and unlike `alpha` it is not a calibrated level either: a
-#'   robust-z fence controls no error rate. It abstains when more than half the scores
-#'   share one value, which a bounded index with a point mass at its extreme can do.
+#'   robust-z fence controls no error rate. The shape to watch for is a bounded index with
+#'   a point mass at its extreme: more than half the scores on one value collapses the MAD.
 #' - `"adjbox"` -- the same robust-fence idea, with the whiskers stretched or shortened by
 #'   the *medcouple*, a robust measure of skew. A long right tail widens the fence it is
 #'   measured against instead of being flagged wholesale, which is what a plain boxplot
@@ -341,8 +385,35 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   only on a score with enough resolution for one spacing to
 #'   stand out: on a discrete index every spacing is a multiple of the lattice step, so the
 #'   widest is routinely a many-way tie and which of the tied breaks gets cut at is an
-#'   accident of ordering. cier resolves only when the widest spacing is unique and declines
-#'   otherwise, rather than returning that accident as a threshold.
+#'   accident of ordering, which cier declines rather than returning as a threshold.
+#'
+#' **When each rule declines.** A rule that cannot cut resolves `NA`, carries the reason,
+#' and leaves every flag it would have produced `NA`. It is a return value, not an error,
+#' and the rest of the call still runs.
+#'
+#' | `method` | declines when |
+#' |---|---|
+#' | `"percentile"` | too few finite scores for the budget, or a tail so tied it sits on one value |
+#' | `"fixed"`, `"literal"`, `"chisq"` | never on their own |
+#' | `"mc_null"` | the index cannot simulate its null, or the null holds no finite score |
+#' | `"chord"` | fewer than three finite scores, all equal, too few grid points, or coarse support |
+#' | `"kneedle"` | as `"chord"` (four scores), and when no knee clears the `S` margin |
+#' | `"mad"` | fewer than two finite scores, or a zero median absolute deviation |
+#' | `"adjbox"` | fewer than five finite scores, all equal, a zero scale, or no **robustbase** |
+#' | `"conformal"` | the calibration sample you passed holds no finite score |
+#' | `"max_gap"` | fewer than four finite scores, all equal, coarse support, or a tied gap |
+#'
+#' "Coarse support" is the shape rules' own admissibility clause, spelled out below.
+#' `"mc_null"` names the owning index's failure: too few items, too few complete cases or
+#' too few varying respondents.
+#'
+#' Passing **no** calibration sample at all is a different outcome and not in this table:
+#' `cier_cutoff("conformal")` cannot be built without `calib`, and a `cier_find_cutoff()`
+#' call that supplies none logs conformal as a refusal with no row at all. The row above is
+#' the abstention -- a sample that arrived and turned out to carry nothing to calibrate on.
+#'
+#' Every rule can also decline where the cutoff it resolved lies outside the range the score
+#' can reach (below).
 #'
 #' A median-relative rule ("faster than half the typical respondent") is not among them:
 #' it is spelled by [cier_total_time]'s own `frac_median` argument, since completion
@@ -396,15 +467,22 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' knowing before treating a knee as evidence that a break exists.
 #'
 #' **A cutoff outside the range the statistic can reach is an abstention, not a zero.**
+#' `is outside the attainable range` on a resolved record means the rule cut past a value
+#' the score can arithmetically take, so nobody could have been flagged whatever the
+#' respondents answered. That is a fact about the threshold, not a clean bill of health for
+#' the sample, which is why cier withdraws the cutoff instead of reporting the zero.
+#'
 #' Some scores are bounded by arithmetic rather than by the data: a longest string cannot
 #' exceed the item count, IRV cannot exceed the variability the response scale allows, and
 #' a classical Mahalanobis distance obeys \eqn{(n-1)^2/n}. A published threshold longer
 #' than the questionnaire lands outside that range -- and so, less obviously, does a
 #' *data-driven* fence, because a robust whisker widened by a skewed sample can pass the
-#' arithmetic maximum. Either way the rule flags nobody whatever the respondents answered,
-#' which is a property of the threshold and not a finding about the sample. cier therefore
-#' resolves no cutoff there, reports the realised multiple of the bound beside it, and
-#' leaves every flag `NA`.
+#' arithmetic maximum. Six of the eleven rules can land there -- `"fixed"`, `"literal"`,
+#' `"chisq"`, `"mad"`, `"adjbox"` and `"conformal"`, the ones whose cutoff comes from
+#' somewhere other than the scores being cut. The other five read a quantile, a knee or a
+#' spacing of those scores, so their cut is inside the observed range and inside the
+#' attainable one with it. cier reports the realised multiple of the bound beside the
+#' withdrawn cutoff and leaves every flag `NA`.
 #'
 #' **`"mad"` and `"adjbox"` are not one rule with a knob moved.** Each ships at its own
 #' paper's default (`z = 3.5`, `k = 1.5`); the two were never calibrated against each
@@ -416,12 +494,22 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' a sensitivity check on the same one.
 #'
 #' **What conformal guarantees, and what it does not.** The guarantee is
-#' `P(flag) <= alpha` for a respondent *exchangeable with the calibration sample*. Read
-#' literally, that means `alpha` bounds how often conformal flags someone drawn from
-#' whatever `calib` actually is -- and in a screening problem the calibration sample is
-#' usually drawn from the same data being screened, so it is the **contaminated mixture**
-#' the level holds against, not the careful respondents the phrase "false positive"
-#' suggests.
+#' `P(flag) <= alpha` for a respondent *exchangeable with the calibration sample*. It rests
+#' on two conditions, and **cier can check neither of them**.
+#'
+#' *One: the rows must be exchangeable.* The finite-sample rank correction assumes the
+#' calibration scores and the score being cut are draws from one exchangeable sequence. A
+#' second administration of the same person does not merely perturb the estimate the way it
+#' would for `"percentile"` -- it voids the coverage this rule advertises. cier carries no
+#' respondent id and so cannot see a repeated respondent; screen one row per person.
+#'
+#' *Two: whatever `calib` is, is what the level holds against.* Read literally, `alpha`
+#' bounds how often conformal flags someone drawn from the calibration sample's own
+#' distribution -- and in a screening problem that sample is usually drawn from the very
+#' data being screened. Then the level holds against the **contaminated mixture**, not
+#' against the careful respondents the phrase "false positive" suggests. How clean your
+#' calibration sample is decides what the number means, and it is not something the method,
+#' or cier, can tell you.
 #'
 #' Measured at `alpha = 0.05` on simulated data, the rate against the mixture stays near
 #' the level it was set at (.044 clean, .044 at 5% and 10% contamination, .037 at 20%),
@@ -585,6 +673,14 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' @return A `cier_cutoff_spec`. Pass it to [cier_find_cutoff()] as a rule to cut by;
 #'   `print()` describes it.
 #'
+#' @section Outside the evidence base:
+#' **One of the eleven rules: `"conformal"`.** The other ten are inside the evidence base
+#' behind this package's defaults; no screening protocol in it cuts with `"conformal"`. So
+#' cier can say what that rule computes and what its guarantee is conditional on, and not
+#' how well it detects anything. What has been measured for it is whether its stated level
+#' survives contamination -- the drift figures under *What conformal guarantees* -- and a
+#' level that holds is not a detection result.
+#'
 #' @references
 #' Biemann, T., Koch-Bayram, I. F., Meier-Barthold, M., & Aguinis, H. (2025).
 #' Using Markov chains to detect careless responding in survey research.
@@ -593,6 +689,9 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'
 #' Dixon, W. J. (1950). Analysis of extreme values. *The Annals of Mathematical
 #' Statistics*, 21(4), 488-506. \doi{10.1214/aoms/1177729747}
+#'
+#' Hampel, F. R. (1974). The influence curve and its role in robust estimation.
+#' *Journal of the American Statistical Association*, 69(346), 383-393.
 #'
 #' Hubert, M., & Vandervieren, E. (2008). An adjusted boxplot for skewed
 #' distributions. *Computational Statistics & Data Analysis*, 52(12), 5186-5201.
@@ -604,6 +703,16 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
 #' Distribution-free predictive inference for regression. *Journal of the American
 #' Statistical Association*, 113(523), 1094-1111. \doi{10.1080/01621459.2017.1307116}
+#'
+#' Leys, C., Ley, C., Klein, O., Bernard, P., & Licata, L. (2013). Detecting
+#' outliers: Do not use standard deviation around the mean, use absolute deviation
+#' around the median. *Journal of Experimental Social Psychology*, 49(4), 764-766.
+#'
+#' Mahalanobis, P. C. (1936). On the generalised distance in statistics.
+#' *Proceedings of the National Institute of Sciences of India*, 2(1), 49-55.
+#'
+#' Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
+#' data. *Psychological Methods*, 17(3), 437-455. \doi{10.1037/a0028085}
 #'
 #' Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 #' respondents in web-based questionnaires: Which method to use? *Journal of

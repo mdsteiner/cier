@@ -7,7 +7,7 @@
 # administration order, each clean-row transformation family, and the EFAtools generator.
 # That is why the layer can be added at all -- at the default arguments none of them draws,
 # and with them the careless plan, the times and the checks are bit-identical to a call
-# without them. The rule and the reason are the ones CLAUDE.md imposes on per-index streams:
+# without them. It is the same rule the per-index score streams keep, for the same reason:
 # off one sequential stream, WHICH OPTIONAL PIECES WERE REQUESTED would decide who is
 # careless.
 #

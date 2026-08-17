@@ -38,6 +38,16 @@ Invariant responding -- pure straightlining and midpoint locking abstain on a co
 keyed row rather than scoring. Catch those with \link{cier_longstring} and \link{cier_irv}.
 }
 
+\section{Outside the evidence base}{
+
+The fixed split is not scored by the evidence base behind this package's defaults,
+which scores the resampled form (\link{cier_personal_reliability}) instead. So cier can say
+what this index computes and not how well it detects anything. One split is one draw
+from the family the resampled form averages over, and which split you get is decided by
+item order; where the two disagree, that disagreement is the split rather than a
+finding.
+}
+
 \references{
 Curran, P. G. (2016). Methods for the detection of carelessly invalid
 responses in survey data. \emph{Journal of Experimental Social Psychology}, 66,

@@ -59,6 +59,15 @@ zero-variance convention) straightlining.
 Random responding, whose autocorrelation is near zero.
 }
 
+\section{Outside the evidence base}{
+
+This index is not scored by the evidence base behind this package's defaults, so cier
+can say what it computes and not how well it detects anything. Its cutoff default is a
+review budget rather than a calibrated level, and its agreement with the indices that
+\emph{are} scored is a property of your data. Read a flag rate from it as a description, and
+do not carry a burden figure across instruments.
+}
+
 \references{
 Gottfried, J., Jezek, S., Kralova, M., & Rihacek, T. (2022). Autocorrelation
 screening: A potentially efficient method for detecting repetitive response

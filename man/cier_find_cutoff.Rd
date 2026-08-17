@@ -66,10 +66,15 @@ calibrated one: with the centroid and covariance estimated from the same sample 
 exact null is a scaled Beta, not chi-square, so p < .001 is a convention applied
 verbatim -- which is what practice does -- and not an error rate anyone controls.
 
-\strong{\code{"conformal"} carries a condition, and it travels with the promise.} Its
-finite-sample rank correction assumes exchangeable \emph{rows}. Repeated administrations by
-one respondent do not merely perturb the estimate the way they would for a percentile:
-they void the guarantee. cier holds no respondent id, so it cannot check this for you.
+\strong{\code{"conformal"} carries two conditions, and both travel with the promise.} Its
+finite-sample rank correction assumes exchangeable \emph{rows}: repeated administrations by
+one respondent do not merely perturb the estimate the way they would for a percentile,
+they void the guarantee. And its level holds against whatever the calibration sample
+actually is --- which in screening is usually a slice of the data being screened, so it
+holds against the \emph{contaminated mixture} rather than against the careful respondents
+"false positive" suggests. cier holds no respondent id and cannot inspect your
+calibration sample's quality, so it can check neither condition for you.
+See \code{\link[=cier_cutoff]{cier_cutoff()}} for the measured size of the second one.
 
 \strong{An index suspicious in both tails is cut once per tail.} \link{cier_irv} is the one, and
 each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
@@ -105,11 +110,11 @@ different rule whose burden is not comparable with the studies that used it. The
 column records which, and \code{print()} says so when it differs from the unit the score was
 taken over.
 
-\strong{What this does not tell you.} How many people a rule would remove, how much the
-rules disagree, and who could not be evaluated -- that is the whole of it. Nothing here
-says what removing those respondents would do to a mean, a reliability or a
-correlation. That is a deliberate boundary: the burden number is not a verdict, and
-cier does not estimate the cost of acting on it.
+\strong{What this tells you, and where it stops.} How many people a rule would remove, how
+much the rules disagree, and who could not be evaluated -- that is the whole of it.
+Nothing here says what removing those respondents would do to a mean, a reliability or a
+correlation. That is a deliberate boundary: the burden number is not a verdict, and cier
+does not estimate the cost of acting on it.
 }
 \examples{
 nm <- names(bfi_careless)[1:44]

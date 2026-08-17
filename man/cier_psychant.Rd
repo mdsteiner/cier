@@ -48,6 +48,16 @@ exist, which usually means forward / reverse item pairs. Pair it with \link{cier
 and \link{cier_irv}.
 }
 
+\section{Outside the evidence base}{
+
+The antonym form is not scored by the evidence base behind this package's defaults,
+which scores the synonym form (\link{cier_psychsyn}) instead. So cier can say what this index
+computes and not how well it detects anything. The asymmetry is not cosmetic: a strong
+negative inter-item correlation usually means a forward / reverse item pair, so on a
+forward-keyed instrument the pair set is empty and every respondent abstains, and where
+it is not empty the index is reading the keying structure as much as the content.
+}
+
 \references{
 Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 data. \emph{Psychological Methods}, 17(3), 437–455. \doi{10.1037/a0028085}

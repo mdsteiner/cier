@@ -112,20 +112,64 @@ a different argument.
 percentile cuts a share of \emph{this} sample, a chi-square or Monte-Carlo tail cuts where
 a careful respondent would be surprising, and a chord knee cuts where the sorted
 scores bend.\tabular{lll}{
-   \code{method} \tab cuts at \tab source \cr
-   \code{"percentile"} \tab the \code{share} quantile of the observed scores \tab ranking convention \cr
-   \code{"fixed"} \tab \code{frac} times the item count, rounded up \tab the published number \cr
-   \code{"literal"} \tab the threshold you supply as \code{value} \tab the published number \cr
-   \code{"chisq"} \tab the chi-square tail at \code{alpha}, \code{df} = items \tab Tabachnick & Fidell (2014) \cr
-   \code{"mc_null"} \tab the \code{alpha} tail of a null simulated from your data \tab Niessen et al. (2016) \cr
-   \code{"chord"} \tab the knee furthest below the chord of the score curve \tab Biemann et al. (2025) \cr
-   \code{"kneedle"} \tab the first knee of that curve clearing a margin \tab Satopaa et al. (2011) \cr
-   \code{"mad"} \tab \code{z} robust standard deviations from the median \tab Iglewicz & Hoaglin (1993) \cr
-   \code{"adjbox"} \tab a boxplot whisker lengthened by the sample's skew \tab Hubert & Vandervieren (2008) \cr
-   \code{"conformal"} \tab an \code{alpha} order statistic of a clean reference sample \tab Vovk et al. (2005) \cr
-   \code{"max_gap"} \tab the midpoint of the widest spacing in the tail \tab Dixon (1950) \cr
+   \code{method} \tab family \tab cuts at \cr
+   \code{"percentile"} \tab review_budget \tab the \code{share} quantile of the observed scores \cr
+   \code{"fixed"} \tab conventional \tab \code{frac} times the item count, rounded up \cr
+   \code{"literal"} \tab conventional \tab the threshold you supply as \code{value} \cr
+   \code{"chisq"} \tab conventional \tab the chi-square tail at \code{alpha}, \code{df} = items \cr
+   \code{"mc_null"} \tab calibrated \tab the \code{alpha} tail of a null simulated from your data \cr
+   \code{"chord"} \tab shape_gap \tab the knee furthest below the chord of the score curve \cr
+   \code{"kneedle"} \tab shape_gap \tab the first knee of that curve clearing a margin \cr
+   \code{"mad"} \tab robust_tail \tab \code{z} robust standard deviations from the median \cr
+   \code{"adjbox"} \tab robust_tail \tab a boxplot whisker lengthened by the sample's skew \cr
+   \code{"conformal"} \tab calibrated \tab an \code{alpha} order statistic of a clean reference sample \cr
+   \code{"max_gap"} \tab shape_gap \tab the midpoint of the widest spacing in the tail \cr
 }
 
+
+Those are the labels \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} puts on \verb{$cutoffs$family}, spelled the same
+way, so the table and the record read against each other. Note that a family is not a
+level: \code{review_budget} names what the rule promises, \code{share} names the argument it
+takes, and the two are never interchangeable.
+
+\strong{The family is what the rule promises, and it is the first thing to compare two rules
+on} -- ahead of accuracy, because a rule that cannot decide that nobody is careless is
+answering a different question from one that can. A \emph{conventional} rule promises
+comparability with the studies that used the number. A \emph{review_budget} rule promises
+your workload and nothing else. A \emph{robust_tail} rule promises "unusual relative to the
+bulk of this sample". A \emph{shape_gap} rule promises "there is a visible break between two
+groups". A \emph{calibrated} rule promises a stated error rate under a named null. Only the
+conventional family transports a number between questionnaires; every other rule is
+refitted inside each dataset, which is why what travels is the algorithm and not the
+threshold. The promise is carried on the resolved record itself, in
+\code{cier_find_cutoff()}'s \code{promises} column, so it is read beside the number.
+
+Two of them can never answer "nobody": \code{"percentile"} cuts its share whatever the
+sample's quality, and \code{"chord"} takes a global argmax and so always returns a point.
+The rest can, and a zero-flag result from them is a finding rather than a failure --
+provided the cutoff itself was attainable (below).
+
+\strong{Where each rule comes from.} Where two entries differ, the first states the
+construction and the second is the source the number cier ships was read from.\tabular{lll}{
+   \code{method} \tab introduced by \tab and read from \cr
+   \code{"percentile"} \tab no source: an empirical quantile \tab -- \cr
+   \code{"fixed"} \tab the number you quote, or the index's registered one \tab -- \cr
+   \code{"literal"} \tab the number you quote; there is no fall-back \tab -- \cr
+   \code{"chisq"} \tab Mahalanobis (1936) \tab Tabachnick & Fidell (2014); Meade & Craig (2012) \cr
+   \code{"mc_null"} \tab Niessen et al. (2016) \tab -- \cr
+   \code{"chord"} \tab Biemann et al. (2025) \tab -- \cr
+   \code{"kneedle"} \tab Satopaa et al. (2011) \tab -- \cr
+   \code{"mad"} \tab Hampel (1974) \tab Iglewicz & Hoaglin (1993); Leys et al. (2013) \cr
+   \code{"adjbox"} \tab Hubert & Vandervieren (2008) \tab -- \cr
+   \code{"conformal"} \tab Vovk et al. (2005) \tab Lei et al. (2018), the split form \cr
+   \code{"max_gap"} \tab Dixon (1950) \tab -- \cr
+}
+
+
+\code{"chord"} and \code{"kneedle"} are the one pair where attribution needs care: Biemann et
+al. (2025) name their rule after Satopaa et al.'s Kneedle algorithm but deploy the
+chord construction, which is a different procedure. cier ships both, each under the
+paper whose construction it implements.
 
 When to use which:
 \itemize{
@@ -164,8 +208,8 @@ to reproduce bit-for-bit on another machine. Upper-tail indices only.
 deviation under normality (\code{z = 3.5} is Iglewicz & Hoaglin's default). Unlike a
 percentile it is not a budget -- it flags whatever the tail holds, which on a clean
 sample is often nobody -- and unlike \code{alpha} it is not a calibrated level either: a
-robust-z fence controls no error rate. It abstains when more than half the scores
-share one value, which a bounded index with a point mass at its extreme can do.
+robust-z fence controls no error rate. The shape to watch for is a bounded index with
+a point mass at its extreme: more than half the scores on one value collapses the MAD.
 \item \code{"adjbox"} -- the same robust-fence idea, with the whiskers stretched or shortened by
 the \emph{medcouple}, a robust measure of skew. A long right tail widens the fence it is
 measured against instead of being flagged wholesale, which is what a plain boxplot
@@ -194,9 +238,36 @@ a clean sample -- 0.2\% of a normal bulk over 500 samples of n = 1000, between
 only on a score with enough resolution for one spacing to
 stand out: on a discrete index every spacing is a multiple of the lattice step, so the
 widest is routinely a many-way tie and which of the tied breaks gets cut at is an
-accident of ordering. cier resolves only when the widest spacing is unique and declines
-otherwise, rather than returning that accident as a threshold.
+accident of ordering, which cier declines rather than returning as a threshold.
 }
+
+\strong{When each rule declines.} A rule that cannot cut resolves \code{NA}, carries the reason,
+and leaves every flag it would have produced \code{NA}. It is a return value, not an error,
+and the rest of the call still runs.\tabular{ll}{
+   \code{method} \tab declines when \cr
+   \code{"percentile"} \tab too few finite scores for the budget, or a tail so tied it sits on one value \cr
+   \code{"fixed"}, \code{"literal"}, \code{"chisq"} \tab never on their own \cr
+   \code{"mc_null"} \tab the index cannot simulate its null, or the null holds no finite score \cr
+   \code{"chord"} \tab fewer than three finite scores, all equal, too few grid points, or coarse support \cr
+   \code{"kneedle"} \tab as \code{"chord"} (four scores), and when no knee clears the \code{S} margin \cr
+   \code{"mad"} \tab fewer than two finite scores, or a zero median absolute deviation \cr
+   \code{"adjbox"} \tab fewer than five finite scores, all equal, a zero scale, or no \strong{robustbase} \cr
+   \code{"conformal"} \tab the calibration sample you passed holds no finite score \cr
+   \code{"max_gap"} \tab fewer than four finite scores, all equal, coarse support, or a tied gap \cr
+}
+
+
+"Coarse support" is the shape rules' own admissibility clause, spelled out below.
+\code{"mc_null"} names the owning index's failure: too few items, too few complete cases or
+too few varying respondents.
+
+Passing \strong{no} calibration sample at all is a different outcome and not in this table:
+\code{cier_cutoff("conformal")} cannot be built without \code{calib}, and a \code{cier_find_cutoff()}
+call that supplies none logs conformal as a refusal with no row at all. The row above is
+the abstention -- a sample that arrived and turned out to carry nothing to calibrate on.
+
+Every rule can also decline where the cutoff it resolved lies outside the range the score
+can reach (below).
 
 A median-relative rule ("faster than half the typical respondent") is not among them:
 it is spelled by \link{cier_total_time}'s own \code{frac_median} argument, since completion
@@ -250,15 +321,22 @@ order of magnitude before the decline appears at all -- no declines at \code{S} 
 knowing before treating a knee as evidence that a break exists.
 
 \strong{A cutoff outside the range the statistic can reach is an abstention, not a zero.}
+\verb{is outside the attainable range} on a resolved record means the rule cut past a value
+the score can arithmetically take, so nobody could have been flagged whatever the
+respondents answered. That is a fact about the threshold, not a clean bill of health for
+the sample, which is why cier withdraws the cutoff instead of reporting the zero.
+
 Some scores are bounded by arithmetic rather than by the data: a longest string cannot
 exceed the item count, IRV cannot exceed the variability the response scale allows, and
 a classical Mahalanobis distance obeys \eqn{(n-1)^2/n}. A published threshold longer
 than the questionnaire lands outside that range -- and so, less obviously, does a
 \emph{data-driven} fence, because a robust whisker widened by a skewed sample can pass the
-arithmetic maximum. Either way the rule flags nobody whatever the respondents answered,
-which is a property of the threshold and not a finding about the sample. cier therefore
-resolves no cutoff there, reports the realised multiple of the bound beside it, and
-leaves every flag \code{NA}.
+arithmetic maximum. Six of the eleven rules can land there -- \code{"fixed"}, \code{"literal"},
+\code{"chisq"}, \code{"mad"}, \code{"adjbox"} and \code{"conformal"}, the ones whose cutoff comes from
+somewhere other than the scores being cut. The other five read a quantile, a knee or a
+spacing of those scores, so their cut is inside the observed range and inside the
+attainable one with it. cier reports the realised multiple of the bound beside the
+withdrawn cutoff and leaves every flag \code{NA}.
 
 \strong{\code{"mad"} and \code{"adjbox"} are not one rule with a knob moved.} Each ships at its own
 paper's default (\code{z = 3.5}, \code{k = 1.5}); the two were never calibrated against each
@@ -270,12 +348,22 @@ changes the rule and its calibration at the same time; it is a different analysi
 a sensitivity check on the same one.
 
 \strong{What conformal guarantees, and what it does not.} The guarantee is
-\code{P(flag) <= alpha} for a respondent \emph{exchangeable with the calibration sample}. Read
-literally, that means \code{alpha} bounds how often conformal flags someone drawn from
-whatever \code{calib} actually is -- and in a screening problem the calibration sample is
-usually drawn from the same data being screened, so it is the \strong{contaminated mixture}
-the level holds against, not the careful respondents the phrase "false positive"
-suggests.
+\code{P(flag) <= alpha} for a respondent \emph{exchangeable with the calibration sample}. It rests
+on two conditions, and \strong{cier can check neither of them}.
+
+\emph{One: the rows must be exchangeable.} The finite-sample rank correction assumes the
+calibration scores and the score being cut are draws from one exchangeable sequence. A
+second administration of the same person does not merely perturb the estimate the way it
+would for \code{"percentile"} -- it voids the coverage this rule advertises. cier carries no
+respondent id and so cannot see a repeated respondent; screen one row per person.
+
+\emph{Two: whatever \code{calib} is, is what the level holds against.} Read literally, \code{alpha}
+bounds how often conformal flags someone drawn from the calibration sample's own
+distribution -- and in a screening problem that sample is usually drawn from the very
+data being screened. Then the level holds against the \strong{contaminated mixture}, not
+against the careful respondents the phrase "false positive" suggests. How clean your
+calibration sample is decides what the number means, and it is not something the method,
+or cier, can tell you.
 
 Measured at \code{alpha = 0.05} on simulated data, the rate against the mixture stays near
 the level it was set at (.044 clean, .044 at 5\% and 10\% contamination, .037 at 20\%),
@@ -362,6 +450,16 @@ asked of it (see \emph{What conformal guarantees} above).
 \strong{A literal threshold needs no spec.} Pass the number itself
 (\code{cutoff = 3}), and \code{cutoff = "none"} for scores with no cutoff at all.
 }
+\section{Outside the evidence base}{
+
+\strong{One of the eleven rules: \code{"conformal"}.} The other ten are inside the evidence base
+behind this package's defaults; no screening protocol in it cuts with \code{"conformal"}. So
+cier can say what that rule computes and what its guarantee is conditional on, and not
+how well it detects anything. What has been measured for it is whether its stated level
+survives contamination -- the drift figures under \emph{What conformal guarantees} -- and a
+level that holds is not a detection result.
+}
+
 \examples{
 # A wider review budget.
 cier_cutoff("percentile", share = 0.10)
@@ -420,6 +518,9 @@ Using Markov chains to detect careless responding in survey research.
 Dixon, W. J. (1950). Analysis of extreme values. \emph{The Annals of Mathematical
 Statistics}, 21(4), 488-506. \doi{10.1214/aoms/1177729747}
 
+Hampel, F. R. (1974). The influence curve and its role in robust estimation.
+\emph{Journal of the American Statistical Association}, 69(346), 383-393.
+
 Hubert, M., & Vandervieren, E. (2008). An adjusted boxplot for skewed
 distributions. \emph{Computational Statistics & Data Analysis}, 52(12), 5186-5201.
 \doi{10.1016/j.csda.2007.11.008}
@@ -430,6 +531,16 @@ ASQC Quality Press.
 Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
 Distribution-free predictive inference for regression. \emph{Journal of the American
 Statistical Association}, 113(523), 1094-1111. \doi{10.1080/01621459.2017.1307116}
+
+Leys, C., Ley, C., Klein, O., Bernard, P., & Licata, L. (2013). Detecting
+outliers: Do not use standard deviation around the mean, use absolute deviation
+around the median. \emph{Journal of Experimental Social Psychology}, 49(4), 764-766.
+
+Mahalanobis, P. C. (1936). On the generalised distance in statistics.
+\emph{Proceedings of the National Institute of Sciences of India}, 2(1), 49-55.
+
+Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
+data. \emph{Psychological Methods}, 17(3), 437-455. \doi{10.1037/a0028085}
 
 Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 respondents in web-based questionnaires: Which method to use? \emph{Journal of

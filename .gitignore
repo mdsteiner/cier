@@ -24,3 +24,6 @@ tests/testthat/_snaps/*.new.md
 
 # local development notes
 dev/
+
+# README.Rmd preview artefact
+README.html

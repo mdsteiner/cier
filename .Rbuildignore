@@ -5,6 +5,7 @@
 ^\.github$
 ^codecov\.yml$
 ^README\.Rmd$
+^README\.html$
 ^vignettes/.*\.Rmd\.orig$
 ^LICENSE\.md$
 ^\.Rproj\.user$

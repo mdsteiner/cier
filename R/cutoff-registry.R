@@ -653,7 +653,7 @@ validate_cier_cutoff_spec_family <- function(x) {
 # The structural rules a selector declares, and the one invariant that keeps the
 # eligibility module and the abstention vocabulary from drifting apart: a rule's status is
 # declared in `abstains` EXACTLY when that status is one a selector can abstain with. That
-# is what stops a later session giving R-CALIB an abstention it does not have (conformal
+# is what stops a later edit giving R-CALIB an abstention it does not have (conformal
 # resolves +/-Inf, so `alpha_unattainable` is not in cier_cutoff_statuses()) or letting an
 # R-SUPPORT selector abstain with a status it never declared.
 validate_cier_cutoff_spec_eligibility <- function(x) {

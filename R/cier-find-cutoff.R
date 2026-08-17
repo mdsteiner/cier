@@ -642,10 +642,15 @@ warn_cutoff_abstentions <- function(rows, call) {
 #' exact null is a scaled Beta, not chi-square, so p < .001 is a convention applied
 #' verbatim -- which is what practice does -- and not an error rate anyone controls.
 #'
-#' **`"conformal"` carries a condition, and it travels with the promise.** Its
-#' finite-sample rank correction assumes exchangeable *rows*. Repeated administrations by
-#' one respondent do not merely perturb the estimate the way they would for a percentile:
-#' they void the guarantee. cier holds no respondent id, so it cannot check this for you.
+#' **`"conformal"` carries two conditions, and both travel with the promise.** Its
+#' finite-sample rank correction assumes exchangeable *rows*: repeated administrations by
+#' one respondent do not merely perturb the estimate the way they would for a percentile,
+#' they void the guarantee. And its level holds against whatever the calibration sample
+#' actually is --- which in screening is usually a slice of the data being screened, so it
+#' holds against the *contaminated mixture* rather than against the careful respondents
+#' "false positive" suggests. cier holds no respondent id and cannot inspect your
+#' calibration sample's quality, so it can check neither condition for you.
+#' See [cier_cutoff()] for the measured size of the second one.
 #'
 #' **An index suspicious in both tails is cut once per tail.** [cier_irv] is the one, and
 #' each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
@@ -681,11 +686,11 @@ warn_cutoff_abstentions <- function(rows, call) {
 #' column records which, and `print()` says so when it differs from the unit the score was
 #' taken over.
 #'
-#' **What this does not tell you.** How many people a rule would remove, how much the
-#' rules disagree, and who could not be evaluated -- that is the whole of it. Nothing here
-#' says what removing those respondents would do to a mean, a reliability or a
-#' correlation. That is a deliberate boundary: the burden number is not a verdict, and
-#' cier does not estimate the cost of acting on it.
+#' **What this tells you, and where it stops.** How many people a rule would remove, how
+#' much the rules disagree, and who could not be evaluated -- that is the whole of it.
+#' Nothing here says what removing those respondents would do to a mean, a reliability or a
+#' correlation. That is a deliberate boundary: the burden number is not a verdict, and cier
+#' does not estimate the cost of acting on it.
 #'
 #' @param scores A `cier_scores` from [cier_score()], or a bare numeric vector of one
 #'   index's scores.

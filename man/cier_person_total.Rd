@@ -16,12 +16,20 @@ data and far cheaper. Unlike the split-half consistency indices it also works on
 single scale.
 
 \strong{It reads the responses as given, and that is not a formality.} The raw-input and
-keyed-input versions are different statistics, correlating about 1.00, .64 and .59 at
-inter-item correlations of 0, .25 and .50. The literature computes it on the responses
-as given: reading it keyed would score a straightliner as strongly \emph{consistent} --
-their keyed row has non-zero variance at any positive correlation, and the suspicious
-tail here is the lower one. On the responses as given a straightliner's row is constant,
-so they abstain instead, at every keying balance.
+keyed-input versions are different statistics. Across fifteen archived questionnaire
+datasets they gave literally identical scores on the seven that are forward-keyed
+throughout, correlated .990 down to .779 on seven more, and reached \strong{-0.16} (Spearman
+-0.36) on the fifteenth -- a mixed-format instrument keyed at facet level. That is not
+attenuation. It is a \strong{sign reversal}, and this index's suspicious tail is
+directional, so there the keyed input does not weaken the index: it inverts which
+respondents it accuses. Losing a little power and flagging the wrong people are
+different failures, and only the second is worth fixing the input over.
+
+The literature computes it on the responses as given. Reading it keyed would also score
+a straightliner as strongly \emph{consistent} -- their keyed row has non-zero variance at any
+positive inter-item correlation, and the suspicious tail here is the lower one. On the
+responses as given a straightliner's row is constant, so they abstain instead, at every
+keying balance.
 
 A respondent answering fewer than three items, or whose answered responses have zero
 variance, abstains. When all item means are equal every respondent abstains.

@@ -47,6 +47,15 @@ Slow careless responding, which never trips the rapid-page threshold. Pair it wi
 response-content index and with \link{cier_total_time} for the whole-survey floor.
 }
 
+\section{Outside the evidence base}{
+
+Timing is not scored by the evidence base behind this package's defaults, for the
+reason given under \link{cier_total_time}: a row whose responses were replaced keeps the
+careful timings it came with, so a planted design holds no careless timings to detect.
+So cier can say what this counts and not how well it detects anything. The \code{2} s/item
+floor is a published convention applied verbatim, not a level calibrated here.
+}
+
 \references{
 Bowling, N. A., Huang, J. L., Brower, C. K., & Bragg, C. B. (2023). The quick
 and the careless: The construct validity of page time as a measure of

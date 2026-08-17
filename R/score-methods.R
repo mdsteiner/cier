@@ -242,6 +242,13 @@ score_lazr <- function(d) {
 #' @section What this misses:
 #' Random responding, whose autocorrelation is near zero.
 #'
+#' @section Outside the evidence base:
+#' This index is not scored by the evidence base behind this package's defaults, so cier
+#' can say what it computes and not how well it detects anything. Its cutoff default is a
+#' review budget rather than a calibrated level, and its agreement with the indices that
+#' *are* scored is a property of your data. Read a flag rate from it as a description, and
+#' do not carry a burden figure across instruments.
+#'
 #' @references
 #' Gottfried, J., Jezek, S., Kralova, M., & Rihacek, T. (2022). Autocorrelation
 #' screening: A potentially efficient method for detecting repetitive response
@@ -394,6 +401,14 @@ score_irv <- function(d) {
 #' @section What this misses:
 #' Invariant responding -- pure straightlining and midpoint locking abstain on a constant
 #' keyed row rather than scoring. Catch those with [cier_longstring] and [cier_irv].
+#'
+#' @section Outside the evidence base:
+#' The fixed split is not scored by the evidence base behind this package's defaults,
+#' which scores the resampled form ([cier_personal_reliability]) instead. So cier can say
+#' what this index computes and not how well it detects anything. One split is one draw
+#' from the family the resampled form averages over, and which split you get is decided by
+#' item order; where the two disagree, that disagreement is the split rather than a
+#' finding.
 #'
 #' @references
 #' Curran, P. G. (2016). Methods for the detection of carelessly invalid
@@ -635,6 +650,14 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = N
 #' exist, which usually means forward / reverse item pairs. Pair it with [cier_longstring]
 #' and [cier_irv].
 #'
+#' @section Outside the evidence base:
+#' The antonym form is not scored by the evidence base behind this package's defaults,
+#' which scores the synonym form ([cier_psychsyn]) instead. So cier can say what this index
+#' computes and not how well it detects anything. The asymmetry is not cosmetic: a strong
+#' negative inter-item correlation usually means a forward / reverse item pair, so on a
+#' forward-keyed instrument the pair set is empty and every respondent abstains, and where
+#' it is not empty the index is reading the keying structure as much as the content.
+#'
 #' @references
 #' Meade, A. W., & Craig, S. B. (2012). Identifying careless responses in survey
 #' data. *Psychological Methods*, 17(3), 437–455. \doi{10.1037/a0028085}
@@ -863,12 +886,20 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 #' single scale.
 #'
 #' **It reads the responses as given, and that is not a formality.** The raw-input and
-#' keyed-input versions are different statistics, correlating about 1.00, .64 and .59 at
-#' inter-item correlations of 0, .25 and .50. The literature computes it on the responses
-#' as given: reading it keyed would score a straightliner as strongly *consistent* --
-#' their keyed row has non-zero variance at any positive correlation, and the suspicious
-#' tail here is the lower one. On the responses as given a straightliner's row is constant,
-#' so they abstain instead, at every keying balance.
+#' keyed-input versions are different statistics. Across fifteen archived questionnaire
+#' datasets they gave literally identical scores on the seven that are forward-keyed
+#' throughout, correlated .990 down to .779 on seven more, and reached **-0.16** (Spearman
+#' -0.36) on the fifteenth -- a mixed-format instrument keyed at facet level. That is not
+#' attenuation. It is a **sign reversal**, and this index's suspicious tail is
+#' directional, so there the keyed input does not weaken the index: it inverts which
+#' respondents it accuses. Losing a little power and flagging the wrong people are
+#' different failures, and only the second is worth fixing the input over.
+#'
+#' The literature computes it on the responses as given. Reading it keyed would also score
+#' a straightliner as strongly *consistent* -- their keyed row has non-zero variance at any
+#' positive inter-item correlation, and the suspicious tail here is the lower one. On the
+#' responses as given a straightliner's row is constant, so they abstain instead, at every
+#' keying balance.
 #'
 #' A respondent answering fewer than three items, or whose answered responses have zero
 #' variance, abstains. When all item means are equal every respondent abstains.
@@ -1049,6 +1080,14 @@ certified_rows <- function(steps, value) {
 #' Invariant responding, on which it abstains rather than scoring. Pair it with
 #' [cier_longstring] and [cier_irv].
 #'
+#' @section Outside the evidence base:
+#' This index is not scored by the evidence base behind this package's defaults, which
+#' carries [cier_gnormed] as its person-fit member. So cier can say what Ht computes and
+#' not how well it detects anything. The two read different things -- Ht how well a
+#' respondent scales against the others, Gnormed how far their pattern departs from the
+#' item-step ordering -- so neither substitutes for the other, and a disagreement between
+#' them is not evidence that one is right.
+#'
 #' @references
 #' Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 #' respondents in web-based questionnaires: Which method to use? *Journal of
@@ -1127,6 +1166,16 @@ ht_abstain_reason <- function(abstain) {
 #' whole-survey straightliners pass a 2 s/item screen. Pair it with a response-content
 #' index and with [cier_page_time].
 #'
+#' @section Outside the evidence base:
+#' Timing is not scored by the evidence base behind this package's defaults, and the
+#' reason is a limit on the evidence rather than a doubt about the index. Detection
+#' accuracy is measured against rows whose carelessness is known, which usually means
+#' planting careless *responses* in a row -- and such a row keeps the completion time of
+#' the careful person it came from. A planted design therefore holds no careless timings
+#' to detect, and any accuracy it reported for a timing index would describe how the data
+#' was built. Scoring timing needs data where the careless behaviour and its clock are both
+#' genuine. So cier can say what this measures and not how well it detects anything.
+#'
 #' @references
 #' Ward, M. K., & Meade, A. W. (2023). Dealing with careless responding in survey
 #' data. *Annual Review of Psychology*, 74, 577-596.
@@ -1182,6 +1231,13 @@ score_total_time <- function(d) {
 #' @section What this misses:
 #' Slow careless responding, which never trips the rapid-page threshold. Pair it with a
 #' response-content index and with [cier_total_time] for the whole-survey floor.
+#'
+#' @section Outside the evidence base:
+#' Timing is not scored by the evidence base behind this package's defaults, for the
+#' reason given under [cier_total_time]: a row whose responses were replaced keeps the
+#' careful timings it came with, so a planted design holds no careless timings to detect.
+#' So cier can say what this counts and not how well it detects anything. The `2` s/item
+#' floor is a published convention applied verbatim, not a level calibrated here.
 #'
 #' @references
 #' Bowling, N. A., Huang, J. L., Brower, C. K., & Bragg, C. B. (2023). The quick

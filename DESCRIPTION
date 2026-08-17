@@ -10,7 +10,7 @@ Description: A lean, fast toolkit for detecting careless and insufficient
     variability, personal reliability, psychometric synonyms and antonyms,
     Mahalanobis distance, person-total correlation, nonparametric
     person-fit statistics, and the sequence indices autocorrelation and
-    'Laz.R'), following the indirect-index battery evaluated by Goldammer
+    'Laz.R'), using the indirect indices evaluated by Goldammer
     et al. (2024) <doi:10.3758/s13428-024-02484-3>, plus survey-timing
     indices (total and per-page completion time). Scores and thresholds are
     separate decisions, taken by separate functions, with transparent and

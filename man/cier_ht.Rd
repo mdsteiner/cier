@@ -44,6 +44,16 @@ Invariant responding, on which it abstains rather than scoring. Pair it with
 \link{cier_longstring} and \link{cier_irv}.
 }
 
+\section{Outside the evidence base}{
+
+This index is not scored by the evidence base behind this package's defaults, which
+carries \link{cier_gnormed} as its person-fit member. So cier can say what Ht computes and
+not how well it detects anything. The two read different things -- Ht how well a
+respondent scales against the others, Gnormed how far their pattern departs from the
+item-step ordering -- so neither substitutes for the other, and a disagreement between
+them is not evidence that one is right.
+}
+
 \references{
 Niessen, A. S. M., Meijer, R. R., & Tendeiro, J. N. (2016). Detecting careless
 respondents in web-based questionnaires: Which method to use? \emph{Journal of

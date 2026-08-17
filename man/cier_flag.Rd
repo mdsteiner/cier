@@ -95,9 +95,9 @@ component table and \verb{$components} counts what each one contributed. Whether
 combination repairs a panel's blind spot depends entirely on which families are in it,
 and a burden alone cannot say.
 
-\strong{What this does not tell you.} How many people the rule removes, which rules
-disagree, and who could not be evaluated -- that is the whole of it. Nothing here says
-what removing those respondents would do to a mean, a reliability or a correlation.
+\strong{What this tells you, and where it stops.} How many people the rule removes, which
+rules disagree, and who could not be evaluated -- that is the whole of it. Nothing here
+says what removing those respondents would do to a mean, a reliability or a correlation.
 That boundary is deliberate: cier reports the burden and leaves the consequences of
 acting on it to the analysis they belong to.
 }

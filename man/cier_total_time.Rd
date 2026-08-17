@@ -29,6 +29,18 @@ whole-survey straightliners pass a 2 s/item screen. Pair it with a response-cont
 index and with \link{cier_page_time}.
 }
 
+\section{Outside the evidence base}{
+
+Timing is not scored by the evidence base behind this package's defaults, and the
+reason is a limit on the evidence rather than a doubt about the index. Detection
+accuracy is measured against rows whose carelessness is known, which usually means
+planting careless \emph{responses} in a row -- and such a row keeps the completion time of
+the careful person it came from. A planted design therefore holds no careless timings
+to detect, and any accuracy it reported for a timing index would describe how the data
+was built. Scoring timing needs data where the careless behaviour and its clock are both
+genuine. So cier can say what this measures and not how well it detects anything.
+}
+
 \references{
 Ward, M. K., & Meade, A. W. (2023). Dealing with careless responding in survey
 data. \emph{Annual Review of Psychology}, 74, 577-596.
