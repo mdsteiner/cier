@@ -332,3 +332,93 @@ test_that("a scored Laz.R column carries its reference, and refuses on a mixed b
   # The SCORE is unaffected: only the reference refuses.
   expect_identical(single$value, mixed$value)
 })
+
+# ---- the reference values, end to end ----------------------------------------
+#
+# Everything above works on the table and on the kernel. This is the leg that closes the
+# loop through the public verbs: the two reference values are read at the (J, k) a SCORED
+# RECORD landed on, and what the package itself plants at that (J, k) is scored against
+# them. Nothing here is hard-coded to an item count -- the counts are taken off the record,
+# so a battery of another shape moves the expectation with it rather than failing.
+
+lazr_e2e_battery <- function(j = 20L, k = 5L) {
+  data.frame(scale = rep(c("A", "B"), each = j / 2L), reverse_keyed = FALSE, max = k)
+}
+
+# One planting, scored: uniform noise with the staircase mechanism run over a quarter of
+# the sample's whole sequences. Returns the record beside the rows it planted in.
+lazr_e2e_planted <- function(j = 20L, k = 5L) {
+  items <- lazr_e2e_battery(j, k)
+  clean <- withr::with_seed(41L, matrix(sample.int(k, 400L * j, TRUE), 400L, j))
+  out <- cier_contaminate(clean, items, prevalence = 0.25, mechanism = "staircase",
+                          extent = "full", seed = 7)
+  list(items = items,
+       record = suppressWarnings(cier_score(out$responses, out$items,
+                                            methods = "cier_lazr")),
+       planted = rowSums(contamination_truth(out)$applied) > 0L)
+}
+
+test_that("planted regularity scores the tabulated staircase, and noise the floor", {
+  # The staircase mechanism run over the whole sequence, scored through the verb: every
+  # planted row lands on the tabulated value EXACTLY, and the untouched rows -- uniform
+  # noise, which is what the floor is a measurement of -- centre on the tabulated floor.
+  e2e <- lazr_e2e_planted()
+  rec <- e2e$record
+  ref <- rec$diagnostics[[1L]]$reference
+
+  # The reference the record carries is the one keyed on what it actually scored.
+  expect_identical(ref$status, "ok")
+  expect_identical(ref$items, rec$methods$n_items)
+  expect_identical(ref$categories, 5L)
+
+  planted <- e2e$planted
+  expect_gt(sum(planted), 50L)
+  value <- rec$value[, 1L]
+  # Exact, at the table's own precision: the walk is deterministic once its start is fixed,
+  # so a tabulated staircase cell is not a simulation and carries no Monte-Carlo slack.
+  expect_identical(unique(round(value[planted], 6L)), ref$staircase)
+  # The floor IS simulated, so it is compared at its measurement's own scale.
+  expect_equal(mean(value[!planted]), ref$floor_mean, tolerance = 0.02)
+  expect_lt(mean(value[!planted]), ref$floor_p95)
+  # And the two references separate here, which is what makes the comparison readable at
+  # this length -- the overlap band is short scales, and twenty items is outside it at k = 5.
+  expect_false(lazr_reference_overlaps(ref))
+  expect_gt(min(value[planted]), stats::quantile(value[!planted], 0.95, names = FALSE))
+})
+
+test_that("the reference a record carries is the tabulated row at its own (J, k)", {
+  # Read off the record rather than off a hard-coded pair, on the bundled battery. The
+  # closed form is NOT asserted: 44 items at five options is not a whole number of
+  # half-cycles, so k/(2k-2) understates the walk -- which is checked in that direction
+  # instead, because asserting the asymptote here is the mistake it invites.
+  nm <- names(bfi_careless)[1:44]
+  items <- data.frame(scale = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
+                      reverse_keyed = grepl("_R$", nm), max = 5L)
+  rec <- suppressWarnings(cier_score(bfi_careless[, 1:44], items, methods = "cier_lazr"))
+  ref <- rec$diagnostics[[1L]]$reference
+  tab <- lazr_reference_table()
+  row <- tab[tab$items == ref$items & tab$categories == ref$categories, ]
+  expect_identical(nrow(row), 1L)
+  expect_identical(ref$floor_mean, row$floor_mean)
+  expect_identical(ref$staircase, row$staircase)
+  expect_identical(ref$items, rec$methods$n_items)
+  # The cycle does not divide evenly at this length, so the closed form sits BELOW the
+  # tabulated walk. Quoting it would understate what the most regular pattern scores.
+  expect_false((ref$items - 1L) %% (2L * (ref$categories - 1L)) == 0L)
+  expect_gt(ref$staircase, ref$categories / (2 * ref$categories - 2))
+  # Real respondents reach it: the reference is a value this battery produces, not a limit.
+  expect_gt(sum(rec$value[, 1L] >= ref$staircase, na.rm = TRUE), 0L)
+})
+
+test_that("the tabulated staircase moves if the reference is keyed on transitions", {
+  # Mutation: look the reference up at J - 1, the number of TRANSITIONS a complete row
+  # contributes, instead of at the item count. It is the plausible off-by-one for a
+  # transition statistic, it stays on the grid, and the value it returns is wrong -- so the
+  # end-to-end assertion above would fail rather than pass one item to the left.
+  e2e <- lazr_e2e_planted()
+  j <- nrow(e2e$items)
+  mutant <- lazr_reference(e2e$items[-1L, ], j - 1L)
+  expect_identical(mutant$status, "ok")
+  expect_false(identical(unique(round(e2e$record$value[e2e$planted, 1L], 6L)),
+                         mutant$staircase))
+})

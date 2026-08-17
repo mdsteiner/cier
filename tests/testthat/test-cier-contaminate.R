@@ -409,28 +409,39 @@ test_that("the careless count is balanced across replicates", {
 test_that("a layout takes no draw from the main stream, mixed response widths included", {
   # The order runs on its own substream, so across two layout levels at one seed the main
   # stream's realised draw set is identical: same careless rows, same onsets, same digest,
-  # same realised extents. On a MIXED-WIDTH battery the producer group key carries each
-  # row's response window, so a layout can split the groups a mechanism writes in -- which
-  # is why this is measured here rather than asserted from the homogeneous case.
-  items <- data.frame(scale = rep(c("A", "B"), each = 10L), max = rep(c(5L, 3L), 10L))
-  clean <- withr::with_seed(2L, {
-    vapply(items$max, function(m) sample.int(m, 80L, replace = TRUE), integer(80L))
-  })
-  run <- function(rule, mechanism) {
+  # same realised extents. Run on ONE response width and on two, because the two are
+  # different claims: on a mixed-width battery the producer group key carries each row's
+  # response window, so a layout can split the groups a mechanism writes in, and the main
+  # stream's independence has to be measured there rather than argued from the homogeneous
+  # case.
+  batteries <- list(
+    one_width = data.frame(scale = rep(c("A", "B"), each = 10L), max = 5L),
+    mixed_width = data.frame(scale = rep(c("A", "B"), each = 10L),
+                             max = rep(c(5L, 3L), 10L))
+  )
+  run <- function(items, rule, mechanism) {
+    clean <- withr::with_seed(2L, {
+      vapply(items$max, function(m) sample.int(m, 80L, replace = TRUE), integer(80L))
+    })
+    per <- if (identical(rule, "permute")) "respondent" else "sample"
     cier_contaminate(clean, items, prevalence = 0.3, extent = "sustained",
                      mechanism = mechanism, seed = 21,
-                     order = list(rule = rule,
-                                  per = if (rule == "permute") "respondent" else "sample"))
+                     order = list(rule = rule, per = per))
   }
-  for (mechanism in c("random", "straightline_uniform", "staircase")) {
-    blocked <- run("blocked", mechanism)$truth
-    permuted <- run("permute", mechanism)$truth
-    expect_identical(permuted$careless, blocked$careless)
-    expect_identical(permuted$onset, blocked$onset)
-    expect_identical(permuted$digest, blocked$digest)
-    expect_identical(permuted$e_person, blocked$e_person)  # a permutation of the same slots
-    # And the manipulation happened: the run landed on different scales.
-    expect_false(identical(permuted$e_scale, blocked$e_scale))
+  for (label in names(batteries)) {
+    items <- batteries[[label]]
+    for (mechanism in c("random", "straightline_uniform", "staircase")) {
+      info <- paste(label, mechanism)
+      blocked <- run(items, "blocked", mechanism)$truth
+      permuted <- run(items, "permute", mechanism)$truth
+      expect_identical(permuted$careless, blocked$careless, info = info)
+      expect_identical(permuted$onset, blocked$onset, info = info)
+      expect_identical(permuted$digest, blocked$digest, info = info)
+      # a permutation of the same slots
+      expect_identical(permuted$e_person, blocked$e_person, info = info)
+      # And the manipulation happened: the run landed on different scales.
+      expect_false(identical(permuted$e_scale, blocked$e_scale), info = info)
+    }
   }
 })
 

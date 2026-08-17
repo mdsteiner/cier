@@ -35,10 +35,10 @@
 #     respondent is added. T3 separates that from an RNG shift by construction: with the
 #     reference held fixed the same append must leave every score identical.
 #
-# TODO: common random numbers across contamination arms -- one clean matrix contaminated
-# twice at the same seed must reuse the same draws for the cells both arms leave alone,
-# so an arm-to-arm difference is the contamination and not the RNG. Needs an API that
-# contaminates a supplied matrix (cier_contaminate()); write it when that exists.
+# The last section is the same rule one level up: a SEEDED CALL owns its draws. It must
+# take them from nowhere but its own seed, give them back untouched, and give two arms of
+# one contrast the same ones -- so an arm-to-arm difference is the contamination and not
+# the random numbers.
 
 # ---- Fixture ----------------------------------------------------------------
 # Real BFI responses, wide enough for every index to score. Row names are dropped so a
@@ -504,4 +504,128 @@ test_that("the null's factor structure carries a canonical sign per column", {
   expect_gt(ncol(loadings), 0L)
   lead <- apply(abs(loadings), 2L, which.max)
   expect_true(all(loadings[cbind(lead, seq_len(ncol(loadings)))] > 0))
+})
+
+# ---- A seeded call owns its draws --------------------------------------------
+
+# Every exported verb that takes a seed, with the arguments that make it draw. The list is
+# checked against the namespace below, so a verb that acquires a seed later joins the sweep
+# instead of being silently left out of it.
+inv_seeded_calls <- function() {
+  x <- inv_matrix(seq_len(60L), p = 20L)
+  items <- inv_items(20L)
+  sim_items <- data.frame(scale = rep(c("E", "A"), each = 3L), reverse_keyed = FALSE,
+                          max = 5L)
+  list(
+    cier_score = function(seed) {
+      suppressWarnings(suppressMessages(
+        cier_score(x, items, methods = "cier_personal_reliability", seed = seed)
+      ))$value
+    },
+    cier_simulate = function(seed) {
+      cier_simulate(14L, sim_items, prevalence = 0.5, seed = seed)$responses
+    },
+    cier_contaminate = function(seed) {
+      cier_contaminate(x, items, prevalence = 0.3, mechanism = "random",
+                       extent = "sustained", seed = seed)$responses
+    }
+  )
+}
+
+test_that("the sweep covers every exported verb that takes a seed", {
+  # splice_stream_seeds() reaches a scorer only through a `seed` argument and skips one
+  # without it silently; the same is true one level up of a verb that starts drawing. A
+  # verb missing from this list would pass every assertion below by not being made.
+  exported <- getNamespaceExports("cier")
+  takes_seed <- Filter(function(nm) {
+    f <- get(nm, envir = asNamespace("cier"))
+    is.function(f) && "seed" %in% names(formals(f))
+  }, exported)
+  expect_setequal(takes_seed, names(inv_seeded_calls()))
+})
+
+test_that("a seeded verb reproduces bytewise and hands the caller's stream back", {
+  calls <- inv_seeded_calls()
+  for (nm in names(calls)) {
+    call <- calls[[nm]]
+    withr::with_seed(123L, {
+      before <- get(".Random.seed", envir = globalenv())
+      first <- call(20260817L)
+      expect_identical(get(".Random.seed", envir = globalenv()), before, info = nm)
+      # Reproducible from the seed alone, and INDEPENDENT of where the caller's stream
+      # stood: a verb reading the ambient state as well as its seed would pass a plain
+      # "same seed twice" test and fail this one.
+      invisible(stats::runif(17L))
+      expect_identical(call(20260817L), first, info = nm)
+    })
+    expect_identical(withr::with_seed(7L, call(20260817L)),
+                     withr::with_seed(8L, call(20260817L)), info = nm)
+    expect_false(identical(call(20260817L), call(20260818L)), info = nm)
+  }
+})
+
+test_that("dropping the seed is what advances the caller's stream", {
+  # Mutation, and the control the assertion above needs: a NULL seed is a documented
+  # pass-through, so it DOES move the ambient state. Without this, "the stream did not
+  # move" would also pass on a verb that never drew a random number at all.
+  calls <- inv_seeded_calls()
+  for (nm in names(calls)) {
+    call <- calls[[nm]]
+    withr::with_seed(123L, {
+      before <- get(".Random.seed", envir = globalenv())
+      invisible(suppressWarnings(suppressMessages(call(NULL))))
+      expect_false(identical(get(".Random.seed", envir = globalenv()), before), info = nm)
+    })
+  }
+})
+
+test_that("arms of one contrast share their draws outside what they contaminated", {
+  # Common random numbers, made structural rather than argued. The arms of one call are
+  # built from one clean copy against one careless set and one set of onsets, and outside
+  # the cells the mechanisms ran on every arm IS that clean copy, byte for byte. So an
+  # arm-to-arm difference sits inside the contamination and nowhere else, which is what
+  # lets the arms be compared at all.
+  x <- inv_matrix(seq_len(60L), p = 20L)
+  items <- inv_items(20L)
+  crossed <- suppressMessages(cier_contaminate(
+    x, items, prevalence = 0.3, mechanism = c("random", "straightline"),
+    extent = "sustained", order = list(columns = NULL,
+                                       shuffled = list(rule = "permute",
+                                                       per = "respondent")),
+    seed = 20260817L
+  ))
+  truth <- contamination_truth(crossed)
+  arms <- truth$arms
+  expect_length(arms, 4L)
+  touched <- Reduce(`|`, lapply(arms, `[[`, "applied"))
+  expect_gt(sum(touched), 0L)
+  expect_lt(sum(touched), length(touched))
+  for (arm in crossed$arms) {
+    expect_identical(arm$responses[!touched], truth$clean[!touched])
+  }
+  # The spine is one object for all four: the same rows, the same onsets, and therefore the
+  # same realised extent in every arm. What moves is which columns the run landed on.
+  expect_length(unique(lapply(arms, `[[`, "e_person")), 1L)
+  expect_length(unique(vapply(arms, function(a) sum(a$applied), integer(1L))), 1L)
+  # Non-vacuous: the arms genuinely differ where they contaminated.
+  planted <- lapply(crossed$arms, function(a) a$responses[touched])
+  expect_gt(length(unique(planted)), 1L)
+})
+
+test_that("the shared-draw claim fails on one cell neither arm contaminated", {
+  # Mutation: move a single cell of one arm outside every applied mask. It is the failure
+  # the claim exists to exclude -- an arm that redrew something it never planted -- and it
+  # is invisible in the applied masks, the onsets and the digest, all of which still agree.
+  x <- inv_matrix(seq_len(60L), p = 20L)
+  items <- inv_items(20L)
+  crossed <- suppressMessages(cier_contaminate(
+    x, items, prevalence = 0.3, mechanism = c("random", "straightline"),
+    extent = "sustained", seed = 20260817L
+  ))
+  truth <- contamination_truth(crossed)
+  touched <- Reduce(`|`, lapply(truth$arms, `[[`, "applied"))
+  mutant <- crossed$arms[[1L]]$responses
+  at <- which(!touched)[[1L]]
+  mutant[[at]] <- mutant[[at]] %% 5 + 1
+  expect_false(identical(mutant[!touched], truth$clean[!touched]))
 })

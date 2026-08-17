@@ -10,7 +10,7 @@
 # output (round(got, 4) == PerFit, bytewise) and reduces to the dichotomous
 # PerFit::Gnormed at Ncat = 2. The cutoff is the in-package Monte-Carlo null, which
 # DELIBERATELY does not follow PerFit::cutoff's resample (that construction flags ~3x
-# its nominal rate on careless-free data -- see dev/calibrate-personfit.R); its
+# its nominal rate on careless-free data, measured); its
 # MECHANISM is tested directly (model-conforming generation, bootstrap tail logic,
 # seeded reproducibility), and the two constructions are checked to coincide only in
 # the structureless limit where they must. Because Gnormed no longer needs a backend,
@@ -98,19 +98,6 @@ test_that("the gnormed score reduces to the dichotomous PerFit::Gnormed at Ncat 
   # same 4 dp, so round(got, 4) == dich bytewise.
   expect_lt(max(abs(round(got[ok], 4) - dich[ok])), 1e-9)
 })
-
-# ---- Cutoff: in-package Monte-Carlo null -------------------------------------
-
-
-test_that("a seeded null cutoff is reproducible and leaves the ambient RNG intact", {
-  m <- poly_matrix(n = 50L, p = 10L, seed = 3L)
-  items <- poly_items(10L)
-  set.seed(999L)
-  before <- get(".Random.seed", envir = globalenv())
-  after <- get(".Random.seed", envir = globalenv())
-  expect_identical(after, before)      # seeded call restored the caller's RNG
-})
-
 
 # ---- Monte-Carlo null engine (mechanism) ------------------------------------
 # The cutoff value is stochastic, so the mechanism is pinned directly: the
@@ -410,4 +397,162 @@ test_that("a mixed response lattice is an abstention with the backend's own reas
   out <- suppressWarnings(score_of("cier_gnormed", m, het))
   expect_true(all(is.na(out$value)))
   expect_identical(out$reason[[1L]], single_ncat_reason())
+})
+
+# ---- certification: what the index returns for a straightliner ---------------
+#
+# The panel's worst blind spot, and the one the abstention doctrine cannot catch: this
+# index ANSWERS on a row that carries nothing for it to read, and the answer usually reads
+# as care. What it answers is a property of the INSTRUMENT, so both halves are pinned here
+# -- the battery on which the answer is exactly the best possible value, and the battery on
+# which the same row is the most aberrant respondent in the sample. Certification marks the
+# row either way, which is why the field does not hard-code a value.
+#
+# The scored row is the KEYED one, so which raw straightliners are constant depends on the
+# share of reverse-keyed items and on which category was clicked. Both conditions are swept.
+
+# Every column a cyclic shift of one uniform base vector: identical item marginals, so the
+# item-step popularities are LAYERED (every first step more popular than every second, and
+# so on) and a constant row inverts nothing. The marginals are symmetric about the midpoint,
+# so reflecting any share of the items leaves them layered.
+cert_layered <- function(n = 25L, p = 12L, ncat = 5L) {
+  base <- rep(seq_len(ncat), length.out = n)
+  vapply(seq_len(p), function(col) base[((seq_len(n) + col - 2L) %% n) + 1L], integer(n))
+}
+
+# The same base pushed to a different part of the scale item by item, so the step
+# popularities interleave instead of layering.
+cert_spread <- function(n = 25L, p = 12L, ncat = 5L) {
+  base <- rep(seq_len(ncat), length.out = n)
+  vapply(seq_len(p), function(col) {
+    pmin(ncat, pmax(1L, base + ((col - 1L) %% ncat) - 2L))
+  }, integer(n))
+}
+
+# `rho` is the share of reverse-keyed items; the rest are forward.
+cert_items <- function(rho, p = 12L, ncat = 5L) {
+  data.frame(scale = rep(c("a", "b"), length.out = p),
+             reverse_keyed = seq_len(p) > round(p * (1 - rho)), max = ncat)
+}
+
+# The block with one straightliner at category `value` appended, scored, plus what the
+# keying made of that row.
+cert_case <- function(base, rho, value, p = 12L, ncat = 5L) {
+  m <- rbind(base, rep(as.integer(value), p))
+  items <- cert_items(rho, p, ncat)
+  out <- suppressWarnings(suppressMessages(
+    cier_score(m, items, methods = "cier_gnormed")
+  ))
+  keyed <- apply_split_half_keying(m, check_items_personfit(items, p))
+  list(value = unname(out$value[nrow(m), 1L]), others = unname(out$value[-nrow(m), 1L]),
+       certified = unname(out$certified[nrow(m), 1L]),
+       keyed_constant = length(unique(keyed[nrow(m), ])) == 1L)
+}
+
+test_that("a constant keyed row scores the best possible value on a layered battery", {
+  # Exactly 0, and 0 is the floor of the index. Swept over the two conditions that make the
+  # KEYED row constant: no reverse-keyed items at any category, and the exact midpoint at
+  # any keying balance including the even split.
+  base <- cert_layered()
+  for (value in 2:4) {
+    got <- cert_case(base, rho = 0, value = value)
+    expect_true(got$keyed_constant, info = as.character(value))
+    expect_identical(got$value, 0, info = as.character(value))
+    expect_true(got$certified, info = as.character(value))
+    # Non-vacuous: the rest of the sample is scored, and scored well away from the floor.
+    expect_gt(min(got$others), 0.3)
+  }
+  for (rho in c(0, 0.25, 0.5, 0.75, 1)) {
+    got <- cert_case(base, rho = rho, value = 3L)
+    expect_true(got$keyed_constant, info = as.character(rho))
+    expect_identical(got$value, 0, info = as.character(rho))
+    expect_true(got$certified, info = as.character(rho))
+  }
+})
+
+test_that("the certified zero is error-free, not the empty-numerator zero", {
+  # A row at the top or the bottom of the scale also returns 0, and that 0 is the 0/0 the
+  # norming leaves when the denominator is empty -- a different fact, and not evidence that
+  # the pattern was error-free. The claim above is made only at a NON-EXTREME total, and
+  # this is what says the denominator was live there: another respondent with exactly the
+  # same total score is scored well above the floor.
+  base <- cert_layered()
+  p <- 12L
+  for (value in 2:4) {
+    left <- (value - 1L) * p
+    contrast <- rep(1L, p)                      # the same total, packed into fewer items
+    for (i in seq_len(p)) {
+      add <- min(4L, left)
+      contrast[[i]] <- 1L + add
+      left <- left - add
+    }
+    m <- rbind(base, rep(as.integer(value), p), contrast)
+    out <- suppressWarnings(suppressMessages(
+      cier_score(m, cert_items(0, p), methods = "cier_gnormed")
+    ))
+    expect_identical(sum(contrast), sum(rep(as.integer(value), p)),
+                     info = as.character(value))
+    expect_identical(unname(out$value[nrow(m) - 1L, 1L]), 0, info = as.character(value))
+    expect_gt(out$value[nrow(m), 1L], 0.5)
+  }
+  # And the extreme categories, where the total IS empty or full: still 0, still certified,
+  # and it says nothing about Guttman errors.
+  for (value in c(1L, 5L)) {
+    got <- cert_case(base, rho = 0, value = value)
+    expect_identical(got$value, 0, info = as.character(value))
+    expect_true(got$certified, info = as.character(value))
+  }
+})
+
+test_that("an even keying split off the midpoint leaves the row uncertified", {
+  # The keyed row is two-valued there, so it is not the case certification describes and
+  # the index is reading something real. It is not uniformly aberrant either: at a category
+  # one step off the midpoint it lands BELOW the sample, and only at the ends of the scale
+  # does it become the most aberrant respondent. Asserting "strongly aberrant at an even
+  # split" without the category condition would contradict the constant-row claim above.
+  base <- cert_layered()
+  for (value in c(2L, 4L)) {
+    got <- cert_case(base, rho = 0.5, value = value)
+    expect_false(got$keyed_constant, info = as.character(value))
+    expect_false(got$certified, info = as.character(value))
+    expect_gt(got$value, 0)
+    expect_lt(got$value, min(got$others))
+  }
+  for (value in c(1L, 5L)) {
+    got <- cert_case(base, rho = 0.5, value = value)
+    expect_false(got$certified, info = as.character(value))
+    expect_gt(got$value, max(got$others))       # the most aberrant respondent there
+  }
+})
+
+test_that("on a battery whose item popularities spread, the same row is the most aberrant", {
+  # THE CLAIM IS CONDITIONAL ON THE INSTRUMENT, which is why `certified` reports the row and
+  # leaves the value to be looked at. Here the step popularities interleave, so the constant
+  # row inverts them: it scores well above the floor while every other respondent in the
+  # block is error-free.
+  base <- cert_spread()
+  for (value in 2:4) {
+    got <- cert_case(base, rho = 0, value = value)
+    expect_true(got$keyed_constant, info = as.character(value))
+    expect_true(got$certified, info = as.character(value))
+    expect_gt(got$value, 0.1)
+    expect_identical(max(got$others), 0)        # it is the sample's ONLY aberrant row
+  }
+})
+
+test_that("certification stops firing when the constant row is read before keying", {
+  # Mutation: read the constant-row test off the RAW responses instead of the keyed ones.
+  # At an even keying split a midpoint straightliner is constant both ways, so the mutation
+  # is invisible there -- it shows up on a row that is constant raw and two-valued keyed,
+  # which is the row certification must NOT claim.
+  base <- cert_layered()
+  m <- rbind(base, rep(2L, 12L))
+  items <- cert_items(0.5, 12L)
+  expect_length(unique(m[nrow(m), ]), 1L)       # constant raw
+  keyed <- apply_split_half_keying(m, check_items_personfit(items, 12L))
+  expect_gt(length(unique(keyed[nrow(m), ])), 1L)
+  out <- suppressWarnings(suppressMessages(
+    cier_score(m, items, methods = "cier_gnormed")
+  ))
+  expect_false(out$certified[nrow(m), 1L])
 })

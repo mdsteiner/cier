@@ -227,6 +227,48 @@ test_that("the presented matrix is what the oracle finds slot by slot", {
   }
 })
 
+test_that("the presented matrix gathers back to the responses it was scattered from", {
+  # The round trip, which says the two directions read the mask the SAME way: the value
+  # written into item j's slot has to be the value that comes back out for item j. What
+  # fixes the orientation itself is the oracle above; what only the composition can see is
+  # one leg disagreeing with the other, and the coverage half below.
+  responses <- ord_responses(n = 20L, k = 12L)
+  items <- ord_items(k = 12L, scales = 2L)
+  mask <- withr::with_seed(3L, t(vapply(seq_len(20L), function(i) sample.int(12L),
+                                        integer(12L))))
+  complete <- cier_prepare(responses, items, order = mask)
+  expect_identical(order_gathered(complete$raw, complete$order), complete$raw)
+
+  # UNDER PARTIAL COVERAGE THE TRIP LOSES EXACTLY THE UNCOVERED CELLS AND NO OTHERS, which
+  # is the half a complete-mask test cannot see: an implementation that closed the gaps --
+  # by compacting the sequence, or by falling back on the stored column order for the rows
+  # that record nothing -- reproduces the responses here and scores runs nobody was shown.
+  gapped <- mask
+  gapped[1:5, 3:4] <- NA_integer_             # positions this programme did not export
+  gapped[, 9L] <- NA_integer_                 # a column nobody records at all
+  partial <- cier_prepare(responses, items, order = gapped)
+  expect_lt(partial$order$coverage$cells, 20L * 12L)
+  expect_lt(partial$order$coverage$columns, 12L)
+  back <- order_gathered(partial$raw, partial$order)
+  uncovered <- is.na(partial$order$position)
+  expect_identical(unname(is.na(back)), uncovered)
+  expect_identical(back[!uncovered], partial$raw[!uncovered])
+})
+
+test_that("the round trip fails when the return leg reads the other orientation", {
+  # Mutation: gather through `order()` of the positions instead of through the positions.
+  # Both are permutations of 1:k, so nothing validates them apart -- and a half-flip is
+  # the one order error no constructor could have caught.
+  responses <- ord_responses(n = 20L, k = 12L)
+  items <- ord_items(k = 12L, scales = 2L)
+  mask <- withr::with_seed(3L, t(vapply(seq_len(20L), function(i) sample.int(12L),
+                                        integer(12L))))
+  prepared <- cier_prepare(responses, items, order = mask)
+  flipped <- t(apply(mask, 1L, order))
+  expect_false(identical(order_gathered(prepared$raw, prepared$order, flipped),
+                         prepared$raw))
+})
+
 test_that("a fixed order hands the kernels the identical matrix, and lost aborts", {
   # A caller who declares no order must pay nothing at all: the accessor returns `$raw`
   # itself, so the matrix the kernels receive is the object they receive today.

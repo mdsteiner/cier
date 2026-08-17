@@ -1,5 +1,6 @@
-# The three properties whose violation leaves every other test green and every study
-# number wrong. Each is named by what it asserts.
+# The three properties whose violation leaves every other test in the suite green and
+# every number a reader takes from the contamination verb wrong. Each is named by what it
+# asserts.
 
 # A small keyed battery with a scale map, enough columns for a sustained run to land
 # inside one scale and outside another, and enough blocks for the consistency family to
@@ -11,6 +12,18 @@ contract_items <- function() {
 
 contract_matrix <- function(n = 24L, k = 12L, seed = 11L) {
   withr::with_seed(seed, matrix(sample.int(5L, n * k, replace = TRUE), n, k))
+}
+
+# One order per respondent, with the two kinds of gap the coverage rule tells apart:
+# `partial` leaves some rows short of the sample AND one column nobody records at all.
+contract_order <- function(k = 12L, n = 24L, partial = FALSE) {
+  position <- withr::with_seed(3L, t(replicate(n, sample.int(k))))
+  if (!partial) {
+    return(position)
+  }
+  position[1:4, 5:8] <- NA_integer_          # a programme exporting only some positions
+  position[, 11L] <- NA_integer_             # a column nobody records at all
+  position
 }
 
 # The same respondents on a second occasion, for the one mechanism that substitutes rather
@@ -34,16 +47,48 @@ test_that("restoration identity: restoring the changed cells reproduces the clea
 })
 
 test_that("restoration identity holds under a per-respondent order with gaps", {
+  # BOTH KINDS OF GAP, because a complete mask is the one case where the identity comes
+  # free: gather-then-scatter is invertible there whatever the implementation does with the
+  # slots nobody claims, so a complete-mask test passes on an implementation that closes
+  # them -- and closing them plants a run across cells no respondent was shown.
   x <- contract_matrix()
-  position <- withr::with_seed(3L, t(replicate(nrow(x), sample.int(ncol(x)))))
-  position[1:4, 5:8] <- NA_integer_          # a programme exporting only some positions
   out <- cier_contaminate(x, contract_items(), prevalence = 0.5,
                           mechanism = "diagonal", extent = "sustained",
-                          order = position, unrecorded_rows = "exclude", seed = 5)
+                          order = contract_order(partial = TRUE),
+                          unrecorded_rows = "exclude", seed = 5)
   truth <- contamination_truth(out)
+  expect_false(truth$complete)
   restored <- out$responses
   restored[truth$changed] <- truth$clean[truth$changed]
   expect_identical(restored, truth$clean)
+  # Non-vacuous, and the two gaps behave differently: the unrecorded ROWS are excluded from
+  # selection, while the uncovered COLUMN is a gap everyone shares and is simply never
+  # planted in. Both leave cells the trip must not silently repair.
+  expect_gt(sum(truth$changed), 0L)
+  expect_false(any(truth$applied[, 11L]))
+  expect_false(any(truth$careless[1:4]))
+})
+
+test_that("restoration identity fails on a responses matrix routed through the sequence", {
+  # Mutation: return the contaminated data as the presented matrix gathered back, which is
+  # what an implementation that planted in presented space and never scattered home would
+  # hand back. It is an IDENTITY under complete coverage -- asserted here, because that is
+  # why a complete-mask test cannot see it -- and it drops the uncovered cells under
+  # partial coverage, so restoring the changed ones no longer reproduces the clean copy.
+  plant <- function(position) {
+    cier_contaminate(contract_matrix(), contract_items(), prevalence = 0.5,
+                     mechanism = "random", extent = "sustained", order = position,
+                     unrecorded_rows = "exclude", seed = 5)
+  }
+  round_trip <- plant(contract_order())
+  expect_identical(order_gathered(round_trip$responses, round_trip$order),
+                   round_trip$responses)
+
+  out <- plant(contract_order(partial = TRUE))
+  truth <- contamination_truth(out)
+  mutant <- order_gathered(out$responses, out$order)
+  mutant[truth$changed] <- truth$clean[truth$changed]
+  expect_false(identical(mutant, truth$clean))
 })
 
 test_that("restoration identity holds on a matrix carrying missing responses", {
@@ -190,4 +235,40 @@ test_that("no truth leakage: the planting order is unreachable from a lost-order
   # planting order on the container.
   expect_error(order_presented(out$responses, prepared$order),
                class = "cier_error_order_lost")
+})
+
+test_that("no truth leakage: one replicate scored twice keeps the order out of the second", {
+  # The two passes an analysis makes over one replicate -- once with the administration
+  # order recovered, once with it lost -- must differ ONLY in what the analyst was given.
+  # The lost pass cannot reach the sequence the contaminator planted against, so the
+  # sequence family withdraws with a reason rather than scoring the stored column order,
+  # and neither pass reaches any truth object.
+  x <- contract_matrix()
+  position <- withr::with_seed(2L, t(replicate(nrow(x), sample.int(ncol(x)))))
+  out <- cier_contaminate(x, contract_items(), prevalence = 0.5,
+                          mechanism = "alternating", extent = "sustained",
+                          order = position, seed = 15)
+  truth <- contamination_truth(out)
+  sequence_family <- c("cier_longstring", "cier_autocorrelation", "cier_lazr")
+  methods <- c(sequence_family, "cier_irv", "cier_mahalanobis")
+  score <- function(order) {
+    prepared <- suppressMessages(cier_prepare(out$responses, out$items, order = order))
+    suppressWarnings(cier_score(prepared, methods = methods))
+  }
+  recovered <- score(out$order)
+  lost <- score("lost")
+  for (m in sequence_family) {
+    expect_gt(sum(!is.na(recovered$value[, m])), 0L, label = m)
+    expect_true(all(is.na(lost$value[, m])), label = m)
+    expect_false(anyNA(lost$reason[, m]), label = m)
+  }
+  # The order-free half of the panel is unaffected, so the withdrawal above is the sequence
+  # family losing its input rather than the lost pass failing wholesale.
+  expect_identical(lost$value[, "cier_irv"], recovered$value[, "cier_irv"])
+  for (record in list(recovered, lost)) {
+    expect_false(reaches_object(list(record), truth))
+    expect_false(reaches_object(list(record), truth$order))
+    expect_false(reaches_object(list(record), truth$applied))
+    expect_false(reaches_object(list(record), truth$clean))
+  }
 })

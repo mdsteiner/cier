@@ -12,8 +12,13 @@
 #   3. A CONSTANT (zero-variance) row -- what a straightliner produces -- scores NA on
 #      every consistency-family method, and the NA carries exactly one reason.
 #
-# All three are read off the score record alone. What a cutoff then makes of an abstention
-# is the cutoff layer's own contract and is pinned where that layer lives.
+# The first three are read off the score record alone. Two sweeps follow them, because the
+# same substitution can be made again at every layer below: an abstention must still be an
+# abstention once it has been cut, collapsed into a component and combined into a verdict
+# -- and the MIRROR of it, a cut the statistic could never have reached, is a FALSE
+# standing in for "could not have been evaluated" that arrives from the other direction and
+# that the doctrine cannot catch by itself. Each layer's own contract is pinned where that
+# layer lives; what is swept here is the doctrine running the whole way through.
 #
 # (1) reconciles with the all-NA-matrix acceptance fix in test-checks.R: matrix(NA)
 # abstains rather than erroring, and that abstention is never a score.
@@ -249,4 +254,266 @@ test_that("a constant row scores NA on every consistency-family index", {
     }
   }
   expect_true(seen_straightlining)
+})
+
+# ---- 6. the doctrine, swept the whole way to a verdict -----------------------
+#
+# Sections 1-5 read the score record. The substitution the doctrine forbids can be made
+# again at every layer below it -- a cut that treats an unscored respondent as cleared, a
+# component collapse that reads an abstaining member as a FALSE vote, a combination rule
+# that divides by the components that happened to work. So the sweep below runs one record
+# with real abstentions through EVERY resolved rule and EVERY combination rule and asserts
+# the same thing at each: an NA stays an NA.
+
+# The panel with its sequence family blinded, which is the state a data set is in whenever
+# presentation was randomised and never exported: the three sequence indices abstain for
+# everybody, and so does the antonym index at its own default. Two whole components
+# therefore speak for nobody, while two others answer normally.
+abst_blinded <- function(n = 120L) {
+  prepared <- suppressMessages(
+    cier_prepare(bfi_careless[seq_len(n), 1:44], abst_items(), order = "lost")
+  )
+  suppressWarnings(cier_score(
+    prepared,
+    methods = c("cier_longstring", "cier_lazr", "cier_autocorrelation", "cier_psychant",
+                "cier_mahalanobis", "cier_person_total")
+  ))
+}
+
+# Every selector the record resolved for EVERY column, which is what cier_flag() needs
+# before it will fuse them.
+abst_shared_selectors <- function(cuts, columns) {
+  counts <- table(unique(cuts$cutoffs[, c("column", "selector")])$selector)
+  names(counts)[counts == length(columns)]
+}
+
+test_that("no rule turns an abstention into a flag of FALSE, whatever cut it made", {
+  scores <- abst_blinded()
+  cuts <- suppressWarnings(cier_find_cutoff(scores))
+  columns <- colnames(scores$value)
+  selectors <- abst_shared_selectors(cuts, columns)
+  expect_gt(length(selectors), 0L)
+  for (selector in selectors) {
+    flags <- suppressWarnings(cier_flag(scores, cuts, selector = selector))
+    rows <- cuts$cutoffs[cuts$cutoffs$selector == selector, , drop = FALSE]
+    # Liveness, on both sides. Some cell was evaluated, or every assertion below compares
+    # an all-NA matrix with an all-TRUE mask and the sweep proves nothing; and some fence
+    # went unresolved, or the abstention half of it is never reached.
+    expect_gt(sum(!is.na(flags$flag)), 0L, label = selector)
+    expect_gt(sum(is.na(flags$columns$cutoff)), 0L, label = selector)
+    for (column in columns) {
+      cut <- rows$cutoff[rows$column == column]
+      expect_length(cut, 1L)                   # every index here is one-sided, one fence
+      # A cell is unevaluated when the respondent has no score OR when no cut was
+      # resolved for the column. Both are NA, and neither is ever a FALSE.
+      unevaluated <- unname(is.na(scores$value[, column])) | is.na(cut)
+      expect_identical(unname(is.na(flags$flag[, column])), unevaluated,
+                       info = paste(selector, column))
+    }
+    # A fence that resolved nothing clears nobody: the column is unevaluated end to end,
+    # counted against the whole sample rather than against whoever happened to be scored.
+    unresolved <- is.na(flags$columns$cutoff)
+    expect_identical(flags$columns$n_cleared[unresolved],
+                     rep(0L, sum(unresolved)), info = selector)
+    expect_identical(flags$columns$n_unevaluated[unresolved],
+                     rep(nrow(scores$value), sum(unresolved)), info = selector)
+    # And the tail is named only where a flag was actually cast.
+    expect_identical(as.vector(is.na(flags$tail)), !(flags$flag %in% TRUE))
+  }
+})
+
+test_that("no combination rule reads an abstaining component as a vote against", {
+  # Swept over every threshold the record admits and over the review budget, because the
+  # two rules fail differently: kappa would clear a respondent whose unknowns could still
+  # carry them over, and the budget would sweep them into the remainder to make the
+  # workload add up.
+  scores <- abst_blinded()
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+  base <- suppressWarnings(cier_flag(scores, cuts, selector = "percentile"))
+  n_components <- ncol(base$votes)
+  expect_gt(n_components, 2L)
+  # The collapse itself, against its definition rather than against another collapse.
+  for (g in colnames(base$votes)) {
+    members <- base$flag[, base$columns$column[base$columns$component == g],
+                         drop = FALSE]
+    fired <- rowSums(members, na.rm = TRUE) > 0L
+    silent <- rowSums(is.na(members)) > 0L
+    expect_identical(base$votes[, g], ifelse(fired, TRUE, ifelse(silent, NA, FALSE)),
+                     info = g)
+  }
+  rules <- c(lapply(seq_len(n_components), function(k) list(kappa = k)),
+             lapply(c(0.01, 0.05, 0.2), function(s) list(rule = "joint", share = s)))
+  for (spec in rules) {
+    flags <- suppressWarnings(do.call(cier_flag, c(list(scores, cuts,
+                                                        selector = "percentile"), spec)))
+    ev <- flags$evidence
+    # The denominator never shrinks: it is every component the record carries, for
+    # everybody, however many of them could speak for this respondent.
+    expect_identical(unique(ev$n_components), n_components)
+    expect_identical(ev$n_positive, as.integer(rowSums(flags$votes, na.rm = TRUE)))
+    expect_identical(ev$n_unresolved, as.integer(rowSums(is.na(flags$votes))))
+    expect_identical(ev$n_resolved, ev$n_components - ev$n_unresolved)
+    # Nobody is cleared whose unresolved components could have carried them over. This is
+    # the whole substitution, one level up: `cleared` is a claim about evidence that was
+    # LOOKED at, and an abstention is not that.
+    cleared <- ev$verdict %in% FALSE
+    optimistic <- ev$n_positive[cleared] + ev$n_unresolved[cleared]
+    if (!is.null(spec$kappa)) {
+      expect_true(all(optimistic < spec$kappa))
+    } else if (any(ev$verdict %in% TRUE)) {
+      # The budget's line sits inside the positives, so the count at the boundary is the
+      # lowest one taken. A cleared respondent could not have reached it even if every
+      # unresolved component of theirs had come back positive.
+      expect_true(all(optimistic <= min(ev$n_positive[ev$verdict %in% TRUE])))
+    } else {
+      expect_true(all(ev$n_unresolved[cleared] == 0L))
+    }
+    expect_identical(is.na(ev$verdict), ev$status == "undetermined")
+  }
+})
+
+test_that("a component nobody could evaluate is unresolved, never a zero", {
+  # The state the panel is actually in here: two of its four components abstain for every
+  # respondent. Neither may collapse to a negative vote, neither may leave the denominator,
+  # and neither may be dropped from the ranking the review budget cuts on -- a count over
+  # "the components that worked" is the shrinking denominator in another spelling.
+  scores <- abst_blinded()
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+  flags <- suppressWarnings(cier_flag(scores, cuts, selector = "percentile", kappa = 1))
+  n <- nrow(scores$value)
+  dead <- flags$components$component[flags$components$n_unresolved == n]
+  expect_setequal(dead, c("straightlining", "cier_psychant"))
+  for (g in dead) {
+    expect_true(all(is.na(flags$votes[, g])), info = g)
+    expect_identical(flags$components$n_positive[flags$components$component == g], 0L)
+  }
+  # Present in the denominator, absent from the resolved count, and never a clearance.
+  expect_identical(unique(flags$evidence$n_components),
+                   nrow(flags$components))
+  expect_true(all(flags$evidence$n_unresolved >= length(dead)))
+  expect_identical(sum(flags$evidence$status == "cleared"), 0L)
+  # The review budget ranks on the resolved count and reports how many were resolved, so a
+  # respondent the dead components might have flagged is undetermined rather than cleared.
+  joint <- suppressWarnings(cier_flag(scores, cuts, selector = "percentile",
+                                      rule = "joint", share = 0.05))
+  expect_true(all(joint$evidence$n_resolved <= nrow(flags$components) - length(dead)))
+  expect_false(any(joint$evidence$verdict %in% FALSE))
+})
+
+test_that("the collapse fails the moment an abstaining member votes against", {
+  # Mutation: read the dead components as negative votes -- the two-valued OR. Every count
+  # still adds up, so nothing else in the record objects; what changes is that respondents
+  # nobody could evaluate come back cleared.
+  scores <- abst_blinded()
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+  flags <- suppressWarnings(cier_flag(scores, cuts, selector = "percentile", kappa = 1))
+  mutant <- flags$votes
+  mutant[is.na(mutant)] <- FALSE
+  verdict <- rowSums(mutant) >= 1L
+  expect_gt(sum(!verdict), 0L)
+  expect_identical(sum(flags$evidence$verdict %in% FALSE), 0L)
+  expect_false(identical(verdict, flags$evidence$verdict))
+})
+
+# ---- 7. the mirror: a cut the statistic could not have reached ---------------
+#
+# The doctrine's other direction, and the one it cannot catch by itself. A rule that
+# resolves a number outside the range the score can take flags nobody and reports a healthy
+# status, so the zero is a property of the threshold rather than of the sample -- a FALSE
+# standing in for "could not have been evaluated". Swept here rather than sampled, because
+# a cutoff record resolves EVERY admissible rule by default and any of them can land there.
+
+# A short battery in two-item scales. At scale resolution two items make almost every
+# robust fence unreachable by construction, which is where this bites in practice. The
+# responses follow the items frame rather than repeating its width, so the two cannot come
+# apart.
+abst_short_items <- function(scales = 4L) {
+  data.frame(scale = rep(paste0("s", seq_len(scales)), each = 2L), reverse_keyed = FALSE,
+             max = 5L, stringsAsFactors = FALSE)
+}
+
+abst_short_responses <- function(items = abst_short_items(), n = 120L) {
+  j <- nrow(items)
+  responses <- withr::with_seed(20260817L, {
+    t(vapply(seq_len(n), function(i) as.numeric(sample.int(5L, j, TRUE)), numeric(j)))
+  })
+  responses[1:4, ] <- 3                        # a few straightliners, to skew the tail
+  responses
+}
+
+# The two-item-scale IRV record the mirror bites on, scored once for the three tests that
+# read it.
+abst_short_scored <- function(by = "scale", methods = "cier_irv") {
+  items <- abst_short_items()
+  suppressWarnings(suppressMessages(
+    cier_score(abst_short_responses(items), items, by = by, methods = methods)
+  ))
+}
+
+test_that("no resolved cut sits outside the range its own column can reach", {
+  # The sweep, over every admissible selector at both resolutions. A row that resolved is a
+  # row whose number a respondent could have produced; a row that could not is withdrawn
+  # with the reason that says so, and its flags are NA rather than FALSE.
+  for (by in c("survey", "scale")) {
+    scores <- abst_short_scored(by, methods = c("cier_longstring", "cier_irv"))
+    cuts <- suppressWarnings(cier_find_cutoff(scores))
+    ranges <- lapply(scores$diagnostics, `[[`, "attainable")
+    # Finite, so the one non-abstaining "flags nobody" outcome the package has -- a rule
+    # that evaluated everybody at an infinite threshold -- is not read as an out-of-range
+    # cut. It is a decision rather than a failure to reach one.
+    resolved <- is.finite(cuts$cutoffs$cutoff)
+    expect_gt(sum(resolved), 0L)
+    for (i in which(resolved)) {
+      row <- cuts$cutoffs[i, ]
+      range <- ranges[[row$column]]
+      if (is.null(range)) next
+      expect_true(cutoff_is_attainable(row$cutoff, range, row$direction),
+                  info = paste(by, row$column, row$selector, row$direction))
+      expect_identical(row$status, "ok", info = paste(by, row$column, row$selector))
+    }
+    # Every withdrawal carries the reason, the number and the bound it missed -- the
+    # multiplier is the finding, so it is beside the fence and not only in the message.
+    outside <- cuts$cutoffs$status == "threshold_outside_attainable_range"
+    expect_gt(sum(outside), 0L)
+    expect_true(all(is.na(cuts$cutoffs$cutoff[outside])))
+    expect_true(all(is.na(cuts$cutoffs$n_flagged[outside])))
+    expect_true(all(grepl("outside the attainable range", cuts$cutoffs$reason[outside])))
+    for (i in which(outside)) {
+      expect_false(is.na(cuts$diagnostics[[i]]$range_max))
+    }
+  }
+})
+
+test_that("a robust fence past a short scale's ceiling abstains rather than clearing", {
+  # The case named: the adjusted boxplot and the MAD fence on a lattice-valued index at
+  # scale resolution. Two items cap the attainable spread, both fences resolve above it,
+  # and before the range was registered both reported `ok` and flagged nobody.
+  scores <- abst_short_scored()
+  for (selector in c("mad", "adjbox")) {
+    cuts <- suppressWarnings(cier_find_cutoff(scores, method = selector))
+    upper <- cuts$cutoffs[cuts$cutoffs$direction == "upper", , drop = FALSE]
+    # One upper fence per scale, or `all()` over nothing reports the sweep as green.
+    expect_identical(nrow(upper), length(unique(abst_short_items()$scale)),
+                     info = selector)
+    expect_true(all(upper$status == "threshold_outside_attainable_range"),
+                info = selector)
+    flags <- suppressWarnings(cier_flag(scores, cuts, selector = selector))
+    # Nobody was evaluated on that fence, so nobody is cleared by it.
+    at <- flags$columns$direction == "upper"
+    expect_false(any(flags$fences[, at, drop = FALSE] %in% FALSE), info = selector)
+    expect_identical(unique(flags$columns$n_cleared[at]), 0L, info = selector)
+  }
+})
+
+test_that("the withdrawn fence would otherwise have cleared the whole sample", {
+  # Mutation: take the fence the veto withdrew and apply it anyway. It resolves a finite
+  # number, it flags nobody, and nothing in the resulting record says that no respondent
+  # could have tripped it -- which is the zero this rule exists to refuse.
+  scores <- abst_short_scored()
+  values <- scores$value[, 1L]
+  bound <- scores$diagnostics[[1L]]$attainable$max
+  fence <- mad_fence(values, "upper")$cutoff
+  expect_gt(fence, bound)
+  expect_identical(sum(values >= fence, na.rm = TRUE), 0L)
+  expect_false(cutoff_is_attainable(fence, scores$diagnostics[[1L]]$attainable, "upper"))
 })
