@@ -6,7 +6,9 @@
 # examples (John = 33/49; the one-liner Laz.R(c(1,2,3,4,5,4,3,2,1,2)) = 2/3) are
 # the parity checks, like PR / RPR. Conventions under test: drop-NA transitions,
 # abstain below two valid transitions, matrix-only (anchor-count-invariant)
-# scoring, integer-coded responses, percentile / upper cutoff.
+# scoring, integer-coded responses, percentile / upper cutoff, the two
+# per-respondent diagnostics, and that the statistic is the WITHIN-PERSON one.
+# The reference values a score is read against are in test-lazr-reference.R.
 
 source(test_path("..", "reference", "ref-lazr-biemann2025.R"))
 
@@ -145,6 +147,108 @@ test_that("a stray large integer does not inflate the bin space (overflow guard)
                tolerance = 1e-12)
 })
 
+# ---- The two diagnostics beside the score -----------------------------------
+# A Laz.R value cannot be read on its own: an unpatterned responder who concentrates
+# their answers scores well above the uniform floor, by an amount that is a function of
+# exactly the respondent's own sum(p_hat^2) and the number of categories they used. Both
+# are computed over the row's own non-NA responses -- not over its transitions, and not
+# over the sample.
+
+test_that("concentration and anchors_used are the row's own answer distribution", {
+  # Row 1: 1,1,1,2,3 -> p = (3/5, 1/5, 1/5), sum p^2 = 11/25, A = 3.
+  # Row 2: 1,1,NA,2,NA -> the NAs are not a category: p = (2/3, 1/3), sum p^2 = 5/9, A = 2.
+  # Row 3: a straightliner uses one category and is maximally concentrated.
+  m <- rbind(c(1, 1, 1, 2, 3), c(1, 1, NA, 2, NA), c(4, 4, 4, 4, 4))
+  storage.mode(m) <- "double"
+  res <- kernel_lazr(m)
+  expect_equal(res$concentration, c(11 / 25, 5 / 9, 1), tolerance = 1e-12)
+  expect_identical(res$anchors_used, c(3L, 2L, 1L))
+})
+
+test_that("a row with nothing to describe gets NA for both, never a 0", {
+  # The abstention doctrine reaches the diagnostics: a row carrying no response has no
+  # answer distribution and no category count, and a 0 there would read as "used no
+  # categories" -- a fact about the respondent rather than about the absence of one.
+  m <- rbind(c(1, 2, 3, 4, 5), rep(NA_real_, 5L))
+  res <- kernel_lazr(m)
+  expect_true(is.na(res$concentration[[2L]]))
+  expect_true(is.na(res$anchors_used[[2L]]))
+  expect_false(is.na(res$concentration[[1L]]))
+})
+
+test_that("the diagnostics are reported where the SCORE abstains but answers exist", {
+  # One valid transition abstains (the < 2 rule), and the row still gave two answers. The
+  # diagnostics describe the row, so they are reported; only the score is withheld.
+  m <- matrix(c(2, 5, rep(NA_real_, 8L)), nrow = 1L)
+  res <- kernel_lazr(m)
+  expect_true(is.na(res$value[[1L]]))
+  expect_equal(res$concentration[[1L]], 0.5, tolerance = 1e-12)
+  expect_identical(res$anchors_used[[1L]], 2L)
+})
+
+test_that("both diagnostics survive the chunk boundary and stay row-aligned", {
+  # Values 1..5, so cell_budget = 25 is the smallest budget that does not trip the
+  # transition ceiling (5 not > floor(sqrt(25))), and it chunks the concentration
+  # tabulate at five rows. Rows 6-10 are all-NA, so the middle chunk is WHOLLY empty --
+  # the branch that has to skip without shifting every later row's diagnostics.
+  x <- rbind(lazr_fixture(n = 5L, p = 12L),
+             matrix(NA_real_, nrow = 5L, ncol = 12L),
+             lazr_fixture(n = 5L, p = 12L, seed = 3L))
+  storage.mode(x) <- "double"
+  chunked <- kernel_lazr(x, cell_budget = 25)
+  single <- kernel_lazr(x, cell_budget = 1e9)
+  expect_identical(chunked$concentration, single$concentration)
+  expect_identical(chunked$anchors_used, single$anchors_used)
+  expect_identical(is.na(single$concentration), rep(c(FALSE, TRUE, FALSE), each = 5L))
+})
+
+test_that("cier_lazr reports both diagnostics on the score record", {
+  x <- lazr_fixture(n = 25L, p = 20L)
+  dg <- suppressWarnings(score_of("cier_lazr", x))$diagnostics
+  expect_length(dg$concentration, 25L)
+  expect_length(dg$anchors_used, 25L)
+  expect_type(dg$anchors_used, "integer")
+})
+
+# ---- within-person, and NOT the sample-level variant ------------------------
+
+test_that("a straightliner is at the TOP, where the sample-level variant puts them last", {
+  # The two statistics have opposite signs on the commonest careless pattern there is.
+  # Scored against their OWN table a straightliner is perfectly predictable (1), whoever
+  # else is in the sample. Scored against a table pooled over the sample -- which is what
+  # "predictability" means once the chain is estimated on everybody -- a repeated
+  # transition is a RARE one wherever the sample rarely repeats, so the same row lands at
+  # the bottom, reading as the most careful respondent present.
+  #
+  # The comparison sample answers without ever repeating a value, so the only c-to-c
+  # transitions in it are the straightliner's own.
+  no_repeat_row <- function(p, k) {
+    out <- integer(p)
+    out[[1L]] <- sample.int(k, 1L)
+    for (t in seq.int(2L, p)) {
+      out[[t]] <- sample(setdiff(seq_len(k), out[[t - 1L]]), 1L)
+    }
+    out
+  }
+  x <- withr::with_seed(31L, rbind(
+    t(vapply(seq_len(19L), function(i) no_repeat_row(20L, 5L), integer(20L))),
+    rep(3L, 20L)
+  ))
+  storage.mode(x) <- "double"
+  within <- suppressWarnings(score_of("cier_lazr", x))$value
+  expect_equal(within[[20L]], 1, tolerance = 1e-12)
+  expect_identical(which.max(within), 20L)
+
+  # The sample-level variant, computed here and nowhere in the package: one pooled
+  # transition table, every respondent read against it.
+  pooled <- table(factor(as.vector(x[, -20L]), 1:5), factor(as.vector(x[, -1L]), 1:5))
+  probs <- pooled / rowSums(pooled)
+  sample_level <- vapply(seq_len(nrow(x)), function(i) {
+    mean(probs[cbind(x[i, -20L], x[i, -1L])])
+  }, numeric(1L))
+  expect_identical(which.min(sample_level), 20L)           # the opposite end
+})
+
 # ---- anchor explosion -- chunked tabulation + ceiling abort -----------------
 # Laz.R tabulates an s x s transition table per respondent over the s pooled
 # DISTINCT anchors. A single stray value adds one anchor (above); MANY distinct
@@ -172,10 +276,10 @@ test_that("chunking is byte-identical across the chunk boundary (oracle parity)"
     lazr_fixture(n = 4L, p = 14L, seed = 7L)
   )
   storage.mode(x) <- "double"
-  many_chunks  <- kernel_lazr(x, cell_budget = 25)         # chunk_n = 1
+  many_chunks  <- kernel_lazr(x, cell_budget = 25)$value   # chunk_n = 1
   # cell_budget = 50 => chunk_n = 2, so a chunk mixes a valid + abstaining row.
-  paired_chunk <- kernel_lazr(x, cell_budget = 50)
-  single_chunk <- kernel_lazr(x, cell_budget = 1e9)        # one chunk
+  paired_chunk <- kernel_lazr(x, cell_budget = 50)$value
+  single_chunk <- kernel_lazr(x, cell_budget = 1e9)$value  # one chunk
   expect_identical(many_chunks, single_chunk)              # chunk size changes nothing
   expect_identical(paired_chunk, single_chunk)             # ... incl. mixed chunks
   expect_equal(many_chunks, ref_lazr(x), tolerance = 1e-12)

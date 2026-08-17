@@ -1,8 +1,11 @@
 # Numerical kernels for the pattern-family indirect indices (autocorrelation and Laz.R).
 # Pure functions on the raw (as-clicked, no reverse-keying) response matrix; the wrappers
-# validate input. Exception to the pure-value contract: kernel_lazr() raises a typed
-# cier_error_input when the pooled distinct-anchor count exceeds the survey-plausible
-# ceiling; the wrapper threads `call`.
+# validate input. kernel_autocorrelation() returns the bare value vector;
+# kernel_lazr() returns list(value, concentration, anchors_used), because a Laz.R value
+# alone is not readable (see lazr_row_concentration). The reference values the score is
+# read against are a separate layer, in R/lazr-reference.R. Exception to the pure-value
+# contract: kernel_lazr() raises a typed cier_error_input when the pooled distinct-anchor
+# count exceeds the survey-plausible ceiling; the wrapper threads `call`.
 
 # ---- Autocorrelation --------------------------------------------------------
 
@@ -120,13 +123,62 @@ lazr_row_chunks <- function(n, ss, cell_budget) {
   lapply(starts, function(start) c(start, min(start + chunk_n - 1L, n)))
 }
 
+# Per-respondent response concentration -- sum_b p_hat_b^2 over the row's own non-NA
+# responses -- and A, the number of categories that row actually used. Both travel with
+# every Laz.R value because a value cannot be read without them: an unpatterned responder
+# who concentrates their answers scores well above the uniform-random floor, by an amount
+# that is a function of exactly these two quantities. Ranked against the pooled distinct
+# responses and chunked on the same budget as the transition tabulate, so a fine-grained or
+# stray column bounds the allocation instead of exploding it. A row with no response at all
+# gets NA for both, never a 0.
+#
+# The same sum of squared proportions is computed per ITEM, on the clean copy, by
+# truth_collision() -- as the probability that a redraw from that item's marginal changes
+# nothing. Same algebra, different axis and a different question, and that one is a truth
+# object this side may not read; neither is derived from the other.
+lazr_row_concentration <- function(responses, cell_budget) {
+  n <- nrow(responses)
+  conc <- rep(NA_real_, n)
+  used <- rep(NA_integer_, n)
+  cells <- which(!is.na(responses))
+  if (length(cells) == 0L) {
+    return(list(concentration = conc, anchors_used = used))
+  }
+  values <- responses[cells]
+  anchors <- sort(unique(values))
+  s <- length(anchors)
+  row_idx <- ((cells - 1L) %% n) + 1L                # which() is column-major
+  anchor_idx <- match(values, anchors)
+  for (rng in lazr_row_chunks(n, s, cell_budget)) {
+    in_chunk <- row_idx >= rng[[1L]] & row_idx <= rng[[2L]]
+    if (!any(in_chunk)) next                          # a chunk of wholly empty rows
+    local_n <- rng[[2L]] - rng[[1L]] + 1L
+    local_row <- row_idx[in_chunk] - rng[[1L]] + 1L
+    flat <- (local_row - 1) * s + anchor_idx[in_chunk]
+    counts <- matrix(tabulate(flat, nbins = local_n * s), nrow = s, ncol = local_n)
+    at <- rng[[1L]]:rng[[2L]]
+    conc[at] <- colSums(counts^2) / colSums(counts)^2  # 0/0 = NaN on an empty row
+    used[at] <- as.integer(colSums(counts > 0L))       # colSums() is double
+  }
+  conc[!is.finite(conc)] <- NA_real_
+  used[is.na(conc)] <- NA_integer_
+  list(concentration = conc, anchors_used = used)
+}
+
 # Per-respondent Laz.R (Biemann, Koch-Bayram, Meier-Barthold & Aguinis 2025, Eq. 3): the
 # average probability with which the previous answer predicts the next. Over each
 # respondent's consecutive (cur, nxt) pairs with both endpoints present (an NA endpoint
 # drops that transition), tabulate the transition counts T, row-normalise to P, and return
-#   value = sum(P * T) / n_trans.
-# Higher = more predictable = more careless; value lies in (~1/s, 1]. Fewer than two valid
-# transitions abstains (NA), since a single transition gives 1 regardless of pattern.
+#   value = sum(P * T) / n_trans,
+# alongside the two per-respondent diagnostics above. Higher = more predictable = more
+# careless; value lies in (~1/s, 1]. Fewer than two valid transitions abstains (NA), since
+# a single transition gives 1 regardless of pattern.
+#
+# WITHIN-PERSON, and the sample-level variant is a different statistic with the opposite
+# sign. Each respondent's transitions are tabulated against THEIR OWN table; scoring them
+# against a table pooled over the sample would send a straightliner -- the commonest
+# careless pattern there is -- to the SAFE end wherever straightlining is rare, since a
+# rare transition is an improbable one. This index reads regularity, not improbability.
 #
 # The statistic is invariant to the assumed anchor count, so the kernel rank-maps observed
 # values to a dense 1..s index over the distinct used anchors. Bin space is bounded by the
@@ -140,8 +192,14 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
                         call = rlang::caller_env()) {
   n <- nrow(responses)
   p <- ncol(responses)
+  # The two diagnostics are computed AFTER the anchor ceiling below wherever there is a
+  # transition to score, so a stray non-item column still aborts before anything large is
+  # allocated; on the two paths that abstain outright there is no ceiling to trip.
+  abstain <- function() {
+    c(list(value = rep(NA_real_, n)), lazr_row_concentration(responses, cell_budget))
+  }
   if (p < 2L) {
-    return(rep(NA_real_, n))
+    return(abstain())
   }
   cur <- responses[, -p, drop = FALSE]
   nxt <- responses[, -1L, drop = FALSE]
@@ -149,7 +207,7 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
   n_trans <- rowSums(valid)
   cells <- which(valid)
   if (length(cells) == 0L) {
-    return(rep(NA_real_, n))
+    return(abstain())
   }
   cur_v <- cur[cells]
   nxt_v <- nxt[cells]
@@ -201,5 +259,5 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
   value[n_trans < 2L] <- NA_real_                  # also rewrites 0/0 = NaN
   # unname(): n_trans = rowSums(valid) carries the input row names into value, and a
   # kernel returns a bare positional vector -- the record names its own rows.
-  unname(value)
+  c(list(value = unname(value)), lazr_row_concentration(responses, cell_budget))
 }

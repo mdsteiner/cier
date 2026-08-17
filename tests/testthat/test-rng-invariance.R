@@ -209,12 +209,15 @@ test_that("permuting the respondents and their administration order moves nothin
   }
   base <- presented(x, mask)
   sequence_family <- list(cier_longstring = kernel_longstring,
-                          cier_lazr = kernel_lazr,
+                          cier_lazr = function(m) kernel_lazr(m)$value,
                           cier_autocorrelation = function(m) {
                             kernel_autocorrelation(m, 1L, 5L, na_rm = TRUE)
                           })
   scored <- lapply(sequence_family, function(f) f(base))
   for (value in scored) expect_gt(sum(!is.na(value)), 0L)
+  # Laz.R's two per-respondent diagnostics travel with the score and are read the same way,
+  # so they carry the same obligation.
+  base_diagnostics <- kernel_lazr(base)[c("concentration", "anchors_used")]
 
   perms <- withr::with_seed(20260815L,
                             lapply(seq_len(3L), function(i) sample.int(nrow(x))))
@@ -225,6 +228,9 @@ test_that("permuting the respondents and their administration order moves nothin
     for (nm in names(sequence_family)) {
       expect_identical(sequence_family[[nm]](moved)[back], scored[[nm]], info = nm)
     }
+    expect_identical(lapply(kernel_lazr(moved)[c("concentration", "anchors_used")],
+                            function(v) v[back]),
+                     base_diagnostics)
   }
   # And the pairing is what carries it: permuting the responses while leaving the order
   # behind is a different data set, so it must NOT agree. Without this the test above would

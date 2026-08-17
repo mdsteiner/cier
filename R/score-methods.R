@@ -115,6 +115,12 @@ score_longstring <- function(d) {
 #' score as anchors. Biemann et al. recommend at least 20 items, and one common response
 #' scale throughout.
 #'
+#' Each respondent is scored against their **own** transition table. The sample-level
+#' variant -- scoring everyone against one table pooled over the sample -- is a different
+#' statistic with the opposite sign for the commonest careless pattern there is: where
+#' straightlining is rare, a straightliner's repeated transition is a rare one, and
+#' pooling would send them to the safe end.
+#'
 #' **Survey resolution only.** [cier_score()]'s `by = "scale"` leaves this index out
 #' rather than scoring it inside each scale, because a within-scale transition is only
 #' meaningful where that scale's items were *presented* contiguously. On a blocked
@@ -124,12 +130,43 @@ score_longstring <- function(d) {
 #' property of your data rather than of the index, so cier takes the safe reading and the
 #' refusal is logged rather than quietly replaced by a survey-level score.
 #'
+#' **What a value is read against.**
+#' Two reference values travel with every column, under `reference` in
+#' `$diagnostics[["cier_lazr"]]`, looked up at the **scored unit's own** item and option
+#' counts: what unpatterned responding scores there (`floor_mean`, with its `floor_sd` and
+#' `floor_p95`), and what a monotone staircase
+#' scores (`staircase`). Both are tabulated from simulation rather than taken from a closed
+#' form -- the closed forms in circulation are asymptotic, and at real scale lengths the
+#' random-responding one can *exceed* the staircase one, which inverts the reading. An item
+#' count and option count outside the table, a unit mixing response widths, and items
+#' declaring no width all yield no reference rather than an approximate one. The floor
+#' rises as the sequence shortens, so for a respondent with missing responses it is a
+#' lower bound rather than their own.
+#'
+#' **On a short scale the two references overlap**, and [print()][print.cier_scores] says
+#' so where they do: the top 5% of unpatterned responding reaches the staircase value, so
+#' how far a respondent sits below the staircase is not evidence about them, and no rule
+#' cutting on a gap or a share can be read as separating pattern from noise. Where that
+#' stops depends on both counts and is longer than it looks: the two come apart at 10
+#' items on a 3-option scale, 13 on a 5-option one, 16 at 7 options and 23 at 11. A
+#' ten-item five-option scale is inside it, and so is a twenty-item eleven-option one.
+#'
+#' **Two per-respondent diagnostics travel with every score** for the same reason: their
+#' own `concentration` (the sum of their squared answer proportions) and `anchors_used`
+#' (how many categories they actually used). A perfectly careful respondent who
+#' concentrates their answers scores well above the floor with no patterning whatever -- at
+#' 20 items and 5 options, putting 60% of answers in one box averages 0.54 against a floor
+#' of 0.41 -- and those two numbers are what tells you that is what you are looking at.
+#'
 #' @section What this catches:
 #' Predictable, repetitive responding of every kind -- straightlining, locking,
-#' diagonal-lining, and seesaw / alternating patterns.
+#' diagonal-lining, and seesaw / alternating patterns. Every period-1 and period-2 pattern
+#' scores exactly `1` at every item and option count: straightlining, endpoint alternation
+#' and adjacent alternation alike.
 #'
 #' @section What this misses:
-#' Random responding of any flavour, which lands at the low, safe end by design. Pair it
+#' Random responding of any flavour, which lands at the low, safe end by design: the index
+#' reads **regularity, not improbability**, so a low value is not evidence of care. Pair it
 #' with [cier_irv], [cier_mahalanobis] or [cier_psychsyn].
 #'
 #' @references
@@ -145,7 +182,14 @@ NULL
 
 score_lazr <- function(d) {
   check_integer_responses(d$responses, call = d$call)
-  kernel_lazr(d$responses, call = d$call)
+  res <- kernel_lazr(d$responses, call = d$call)
+  # The reference is keyed on the REALISED item and option counts of the unit being
+  # scored, never on the instrument's: a Laz.R value read against the wrong length is read
+  # against the wrong floor, and the floor moves fastest exactly where scales are short.
+  list(value = res$value,
+       diagnostics = list(concentration = res$concentration,
+                          anchors_used = res$anchors_used,
+                          reference = lazr_reference(d$items, d$k)))
 }
 
 

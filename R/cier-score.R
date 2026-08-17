@@ -1187,6 +1187,75 @@ scores_pairing_group <- function(x, at) {
           pairing_rule_label(x$diagnostics[[at[[1L]]]]), sum(pairs == 0L), span)
 }
 
+# What a Laz.R value is read against, which it cannot be read without: the two tabulated
+# reference values at this unit's OWN item and option counts, and whether they are far
+# enough apart here for the distance between a respondent and a staircase to mean
+# anything. A unit with no single option count gets a refusal rather than one of the two
+# floors it could have had.
+#
+# The blind spot is stated on every record carrying the index, not only where the lookup
+# succeeded: it is a property of the statistic. Laz.R reads regularity, so random
+# responding sits at the low end and looks careful, and a reader who takes a low Laz.R as
+# reassurance has read it backwards.
+scores_lazr_lines <- function(x, detail) {
+  at <- which(vapply(x$diagnostics, function(d) !is.null(d$reference), logical(1L)))
+  if (length(at) == 0L) {
+    return(character(0L))
+  }
+  body <- unlist(lapply(at, function(i) scores_lazr_one(x, i, detail)), use.names = FALSE)
+  c("Laz.R reference:", unlist(lapply(body, design_wrap), use.names = FALSE),
+    design_wrap("Laz.R reads REGULARITY, not improbability: random responding of any
+                 flavour sits at the floor, where it looks careful. Pair it with an index
+                 that reads content."))
+}
+
+scores_lazr_one <- function(x, i, detail) {
+  ref <- x$diagnostics[[i]]$reference
+  label <- x$methods$column[[i]]
+  if (!identical(ref$status, "ok")) {
+    return(sprintf("%s: no reference -- %s.", label, ref$reason))
+  }
+  lines <- sprintf(
+    paste("%s: at %d items x %d options, unpatterned responding scores %s (SD %s, 95th",
+          "pct %s) and a staircase scores %s. Tabulated at these counts, not extrapolated."),
+    label, ref$items, ref$categories, signif(ref$floor_mean, 3L),
+    signif(ref$floor_sd, 2L), signif(ref$floor_p95, 3L), signif(ref$staircase, 3L)
+  )
+  if (lazr_reference_overlaps(ref)) {
+    lines <- c(lines, sprintf(
+      paste("The two OVERLAP at this length: the top 5%% of unpatterned responding reaches",
+            "%s against a staircase of %s, so how far a respondent sits below the staircase",
+            "is not evidence about them here."),
+      signif(ref$floor_p95, 3L), signif(ref$staircase, 3L)
+    ))
+  }
+  c(lines, if (detail) scores_lazr_concentration(x, i))
+}
+
+# The per-respondent half, in summary() only: a concentrated but perfectly careful
+# responder sits above the floor by an amount that is a function of exactly these two
+# quantities, so a value near the floor's upper reach is read against the respondent's own
+# concentration rather than against the sample's.
+scores_lazr_concentration <- function(x, i) {
+  # Over the respondents this column SCORED, as every other number in the report is. The
+  # diagnostics describe a row whether or not it got a value -- a row withdrawn for a
+  # partial administration order still answered something -- so a range taken over all of
+  # them would describe rows the record has no value for.
+  scored <- !is.na(x$value[, i])
+  conc <- x$diagnostics[[i]]$concentration[scored]
+  used <- x$diagnostics[[i]]$anchors_used[scored]
+  conc <- conc[!is.na(conc)]
+  used <- used[!is.na(used)]
+  if (length(conc) == 0L) {
+    return(character(0L))
+  }
+  sprintf(paste("Concentration sum(p^2) %s-%s (median %s), %s categories used. A",
+                "respondent who concentrates their answers scores above the floor with no",
+                "patterning at all."),
+          signif(min(conc), 2L), signif(max(conc), 2L), signif(stats::median(conc), 2L),
+          if (min(used) == max(used)) min(used) else sprintf("%d-%d", min(used), max(used)))
+}
+
 scores_mahalanobis_range <- function(x, at) {
   usable <- vapply(at, function(i) x$diagnostics[[i]]$usable_range, numeric(1L))
   # One bound for every column: (n-1)^2/n reads only n, which no scoring unit changes.
@@ -1282,6 +1351,7 @@ print.cier_scores <- function(x, ...) {
     }
     verbatim_lines(scores_pairing_lines(x, detail = FALSE))
     verbatim_lines(scores_mahalanobis_lines(x, detail = FALSE))
+    verbatim_lines(scores_lazr_lines(x, detail = FALSE))
     scores_resolution_report(x)
     if (any(x$certified)) {
       cli::cli_text("Certified respondents were SCORED, not skipped, on a row that \\
@@ -1347,6 +1417,7 @@ summary.cier_scores <- function(object, ...) {
     }
     verbatim_lines(scores_pairing_lines(x, detail = TRUE))
     verbatim_lines(scores_mahalanobis_lines(x, detail = TRUE))
+    verbatim_lines(scores_lazr_lines(x, detail = TRUE))
     scores_resolution_report(x)
     n_cert <- colSums(x$certified)
     if (any(n_cert > 0L)) {
