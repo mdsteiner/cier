@@ -120,13 +120,21 @@ test_that("a curve rule always carries a declared grid, defaulted when unset", {
                class = "cier_error_input")
 })
 
-test_that("cier_cutoff refuses a method that is already an argument, or unknown", {
-  # `fixed` and `literal` are real resolution paths, but a spec form would be a second
-  # spelling of `frac` / `cutoff = <number>`.
-  expect_error(cier_cutoff("fixed"), class = "cier_error_input")
-  expect_error(cier_cutoff("literal"), class = "cier_error_input")
+test_that("cier_cutoff refuses an unknown method, and builds the conventional two", {
   expect_error(cier_cutoff("nope"), class = "cier_error_input")
   expect_error(cier_cutoff(1), class = "cier_error_input")
+  # Family 1 is buildable: current practice is the thing to beat, so a package that cannot
+  # cut with a published number cannot compare itself against one.
+  expect_s3_class(cier_cutoff("fixed", frac = 0.5), "cier_cutoff_spec")
+  expect_identical(cier_cutoff("literal", value = 12)$params$value, 12)
+  # A published number was calibrated on a whole survey or on a single scale, and applying
+  # it to the other is a different rule -- so the object it was calibrated on is part of
+  # the spec, and an object that is neither is a typed error.
+  expect_identical(cier_cutoff("fixed", frac = 0.5, unit = "scale")$params$unit, "scale")
+  expect_error(cier_cutoff("fixed", frac = 0.5, unit = "battery"),
+               class = "cier_error_input")
+  # `literal` states the threshold itself and there is no number cier could invent.
+  expect_error(cier_cutoff("literal"), class = "cier_error_input")
 })
 
 test_that("print names the method, what the level means, and the tie rule", {

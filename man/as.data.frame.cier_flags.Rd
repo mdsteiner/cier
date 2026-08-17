@@ -19,8 +19,13 @@ A data frame with \code{respondent}, \code{column}, \code{method}, \code{scale},
 Coerce flags to a data frame
 }
 \details{
-The long form -- one row per respondent per score column -- with the cut and the tail
-that produced each flag beside it. \code{flagged} is three-valued: \code{NA} marks a respondent
-the rule did not evaluate, and \code{status} says which of the two ways it happened
-(\code{"abstained"}, no score for this respondent; \code{"unresolved"}, no cutoff for this rule).
+The long form -- one row per respondent per \strong{fence} -- with the cut that produced each
+flag beside it. A one-sided index has one fence per score column, so that is one row per
+respondent per column; a two-sided index has two, and \code{tail} says which end each row is.
+\code{flagged} is three-valued: \code{NA} marks a respondent the rule did not evaluate, and
+\code{status} says which of the two ways it happened (\code{"abstained"}, no score for this
+respondent; \code{"unresolved"}, no cutoff for this fence).
+
+The per-column verdict a two-sided index's two fences fuse into is \verb{$flag}, and the tail
+that produced each of its positives is \verb{$tail}.
 }

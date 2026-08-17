@@ -26,7 +26,7 @@
       4 columns on 60 respondents; direction, scoring unit and item count in
       brackets.
         cier_longstring [upper, survey, 20 items]  60 / 60 scored  |  min 2 | Q1 2 | median 3 | Q3 4 | max 20
-        cier_irv [lower, survey, 20 items]  60 / 60 scored  |  min 0 | Q1 0.718 | median 1.04 | Q3 1.42 | max 2.04
+        cier_irv [both, survey, 20 items]  60 / 60 scored  |  min 0 | Q1 0.718 | median 1.04 | Q3 1.42 | max 2.04
         cier_person_total [lower, survey, 20 items]  59 / 60 scored  |  min -0.231 | Q1 0.194 | median 0.468 | Q3 0.73 | max 0.856
         cier_gnormed [upper, survey, 20 items]  60 / 60 scored  |  min 0.0203 | Q1 0.0985 | median 0.144 | Q3 0.22 | max 0.521
       Abstentions, by cause:
@@ -84,14 +84,14 @@
       -- cier scores (summary) -------------------------------------------------------
       24 columns on 40 respondents; direction, scoring unit and item count in
       brackets.
-        cier_irv@s02 [lower, scale, 2 items]  40 / 40 scored  |  min 0 | Q1 0 | median 0.707 | Q3 1.41 | max 2.83
-        cier_irv@s03 [lower, scale, 3 items]  40 / 40 scored  |  min 0 | Q1 0.894 | median 1.15 | Q3 1.53 | max 2.31
-        cier_irv@s04 [lower, scale, 4 items]  40 / 40 scored  |  min 0 | Q1 0.989 | median 1.29 | Q3 1.55 | max 1.91
-        cier_irv@s05 [lower, scale, 5 items]  40 / 40 scored  |  min 0.447 | Q1 1.07 | median 1.32 | Q3 1.64 | max 2
-        cier_irv@s08 [lower, scale, 8 items]  40 / 40 scored  |  min 0.916 | Q1 1.23 | median 1.46 | Q3 1.55 | max 1.85
-        cier_irv@s12 [lower, scale, 12 items]  40 / 40 scored  |  min 1.06 | Q1 1.34 | median 1.49 | Q3 1.6 | max 1.78
-        cier_irv@s20 [lower, scale, 20 items]  40 / 40 scored  |  min 1.2 | Q1 1.33 | median 1.42 | Q3 1.52 | max 1.73
-        cier_irv@s43 [lower, scale, 43 items]  40 / 40 scored  |  min 1.21 | Q1 1.36 | median 1.43 | Q3 1.49 | max 1.67
+        cier_irv@s02 [both, scale, 2 items]  40 / 40 scored  |  min 0 | Q1 0 | median 0.707 | Q3 1.41 | max 2.83
+        cier_irv@s03 [both, scale, 3 items]  40 / 40 scored  |  min 0 | Q1 0.894 | median 1.15 | Q3 1.53 | max 2.31
+        cier_irv@s04 [both, scale, 4 items]  40 / 40 scored  |  min 0 | Q1 0.989 | median 1.29 | Q3 1.55 | max 1.91
+        cier_irv@s05 [both, scale, 5 items]  40 / 40 scored  |  min 0.447 | Q1 1.07 | median 1.32 | Q3 1.64 | max 2
+        cier_irv@s08 [both, scale, 8 items]  40 / 40 scored  |  min 0.916 | Q1 1.23 | median 1.46 | Q3 1.55 | max 1.85
+        cier_irv@s12 [both, scale, 12 items]  40 / 40 scored  |  min 1.06 | Q1 1.34 | median 1.49 | Q3 1.6 | max 1.78
+        cier_irv@s20 [both, scale, 20 items]  40 / 40 scored  |  min 1.2 | Q1 1.33 | median 1.42 | Q3 1.52 | max 1.73
+        cier_irv@s43 [both, scale, 43 items]  40 / 40 scored  |  min 1.21 | Q1 1.36 | median 1.43 | Q3 1.49 | max 1.67
         cier_mahalanobis@s02 [upper, scale, 2 items]  40 / 40 scored  |  min 0.334 | Q1 0.888 | median 1.77 | Q3 2.63 | max 5.02
         cier_mahalanobis@s03 [upper, scale, 3 items]  40 / 40 scored  |  min 0.194 | Q1 2.03 | median 2.53 | Q3 3.82 | max 6.77
         cier_mahalanobis@s04 [upper, scale, 4 items]  40 / 40 scored  |  min 0.706 | Q1 2.6 | median 4.37 | Q3 4.93 | max 7.11

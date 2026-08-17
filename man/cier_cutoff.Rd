@@ -15,13 +15,15 @@ cier_cutoff(
 )
 }
 \arguments{
-\item{method}{Cutoff method: one of \code{"percentile"}, \code{"chisq"}, \code{"mc_null"},
-\code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"conformal"}, \code{"max_gap"}
+\item{method}{Cutoff method: one of \code{"percentile"}, \code{"fixed"}, \code{"literal"}, \code{"chisq"},
+\code{"mc_null"}, \code{"chord"}, \code{"kneedle"}, \code{"mad"}, \code{"adjbox"}, \code{"conformal"}, \code{"max_gap"}
 (see the table under \emph{Details}).}
 
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
 Accepted by \code{"percentile"} (\code{0.05} by default), and by no other method: it is the
-only rule here that cuts a budget rather than reading a level or a shape.}
+only rule here that cuts a budget rather than reading a level or a shape. On an index
+suspicious in both tails it is split in half between them, so the budget you set is
+the workload you get.}
 
 \item{alpha}{Calibrated level for a reference distribution, a number in \verb{(0, 1)}.
 Accepted by \code{"chisq"} (\code{0.001} by default), \code{"mc_null"} (\code{0.05}) and \code{"conformal"}
@@ -84,6 +86,14 @@ rather than an abstention, and cier warns and says how many scores the level nee
 \item \code{"max_gap"} takes \code{region}, the fraction of the sorted scores searched from the
 suspicious end (a number in \verb{(0, 1]}, \code{0.5} by default; \code{1} searches the whole
 distribution for the globally widest spacing).
+\item \code{"fixed"} and \code{"literal"} take \code{unit}, the object the published number was
+calibrated on: \code{"survey"} (default) or \code{"scale"}. It is recorded and reported, never
+enforced -- applying a survey-level number per scale is a decision you may want to
+make, and cier's part is to say that the result is a different rule from the
+published one. \code{"literal"} also takes \code{value}, the threshold itself in the score's
+own units, and cannot be built without it: there is no number cier could invent.
+\code{"fixed"}'s level is \code{frac}, and where you set none the index's own registered
+convention stands in.
 }}
 }
 \value{
@@ -104,6 +114,8 @@ a careful respondent would be surprising, and a chord knee cuts where the sorted
 scores bend.\tabular{lll}{
    \code{method} \tab cuts at \tab source \cr
    \code{"percentile"} \tab the \code{share} quantile of the observed scores \tab ranking convention \cr
+   \code{"fixed"} \tab \code{frac} times the item count, rounded up \tab the published number \cr
+   \code{"literal"} \tab the threshold you supply as \code{value} \tab the published number \cr
    \code{"chisq"} \tab the chi-square tail at \code{alpha}, \code{df} = items \tab Tabachnick & Fidell (2014) \cr
    \code{"mc_null"} \tab the \code{alpha} tail of a null simulated from your data \tab Niessen et al. (2016) \cr
    \code{"chord"} \tab the knee furthest below the chord of the score curve \tab Biemann et al. (2025) \cr
@@ -119,6 +131,17 @@ When to use which:
 \itemize{
 \item \code{"percentile"} -- the default, and the safe choice: you have a review budget
 ("we will inspect the worst 5\%") and want a rule that always produces a cutoff.
+\item \code{"fixed"} and \code{"literal"} -- the published number, verbatim, so your burden is
+comparable with the studies that used it. \code{"fixed"} states it as a fraction of the
+scoring unit's item count, rounded up to a whole item (a longest string over half the
+questionnaire); \code{"literal"} states it outright, in the score's own units, and cannot be
+built
+without a \code{value}. Both take a \code{unit}: a published number was calibrated on a whole
+survey or on a single scale, and applying it to the other is a different rule, so the
+object it was calibrated on travels with it and cier says so when the two differ.
+Neither has a two-sided form -- a published cut-off is a one-sided number and there
+is no principled way to invent its mirror -- so neither is offered on an index whose
+suspicious tail is both.
 \item \code{"chisq"} -- \link{cier_mahalanobis} only, the one index whose score has a real
 reference distribution.
 \item \code{"mc_null"} -- the person-fit indices (\link{cier_gnormed}, \link{cier_ht}), when the
@@ -149,9 +172,11 @@ measured against instead of being flagged wholesale, which is what a plain boxpl
 fence gets wrong on a right-skewed C/IER index. Needs the \strong{robustbase} package for
 the medcouple; without it installed the rule abstains rather than failing. Expect a
 narrow cut, or none: a fence that widens with the tail fires rarely on an index that
-has one, and at \code{k = 1.5} on the bundled \code{bfi_careless} battery it flags nobody at
-all on six of the eight indices that resolve (8.4\% on longstring, 0.3\% on
-Mahalanobis distance).
+has one, and at \code{k = 1.5} on the bundled \code{bfi_careless} battery it flags nobody at all
+on five of the eight indices whose fence resolves, and 8.4\%, 5.3\% and 0.3\% on the
+longest string, the autocorrelation and the Mahalanobis distance. On a \emph{bounded} index
+the same widening can carry the fence past what the score can reach, and cier then
+resolves no cutoff rather than reporting the zero it would have produced.
 \item \code{"conformal"} -- when you have a second, presumed-clean sample and want the flag rule
 to carry a stated error rate rather than a review budget. You pass that sample's
 scores as \code{calib}; the cutoff is one of their order statistics, chosen with a
@@ -201,6 +226,40 @@ every selector has: too few finite scores, scores that are all equal, a grid tha
 too few points, or a support too coarse for a shape rule (below) still leave both with
 no cutoff and every flag \code{NA}.
 
+Because \code{"chord"} cannot decline, what it has to say about whether there \emph{is} a break is
+in the number rather than in the decision: it reports its realised \strong{depth} -- how far
+the curve falls below the chord, in the normalised unit square, larger the sharper the
+bend -- beside the cutoff and the grid it was read off. A depth of \code{0} means the curve
+never falls below its chord at all (a straight line, or one bending the other way), and
+the cut is then the sample minimum and flags everybody. No
+threshold is registered on that depth, because the source paper supplies none and any
+number cier put there would be cier's own rather than a calibrated level. Read it as a
+description of \emph{this} curve's shape and not as a contamination score: which way the depth
+moves when careless respondents are added turns out to depend on the index, and on two of
+the seven this package will put a chord on it moves \emph{down}.
+
+\code{"kneedle"}'s sensitivity ships at Satopää et al.'s published default \code{S = 1}, used as
+published and not calibrated against anything here. \strong{At that default it declined on none
+of 360 clean simulated score vectors} -- the same rate as \code{"chord"}, which cannot
+decline at all. So the contrast the two are kept for is live in principle (on a straight
+line \code{"kneedle"} reports no knee and \code{"chord"} still returns its argmin) and was not live
+on clean data at applied sample sizes: what the two differed in there was \emph{where} they
+cut, at a median 8.0\% of the sample against \code{"chord"}'s 12.7\%. \code{S} has to be raised an
+order of magnitude before the decline appears at all -- no declines at \code{S} = 1, 2, 3 or
+5, two of 360 at \code{S} = 10, 12.8\% at \code{S} = 25 and 26.1\% at \code{S} = 50 -- which is worth
+knowing before treating a knee as evidence that a break exists.
+
+\strong{A cutoff outside the range the statistic can reach is an abstention, not a zero.}
+Some scores are bounded by arithmetic rather than by the data: a longest string cannot
+exceed the item count, IRV cannot exceed the variability the response scale allows, and
+a classical Mahalanobis distance obeys \eqn{(n-1)^2/n}. A published threshold longer
+than the questionnaire lands outside that range -- and so, less obviously, does a
+\emph{data-driven} fence, because a robust whisker widened by a skewed sample can pass the
+arithmetic maximum. Either way the rule flags nobody whatever the respondents answered,
+which is a property of the threshold and not a finding about the sample. cier therefore
+resolves no cutoff there, reports the realised multiple of the bound beside it, and
+leaves every flag \code{NA}.
+
 \strong{\code{"mad"} and \code{"adjbox"} are not one rule with a knob moved.} Each ships at its own
 paper's default (\code{z = 3.5}, \code{k = 1.5}); the two were never calibrated against each
 other, and on a \emph{clean} sample the share they flag differs by an order of magnitude --
@@ -213,12 +272,35 @@ a sensitivity check on the same one.
 \strong{What conformal guarantees, and what it does not.} The guarantee is
 \code{P(flag) <= alpha} for a respondent \emph{exchangeable with the calibration sample}. Read
 literally, that means \code{alpha} bounds how often conformal flags someone drawn from
-whatever \code{calib} actually is. If the calibration sample itself contains careless
-respondents, \code{alpha} bounds exceedance of that \strong{contaminated mixture}, and the
-false-positive rate among genuinely careful respondents drops \emph{below} \code{alpha} -- to
-about .023 at 5\% contamination and .003 at 20\%, measured. Conservative, but no longer
-the number you set: the guarantee is exact only on a calibration sample that is
-actually clean, and how clean yours is is not something the method can check.
+whatever \code{calib} actually is -- and in a screening problem the calibration sample is
+usually drawn from the same data being screened, so it is the \strong{contaminated mixture}
+the level holds against, not the careful respondents the phrase "false positive"
+suggests.
+
+Measured at \code{alpha = 0.05} on simulated data, the rate against the mixture stays near
+the level it was set at (.044 clean, .044 at 5\% and 10\% contamination, .037 at 20\%),
+while the rate among the \emph{genuinely careful} falls away beneath it: .044, .032, .023,
+.013 at 0\%, 5\%, 10\% and 20\%. Conservative, then -- but no longer the number you set, and
+not one number either: at 20\% contamination it ran from .001 to .058 across six index
+and tail combinations in the same design, because how far the level drifts depends on
+how well that index separates careless respondents from careful ones. The guarantee is
+exact only on a calibration sample that is actually clean, and how clean yours is is not
+something the method can check.
+
+A calibration sample drawn from \emph{clean} data behaves the other way round, and this is
+the trade to see: the rate among careful respondents then holds near \code{alpha} (.044 to
+.041 across the same range) while the rate against the screened sample as a whole climbs
+with contamination (.045 to .092), which is what a flag rate tracking the sample's
+quality looks like.
+
+One more way exchangeability breaks, and it needs no contamination at all: an index that
+estimates its reference \emph{from the sample} -- item means, a centroid, an item-popularity
+ordering -- gives a respondent a different score depending on which block they were
+scored in. Score the calibration and screening halves separately and the two sets of
+scores are no longer exchangeable, whatever the respondents did. Measured on clean data
+at \code{alpha = 0.05}, \link{cier_person_total} came out at .058 that way and at .049 when the
+halves were scored together and split afterwards; \link{cier_mahalanobis} held the level under
+both. Score the two halves in one call and split them afterwards where you can.
 
 One further thing a careful reader should know: \code{"conformal"} at \code{alpha} and
 \code{"percentile"} at \code{share = alpha} are near-identical estimators on a continuous score:
@@ -243,10 +325,17 @@ direction it is defined for -- \code{"chord"} and \code{"kneedle"} cut an upper 
 and the rest either. \code{"conformal"} also cuts
 either tail of any index, but \strong{one index per spec}: its \code{calib} scores are on that
 index's scale, so a conformal spec cannot cut a whole battery and belongs on a
-single index. \code{"chisq"}
-and \code{"mc_null"} need data only their own index has (the degrees of freedom, the scored
-response block), so they are accepted only by the indices that own them. Anything else
-is a typed error naming what the index can cut with.
+single index. \code{"literal"} cuts any index too, since a threshold you supply reads no
+data at all. \code{"chisq"}, \code{"fixed"}
+and \code{"mc_null"} need data only their own index has (the degrees of freedom, the item
+count, the scored response block), so they are accepted only by the indices that own
+them. Anything else is a typed error naming what the index can cut with.
+
+An index suspicious in \strong{both} tails (\link{cier_irv}) narrows that further: it admits only
+the rules with a defined two-sided form -- \code{"percentile"}, \code{"mad"}, \code{"adjbox"} and
+\code{"max_gap"} -- and cuts each of them once per tail, splitting a review budget in half
+between the two. Naming a one-sided rule there is a typed error rather than a cut that
+quietly leaves one end unevaluated.
 
 \strong{A rule that reads a shape needs a score with a shape to read.} \code{"chord"},
 \code{"kneedle"} and \code{"max_gap"}
@@ -276,6 +365,13 @@ asked of it (see \emph{What conformal guarantees} above).
 \examples{
 # A wider review budget.
 cier_cutoff("percentile", share = 0.10)
+
+# The published number, verbatim, carrying the object it was calibrated on: a longest
+# string over half the questionnaire, calibrated on whole surveys.
+cier_cutoff("fixed", frac = 0.5, unit = "survey")
+
+# Or the number itself, in the score's own units.
+cier_cutoff("literal", value = 12)
 
 # The chord knee -- let the data place the cut -- and the same knee read off the
 # distinct scores instead of all of them. The grid is part of the rule, and the

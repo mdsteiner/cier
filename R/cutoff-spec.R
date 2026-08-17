@@ -149,6 +149,17 @@ check_cutoff_params <- function(row, params, call) {
     # A fraction of the sorted scores. 1 searches the whole distribution, which is a
     # legitimate ask; 0 would search nothing.
     max_gap = check_param(params, "region", check_fraction, call = call),
+    # The object the published number was calibrated on. A whole survey and a single scale
+    # are different objects, so a threshold applied to the other one is a different rule
+    # and the record says so.
+    fixed = check_param(params, "unit", check_choice, cier_score_resolutions(),
+                        call = call),
+    literal = {
+      # The threshold itself, in the score's own units, so any finite number is a
+      # legitimate one -- a signed consistency index is cut at a negative value.
+      check_param(params, "value", check_number, call = call)
+      check_param(params, "unit", check_choice, cier_score_resolutions(), call = call)
+    },
     # A count of respondents, so at least one -- a search cap of zero is a rule that
     # cannot flag anybody.
     # switch must stay exhaustive over the selectors declaring `params`; falling through
@@ -251,6 +262,8 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' | `method` | cuts at | source |
 #' |---|---|---|
 #' | `"percentile"` | the `share` quantile of the observed scores | ranking convention |
+#' | `"fixed"` | `frac` times the item count, rounded up | the published number |
+#' | `"literal"` | the threshold you supply as `value` | the published number |
 #' | `"chisq"` | the chi-square tail at `alpha`, `df` = items | Tabachnick & Fidell (2014) |
 #' | `"mc_null"` | the `alpha` tail of a null simulated from your data | Niessen et al. (2016) |
 #' | `"chord"` | the knee furthest below the chord of the score curve | Biemann et al. (2025) |
@@ -264,6 +277,17 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'
 #' - `"percentile"` -- the default, and the safe choice: you have a review budget
 #'   ("we will inspect the worst 5%") and want a rule that always produces a cutoff.
+#' - `"fixed"` and `"literal"` -- the published number, verbatim, so your burden is
+#'   comparable with the studies that used it. `"fixed"` states it as a fraction of the
+#'   scoring unit's item count, rounded up to a whole item (a longest string over half the
+#'   questionnaire); `"literal"` states it outright, in the score's own units, and cannot be
+#'   built
+#'   without a `value`. Both take a `unit`: a published number was calibrated on a whole
+#'   survey or on a single scale, and applying it to the other is a different rule, so the
+#'   object it was calibrated on travels with it and cier says so when the two differ.
+#'   Neither has a two-sided form -- a published cut-off is a one-sided number and there
+#'   is no principled way to invent its mirror -- so neither is offered on an index whose
+#'   suspicious tail is both.
 #' - `"chisq"` -- [cier_mahalanobis] only, the one index whose score has a real
 #'   reference distribution.
 #' - `"mc_null"` -- the person-fit indices ([cier_gnormed], [cier_ht]), when the
@@ -295,9 +319,11 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   fence gets wrong on a right-skewed C/IER index. Needs the **robustbase** package for
 #'   the medcouple; without it installed the rule abstains rather than failing. Expect a
 #'   narrow cut, or none: a fence that widens with the tail fires rarely on an index that
-#'   has one, and at `k = 1.5` on the bundled `bfi_careless` battery it flags nobody at
-#'   all on six of the eight indices that resolve (8.4% on longstring, 0.3% on
-#'   Mahalanobis distance).
+#'   has one, and at `k = 1.5` on the bundled `bfi_careless` battery it flags nobody at all
+#'   on five of the eight indices whose fence resolves, and 8.4%, 5.3% and 0.3% on the
+#'   longest string, the autocorrelation and the Mahalanobis distance. On a *bounded* index
+#'   the same widening can carry the fence past what the score can reach, and cier then
+#'   resolves no cutoff rather than reporting the zero it would have produced.
 #' - `"conformal"` -- when you have a second, presumed-clean sample and want the flag rule
 #'   to carry a stated error rate rather than a review budget. You pass that sample's
 #'   scores as `calib`; the cutoff is one of their order statistics, chosen with a
@@ -346,6 +372,40 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' too few points, or a support too coarse for a shape rule (below) still leave both with
 #' no cutoff and every flag `NA`.
 #'
+#' Because `"chord"` cannot decline, what it has to say about whether there *is* a break is
+#' in the number rather than in the decision: it reports its realised **depth** -- how far
+#' the curve falls below the chord, in the normalised unit square, larger the sharper the
+#' bend -- beside the cutoff and the grid it was read off. A depth of `0` means the curve
+#' never falls below its chord at all (a straight line, or one bending the other way), and
+#' the cut is then the sample minimum and flags everybody. No
+#' threshold is registered on that depth, because the source paper supplies none and any
+#' number cier put there would be cier's own rather than a calibrated level. Read it as a
+#' description of *this* curve's shape and not as a contamination score: which way the depth
+#' moves when careless respondents are added turns out to depend on the index, and on two of
+#' the seven this package will put a chord on it moves *down*.
+#'
+#' `"kneedle"`'s sensitivity ships at Satopää et al.'s published default `S = 1`, used as
+#' published and not calibrated against anything here. **At that default it declined on none
+#' of 360 clean simulated score vectors** -- the same rate as `"chord"`, which cannot
+#' decline at all. So the contrast the two are kept for is live in principle (on a straight
+#' line `"kneedle"` reports no knee and `"chord"` still returns its argmin) and was not live
+#' on clean data at applied sample sizes: what the two differed in there was *where* they
+#' cut, at a median 8.0% of the sample against `"chord"`'s 12.7%. `S` has to be raised an
+#' order of magnitude before the decline appears at all -- no declines at `S` = 1, 2, 3 or
+#' 5, two of 360 at `S` = 10, 12.8% at `S` = 25 and 26.1% at `S` = 50 -- which is worth
+#' knowing before treating a knee as evidence that a break exists.
+#'
+#' **A cutoff outside the range the statistic can reach is an abstention, not a zero.**
+#' Some scores are bounded by arithmetic rather than by the data: a longest string cannot
+#' exceed the item count, IRV cannot exceed the variability the response scale allows, and
+#' a classical Mahalanobis distance obeys \eqn{(n-1)^2/n}. A published threshold longer
+#' than the questionnaire lands outside that range -- and so, less obviously, does a
+#' *data-driven* fence, because a robust whisker widened by a skewed sample can pass the
+#' arithmetic maximum. Either way the rule flags nobody whatever the respondents answered,
+#' which is a property of the threshold and not a finding about the sample. cier therefore
+#' resolves no cutoff there, reports the realised multiple of the bound beside it, and
+#' leaves every flag `NA`.
+#'
 #' **`"mad"` and `"adjbox"` are not one rule with a knob moved.** Each ships at its own
 #' paper's default (`z = 3.5`, `k = 1.5`); the two were never calibrated against each
 #' other, and on a *clean* sample the share they flag differs by an order of magnitude --
@@ -358,12 +418,35 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' **What conformal guarantees, and what it does not.** The guarantee is
 #' `P(flag) <= alpha` for a respondent *exchangeable with the calibration sample*. Read
 #' literally, that means `alpha` bounds how often conformal flags someone drawn from
-#' whatever `calib` actually is. If the calibration sample itself contains careless
-#' respondents, `alpha` bounds exceedance of that **contaminated mixture**, and the
-#' false-positive rate among genuinely careful respondents drops *below* `alpha` -- to
-#' about .023 at 5% contamination and .003 at 20%, measured. Conservative, but no longer
-#' the number you set: the guarantee is exact only on a calibration sample that is
-#' actually clean, and how clean yours is is not something the method can check.
+#' whatever `calib` actually is -- and in a screening problem the calibration sample is
+#' usually drawn from the same data being screened, so it is the **contaminated mixture**
+#' the level holds against, not the careful respondents the phrase "false positive"
+#' suggests.
+#'
+#' Measured at `alpha = 0.05` on simulated data, the rate against the mixture stays near
+#' the level it was set at (.044 clean, .044 at 5% and 10% contamination, .037 at 20%),
+#' while the rate among the *genuinely careful* falls away beneath it: .044, .032, .023,
+#' .013 at 0%, 5%, 10% and 20%. Conservative, then -- but no longer the number you set, and
+#' not one number either: at 20% contamination it ran from .001 to .058 across six index
+#' and tail combinations in the same design, because how far the level drifts depends on
+#' how well that index separates careless respondents from careful ones. The guarantee is
+#' exact only on a calibration sample that is actually clean, and how clean yours is is not
+#' something the method can check.
+#'
+#' A calibration sample drawn from *clean* data behaves the other way round, and this is
+#' the trade to see: the rate among careful respondents then holds near `alpha` (.044 to
+#' .041 across the same range) while the rate against the screened sample as a whole climbs
+#' with contamination (.045 to .092), which is what a flag rate tracking the sample's
+#' quality looks like.
+#'
+#' One more way exchangeability breaks, and it needs no contamination at all: an index that
+#' estimates its reference *from the sample* -- item means, a centroid, an item-popularity
+#' ordering -- gives a respondent a different score depending on which block they were
+#' scored in. Score the calibration and screening halves separately and the two sets of
+#' scores are no longer exchangeable, whatever the respondents did. Measured on clean data
+#' at `alpha = 0.05`, [cier_person_total] came out at .058 that way and at .049 when the
+#' halves were scored together and split afterwards; [cier_mahalanobis] held the level under
+#' both. Score the two halves in one call and split them afterwards where you can.
 #'
 #' One further thing a careful reader should know: `"conformal"` at `alpha` and
 #' `"percentile"` at `share = alpha` are near-identical estimators on a continuous score:
@@ -388,10 +471,17 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' and the rest either. `"conformal"` also cuts
 #' either tail of any index, but **one index per spec**: its `calib` scores are on that
 #' index's scale, so a conformal spec cannot cut a whole battery and belongs on a
-#' single index. `"chisq"`
-#' and `"mc_null"` need data only their own index has (the degrees of freedom, the scored
-#' response block), so they are accepted only by the indices that own them. Anything else
-#' is a typed error naming what the index can cut with.
+#' single index. `"literal"` cuts any index too, since a threshold you supply reads no
+#' data at all. `"chisq"`, `"fixed"`
+#' and `"mc_null"` need data only their own index has (the degrees of freedom, the item
+#' count, the scored response block), so they are accepted only by the indices that own
+#' them. Anything else is a typed error naming what the index can cut with.
+#'
+#' An index suspicious in **both** tails ([cier_irv]) narrows that further: it admits only
+#' the rules with a defined two-sided form -- `"percentile"`, `"mad"`, `"adjbox"` and
+#' `"max_gap"` -- and cuts each of them once per tail, splitting a review budget in half
+#' between the two. Naming a one-sided rule there is a typed error rather than a cut that
+#' quietly leaves one end unevaluated.
 #'
 #' **A rule that reads a shape needs a score with a shape to read.** `"chord"`,
 #' `"kneedle"` and `"max_gap"`
@@ -418,12 +508,14 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' **A literal threshold needs no spec.** Pass the number itself
 #' (`cutoff = 3`), and `cutoff = "none"` for scores with no cutoff at all.
 #'
-#' @param method Cutoff method: one of `"percentile"`, `"chisq"`, `"mc_null"`,
-#'   `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"conformal"`, `"max_gap"`
+#' @param method Cutoff method: one of `"percentile"`, `"fixed"`, `"literal"`, `"chisq"`,
+#'   `"mc_null"`, `"chord"`, `"kneedle"`, `"mad"`, `"adjbox"`, `"conformal"`, `"max_gap"`
 #'   (see the table under *Details*).
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` (`0.05` by default), and by no other method: it is the
-#'   only rule here that cuts a budget rather than reading a level or a shape.
+#'   only rule here that cuts a budget rather than reading a level or a shape. On an index
+#'   suspicious in both tails it is split in half between them, so the budget you set is
+#'   the workload you get.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
 #'   Accepted by `"chisq"` (`0.001` by default), `"mc_null"` (`0.05`) and `"conformal"`
 #'   (`0.05`).
@@ -481,6 +573,14 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   - `"max_gap"` takes `region`, the fraction of the sorted scores searched from the
 #'     suspicious end (a number in `(0, 1]`, `0.5` by default; `1` searches the whole
 #'     distribution for the globally widest spacing).
+#'   - `"fixed"` and `"literal"` take `unit`, the object the published number was
+#'     calibrated on: `"survey"` (default) or `"scale"`. It is recorded and reported, never
+#'     enforced -- applying a survey-level number per scale is a decision you may want to
+#'     make, and cier's part is to say that the result is a different rule from the
+#'     published one. `"literal"` also takes `value`, the threshold itself in the score's
+#'     own units, and cannot be built without it: there is no number cier could invent.
+#'     `"fixed"`'s level is `frac`, and where you set none the index's own registered
+#'     convention stands in.
 #'
 #' @return A `cier_cutoff_spec`. Pass it to [cier_find_cutoff()] as a rule to cut by;
 #'   `print()` describes it.
@@ -525,6 +625,13 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' @examples
 #' # A wider review budget.
 #' cier_cutoff("percentile", share = 0.10)
+#'
+#' # The published number, verbatim, carrying the object it was calibrated on: a longest
+#' # string over half the questionnaire, calibrated on whole surveys.
+#' cier_cutoff("fixed", frac = 0.5, unit = "survey")
+#'
+#' # Or the number itself, in the score's own units.
+#' cier_cutoff("literal", value = 12)
 #'
 #' # The chord knee -- let the data place the cut -- and the same knee read off the
 #' # distinct scores instead of all of them. The grid is part of the rule, and the
@@ -595,7 +702,7 @@ cutoff_spec_headline <- function(method) {
     adjbox          = "a boxplot whisker whose length is scaled by the sample's skew",
     conformal       = "an order statistic of a clean reference sample, rank-corrected",
     max_gap         = "the midpoint of the widest spacing in the tail of the scores",
-    literal         = "the threshold you supplied",
+    literal         = "the threshold you supplied, in the score's own units",
     # switch must stay exhaustive over cier_cutoff_methods(); fail loudly.
     cier_abort(
       "cier_error_state",
@@ -607,6 +714,10 @@ cutoff_spec_headline <- function(method) {
 
 # What the spec's level means, spelt out so `share` is never read as an error rate.
 cutoff_spec_rate_line <- function(x) {
+  if (identical(x$method, "literal")) {
+    return(sprintf("Level: none -- the cutoff is %s, the number you supplied.",
+                   format(x$params$value)))
+  }
   if (is.na(x$rate_arg) || is.na(x$rate)) {
     # What such a rule DOES read is already on the headline line above -- a curve's
     # shape, a robust scale -- so this only has to say there is no level to set.

@@ -24,6 +24,57 @@ fl_cuts <- function(scores, ...) {
   suppressWarnings(cier_find_cutoff(scores, method = "percentile", ...))
 }
 
+# ---- the contrast that justifies a two-sided index at all --------------------
+
+test_that("IRV catches alternating ENDPOINTS above and alternating ADJACENT below", {
+  # THE WHOLE CASE FOR REGISTERING IRV TWO-SIDED, on constructed rows so it is arithmetic
+  # rather than a property of a fixture. Endpoint alternation (1, k, 1, k, ...) has the
+  # largest within-person SD a bounded row can have; adjacent alternation (3, 4, 3, 4, ...)
+  # has one BELOW a typical respondent's, because a real trait profile varies by more than
+  # one category. A one-sided IRV is blind to one of those two by construction, and they are
+  # different careless mechanisms.
+  k <- 5L
+  j <- 20L
+  careful <- withr::with_seed(20260817L, {
+    t(vapply(seq_len(60L), function(i) {
+      pmin(pmax(round(stats::rnorm(j, mean = 3, sd = 1.1)), 1L), k)
+    }, numeric(j)))
+  })
+  endpoints <- matrix(rep(c(1L, k), length.out = j), nrow = 2L, ncol = j, byrow = TRUE)
+  adjacent <- matrix(rep(c(3L, 4L), length.out = j), nrow = 2L, ncol = j, byrow = TRUE)
+  responses <- rbind(careful, endpoints, adjacent)
+  colnames(responses) <- paste0("i", seq_len(j))
+  items <- data.frame(scale = rep(c("a", "b"), each = j / 2L),
+                      reverse_keyed = FALSE, max = k, stringsAsFactors = FALSE)
+  at_endpoints <- nrow(careful) + seq_len(2L)
+  at_adjacent <- nrow(careful) + 2L + seq_len(2L)
+
+  scores <- suppressWarnings(cier_score(responses, items, methods = "cier_irv"))
+  irv <- scores$value[, "cier_irv"]
+  # The two mechanisms sit on OPPOSITE sides of the careful bulk, which is the premise.
+  expect_true(all(irv[at_endpoints] > max(irv[seq_len(nrow(careful))])))
+  expect_true(all(irv[at_adjacent] < min(irv[seq_len(nrow(careful))])))
+
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile", share = 0.10))
+  expect_setequal(cuts$cutoffs$direction, c("upper", "lower"))
+  flags <- cier_flag(scores, cuts, kappa = 1L)
+  # BOTH mechanisms are flagged, and the record says which end caught each -- which is the
+  # part a one-sided rule cannot report even when it happens to catch one of them.
+  expect_true(all(flags$flag[at_endpoints, "cier_irv"]))
+  expect_true(all(flags$flag[at_adjacent, "cier_irv"]))
+  expect_identical(unname(flags$tail[at_endpoints, "cier_irv"]), rep("upper", 2L))
+  expect_identical(unname(flags$tail[at_adjacent, "cier_irv"]), rep("lower", 2L))
+
+  # And a one-sided cut on the same scores catches one of them and clears the other, so
+  # the two-sided registration is what the second mechanism costs.
+  upper_only <- suppressWarnings(
+    cier_find_cutoff(irv, method = "percentile", share = 0.10, direction = "upper")
+  )
+  one_sided <- apply_flag(irv, upper_only$cutoffs$cutoff[[1L]], "upper")
+  expect_true(all(one_sided[at_endpoints]))
+  expect_false(any(one_sided[at_adjacent]))
+})
+
 # ---- the flag table ----------------------------------------------------------
 
 test_that("a flag is three-valued, and neither NA is a FALSE", {
@@ -31,13 +82,16 @@ test_that("a flag is three-valued, and neither NA is a FALSE", {
   cuts <- fl_cuts(scores)
   flags <- cier_flag(scores, cuts)
   expect_true(is.logical(flags$flag))
-  expect_identical(colnames(flags$flag), cuts$cutoffs$column)
+  # One column per SCORE COLUMN, however many tails it was cut at.
+  expect_identical(colnames(flags$flag), unique(cuts$cutoffs$column))
   for (j in seq_len(ncol(flags$flag))) {
-    values <- scores$value[, colnames(flags$flag)[[j]]]
+    column <- colnames(flags$flag)[[j]]
+    values <- scores$value[, column]
+    resolved <- all(!is.na(cuts$cutoffs$cutoff[cuts$cutoffs$column == column]))
     # A respondent the index abstained on was not evaluated, so the cell is NA. FALSE
     # there would say the rule looked at them and cleared them.
-    expect_identical(is.na(flags$flag[, j]) & !is.na(cuts$cutoffs$cutoff[[j]]),
-                     unname(is.na(values)), info = colnames(flags$flag)[[j]])
+    expect_identical(is.na(flags$flag[, j]) & resolved, unname(is.na(values)),
+                     info = column)
   }
 })
 
@@ -292,13 +346,23 @@ test_that("which component supplied each flag is recorded", {
     g <- flags$components$component[[i]]
     expect_identical(flags$components$n_positive[[i]],
                      sum(flags$votes[, g], na.rm = TRUE))
+    # Distinct score columns, not fences: a two-sided index contributes one column to a
+    # component whichever of its ends flagged.
     expect_identical(flags$components$n_columns[[i]],
-                     sum(flags$columns$component == g))
+                     length(unique(flags$columns$column[flags$columns$component == g])))
   }
+  # The long form is one row per respondent per FENCE, which is one per score column on a
+  # one-sided index and two on a two-sided one.
   long <- as.data.frame(flags)
-  expect_identical(nrow(long), nrow(flags$flag) * ncol(flags$flag))
+  expect_identical(nrow(long), nrow(flags$flag) * nrow(flags$columns))
   expect_setequal(unique(long$status), c("flagged", "cleared"))
   expect_true(all(long$tail %in% cier_flag_directions()))
+  # WHICH TAIL PRODUCED EACH FLAG is on the record, and only where one did.
+  expect_identical(dim(flags$tail), dim(flags$flag))
+  expect_true(all(is.na(flags$tail) | flags$tail %in% cier_flag_directions()))
+  fired <- matrix(flags$flag %in% TRUE, nrow = nrow(flags$flag),
+                  dimnames = dimnames(flags$flag))
+  expect_identical(!is.na(flags$tail), fired)
 })
 
 test_that("cier_flagged_cases returns the respondents the rule flagged, and no others", {

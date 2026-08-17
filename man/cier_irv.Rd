@@ -6,13 +6,32 @@
 \description{
 The sample standard deviation of a respondent's answers across items (Marjanovic,
 Holden, Struthers, Cribbie & Greenglass, 2015), computed over the raw response row with
-no scale blocking. Low variability flags carelessness, so the suspicious tail is the
-lower one.
+no scale blocking. \strong{Both tails are suspicious}, and it is the only index in the
+package for which that is true.
 }
 \details{
+\strong{Why two tails.} Straightlining and adjacent alternation (3, 4, 3, 4, ...) compress a
+row's variability \emph{below} a real respondent's, because a genuine trait profile varies by
+more than one category. Endpoint alternation (1, 5, 1, 5, ...) and extreme random
+responding inflate it \emph{above}. Those are different careless behaviours, and whichever
+single tail were registered the index would be blind to one of them by construction. So
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}} resolves one cutoff per tail -- half a review budget in each -- and
+\code{\link[=cier_flag]{cier_flag()}} records which tail produced each flag in \verb{$tail}.
+
+It also means the rules that can cut this index are the ones with a defined two-sided
+form: \code{"percentile"}, \code{"mad"}, \code{"adjbox"} and \code{"max_gap"}. A conventional threshold is a
+one-sided published number with no principled mirror, and \code{"chord"} / \code{"kneedle"} read
+the bend in the direction the sorted curve rises, so neither is offered here.
+
 Blank items are dropped. A respondent with fewer than two answered items has no defined
 standard deviation and abstains; a constant respondent with at least two items scores
 \code{0}.
+
+\strong{The score is bounded}, by the response range and by how many items the shortest row
+answered, and the bound is reported with the scores. It matters because a robust fence
+at its own paper's default width routinely lands \emph{outside} it -- above the largest
+variability the scale allows, or below zero -- where it would flag nobody whatever the
+respondents did. cier abstains there rather than reporting that zero as a finding.
 
 On a battery mixing response widths the row mean sits between the blocks, so every
 respondent picks up the level gap as variability -- score homogeneous subsets
@@ -20,13 +39,18 @@ separately there.
 }
 \section{What this catches}{
 
-Straightlining and midpoint responding, which compress the response range.
+In the lower tail, straightlining and midpoint responding, which compress the response
+range, and adjacent alternation, whose variability sits below a careful respondent's. In
+the upper tail, endpoint alternation and random responding confined to the extreme
+categories, both of which inflate it.
 }
 
 \section{What this misses}{
 
-Random responding, which inflates variability rather than compressing it, and
-marginal-preserving random responding with ordinary variance.
+Uniform random responding, whose variability lands inside the careful bulk unless it is
+confined to the extremes; marginal-preserving random responding with ordinary variance;
+and the staircase, which walks the categories one step at a time and so has a perfectly
+ordinary within-person SD. All three sit between the two tails.
 }
 
 \references{

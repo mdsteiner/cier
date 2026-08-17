@@ -10,8 +10,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 71 cells over 11 indices.
-        11 eligible, 8 ruled out, 52 undecided.
+      Cutoff rules over the whole instrument (index x selector): 81 cells over 11 indices.
+        21 eligible, 9 ruled out, 51 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 120 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -24,8 +24,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (144 more cells, over 6 indices x 4 scales): 32 eligible, 0 ruled
-        out, 112 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (160 more cells, over 6 indices x 4 scales): 52 eligible, 0 ruled
+        out, 108 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
@@ -85,16 +85,16 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
-        15 eligible, 0 ruled out, 64 undecided.
+      Cutoff rules over the whole instrument (index x selector): 90 cells over 12 indices.
+        27 eligible, 0 ruled out, 63 undecided.
         Undecided: two of the four structural rules read the scores, and nothing has
           been scored yet. Score them and hand the values back as `scores`.
         Undecided: `conformal`, permanently. Its rule asks whether YOUR calibration
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (220 more cells, over 7 indices x 5 scales): 50 eligible, 0 ruled
-        out, 170 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (245 more cells, over 7 indices x 5 scales): 80 eligible, 0 ruled
+        out, 165 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
       
@@ -145,8 +145,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 58 cells over 9 indices.
-        10 eligible, 8 ruled out, 40 undecided.
+      Cutoff rules over the whole instrument (index x selector): 65 cells over 9 indices.
+        17 eligible, 9 ruled out, 39 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 120 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -159,8 +159,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (220 more cells, over 7 indices x 5 scales): 50 eligible, 0 ruled
-        out, 170 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (245 more cells, over 7 indices x 5 scales): 80 eligible, 0 ruled
+        out, 165 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
@@ -197,8 +197,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 51 cells over 8 indices.
-        7 eligible, 8 ruled out, 36 undecided.
+      Cutoff rules over the whole instrument (index x selector): 58 cells over 8 indices.
+        14 eligible, 9 ruled out, 35 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 120 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -246,8 +246,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
-        13 eligible, 8 ruled out, 58 undecided.
+      Cutoff rules over the whole instrument (index x selector): 90 cells over 12 indices.
+        24 eligible, 9 ruled out, 57 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 30 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -260,8 +260,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (220 more cells, over 7 indices x 5 scales): 40 eligible, 40 ruled
-        out, 140 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (245 more cells, over 7 indices x 5 scales): 65 eligible, 45 ruled
+        out, 135 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis: ruled out on 5 of 5 scales (singular_or_illconditioned).
@@ -317,8 +317,8 @@
         Fix the `items` frame before scoring: an index blocked by metadata raises a
           typed error rather than being skipped.
       
-      Cutoff rules over the whole instrument (index x selector): 51 cells over 8 indices.
-        7 eligible, 8 ruled out, 36 undecided.
+      Cutoff rules over the whole instrument (index x selector): 58 cells over 8 indices.
+        14 eligible, 9 ruled out, 35 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 30 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by

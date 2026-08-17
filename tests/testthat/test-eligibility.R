@@ -133,6 +133,28 @@ test_that("R-SUPPORT's two clauses bind at exactly 20 distinct and exactly 10 ab
   expect_false(support_resolution(as.numeric(1:90))$eligible)
 })
 
+test_that("the distinct-value clause is an admissibility clause the selector declares", {
+  # Registered rather than left implicit inside R-SUPPORT's predicate, because that clause
+  # is what decides whether a shape rule EXISTS as a cell -- and on a MAXIMUM statistic the
+  # verdict is n-dependent, so which number was applied has to be traceable to the row that
+  # asked for it.
+  specs <- cier_cutoff_specs()
+  carries <- vapply(strsplit(specs$eligibility, ";", fixed = TRUE),
+                    function(s) "R-SUPPORT" %in% s, logical(1L))
+  expect_identical(!is.na(specs$min_distinct), carries)
+  expect_setequal(specs$method[carries], c("chord", "kneedle", "max_gap"))
+  expect_true(all(specs$min_distinct[carries] ==
+                    cier_support_floors()[["distinct"]]))
+  # The cut reads the floor off the row, so a rule declaring a different one would be held
+  # to that one and not to the shared constant.
+  coarse <- as.numeric(rep(1:15, each = 20L))
+  expect_false(support_resolution(coarse, min_distinct = 20L)$eligible)
+  expect_true(support_resolution(coarse, min_distinct = 15L)$eligible)
+  # And a selector with no such clause is not asked: a percentile is a rank and is defined
+  # on any support, which is exactly why it survives where a shape rule does not.
+  expect_identical(specs$min_distinct[specs$method == "percentile"], NA_integer_)
+})
+
 test_that("R-SCALE is exactly MAD > 0, and is weaker than a zero-IQR test", {
   expect_false(scale_nondegeneracy(rep(2, 40L))$eligible)
   expect_false(scale_nondegeneracy(c(rep(3, 30L), 1, 2, 9, 10))$eligible)

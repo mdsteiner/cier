@@ -24,10 +24,11 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   finite <- values[is.finite(values)]
   n_used <- length(finite)
   result <- function(status, cutoff = NA_real_, mc = NA_real_, q1 = NA_real_,
-                     q3 = NA_real_, iqr = NA_real_) {
+                     q3 = NA_real_, iqr = NA_real_, lower = NA_real_,
+                     upper = NA_real_) {
     list(cutoff = cutoff, status = status,
          diagnostics = list(n_used = n_used, k = k, mc = mc, q1 = q1, q3 = q3,
-                            iqr = iqr))
+                            iqr = iqr, fence_lower = lower, fence_upper = upper))
   }
   # A populated five-number summary and a defined medcouple both need five points; below
   # that the fence has no content to adjust.
@@ -50,6 +51,10 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   # with the MAD at zero but the hinges apart the medcouple SATURATES at |mc| = 1, and
   # exp(3) then throws the whisker far past any observed score. On
   # c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) the fence lands at 80.8 where the maximum is 12.
+  #
+  # IT CATCHES THAT CORNER AND NOT SATURATION ITSELF: a saturated medcouple with a non-zero
+  # MAD passes here and still inflates the whisker by exp(3), which is 20-fold at mc = 1.
+  # The cut is withdrawn one layer up instead, where the score's attainable range is known.
   if (!isTRUE(scale_nondegeneracy(finite)$eligible)) {
     return(result("zero_scale", q1 = q1, q3 = q3, iqr = iqr))
   }
@@ -60,15 +65,19 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   # explicitly silences mc()'s one-time start-up message, which a pure kernel must not emit.
   # doReflect stays at its native length-based default.
   mc <- suppressWarnings(robustbase::mc(finite, doScale = FALSE))
+  # BOTH FENCES FROM ONE CALL, so a cut at either end reports the one it did not take --
+  # which is what tells a reader whether the pair is symmetric or whether the skew
+  # correction moved one end a long way. The cutting verb still resolves once per tail, so
+  # a two-sided column pays for two medcouples; taking that saving means hoisting the
+  # resolution out of the per-tail loop, which the kernel is shaped for and the verb is not.
+  #
   # The exponents are asymmetric in the paper and are not interchangeable: on a
   # right-skewed sample (mc > 0) the upper whisker lengthens by exp(3 mc) while the lower
   # shortens by exp(-4 mc), and the pairing swaps below zero.
-  cutoff <- if (identical(direction, "upper")) {
-    q3 + k * exp(if (mc >= 0) 3 * mc else 4 * mc) * iqr
-  } else {
-    q1 - k * exp(if (mc >= 0) -4 * mc else -3 * mc) * iqr
-  }
-  result("ok", cutoff = cutoff, mc = mc, q1 = q1, q3 = q3, iqr = iqr)
+  upper <- q3 + k * exp(if (mc >= 0) 3 * mc else 4 * mc) * iqr
+  lower <- q1 - k * exp(if (mc >= 0) -4 * mc else -3 * mc) * iqr
+  result("ok", cutoff = if (identical(direction, "upper")) upper else lower,
+         mc = mc, q1 = q1, q3 = q3, iqr = iqr, lower = lower, upper = upper)
 }
 
 # Why an abstaining fence gave up; warn_selector_abstention() turns it into the warning.

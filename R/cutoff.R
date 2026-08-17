@@ -16,6 +16,20 @@
 # abstention (cier_warning_insufficient_items; cutoff is NA_real_, so every flag is NA)
 # and the saturation diagnostic (cier_warning_saturated_cutoff; warns but resolves).
 #
+# A RESOLVER CUTS ONE TAIL. An index registered suspicious in BOTH (cier_index_tails())
+# resolves each tail through this layer separately, so nothing here has to know that a
+# rule is being read at two ends: what makes the pair a rule rather than an improvisation
+# is the registry's `two_sided` column, and what splits a review budget between the tails
+# is the caller that knows there are two.
+#
+# TWO VETOES WRAP EVERY CUT, both applied AFTER a resolver that resolved, because a
+# selector's own abstention is the more specific advice and there is nothing to veto until
+# a number exists. support_vetoed_resolver() withdraws a shape rule on a support too coarse
+# to carry it; range_vetoed_resolver() withdraws any cut that landed where the statistic
+# cannot go (R/attainable-range.R). The second is the one the abstention doctrine could not
+# reach on its own: those flags were FALSE rather than NA, so a rule nobody could have
+# tripped read as a rule that cleared everybody.
+#
 # PAYLOAD CONTRACT -- every cier_warning_insufficient_items raised anywhere in the package
 # (here, the person-fit null resolvers, warn_no_pairs) must carry `reason`: a short lower-
 # case cause phrase, rendered as "<method>: <reason>". A warning naming SEVERAL methods
@@ -28,6 +42,24 @@
 # `share`, because cier_prepare() asks it of a whole grid of review budgets before any score
 # exists and the resolver asks it of one afterwards -- the abstention the audit predicts
 # has to be the abstention the resolver makes.
+#
+# THE FLOOR IS "AT LEAST ONE EXPECTED RESPONDENT IN THE TAIL", n >= 1 / share, and what it
+# buys is BURDEN FIDELITY rather than a cutoff that exists. The quantile is defined far
+# below it -- type-7 never extrapolates, so the cut lands strictly inside the observed range
+# at every n, and the realised tail always holds at least one respondent. What degrades is
+# the relation between the budget asked for and the burden delivered: at the floor the
+# realised burden is the requested share exactly, and below it the rule overshoots, by
+# 3.3-fold at n = 61 against a 0.5% request.
+#
+# The order-statistic reading -- the expected mass beyond the observed maximum is 1/(n + 1),
+# so a tail of mass `share` first fits inside the observed range at n >= 1/share - 1 -- puts
+# the floor one respondent lower. The two therefore disagree at exactly one n per share
+# (9, 19, 39, 79, 99, 199 for the shares this package reports), and cier takes the stricter
+# of them.
+#
+# It is also what makes a TWO-SIDED budget cost double. Half the share goes to each tail, so
+# each tail asks for 2 / share and a two-sided 1% rule needs 200 scores where the one-sided
+# rule needs 100 -- so it abstains at n = 121 and at n = 199 and resolves at n = 200.
 #
 # round() before ceiling() neutralises sub-1e-9 IEEE noise in 1 / share so a reciprocal a
 # hair above an integer is not pushed up.
@@ -187,18 +219,33 @@ curve_grid <- function(sorted, grid, n_grid) {
   )
 }
 
-# Maximum-distance-to-chord knee (Biemann et al. 2025) for a convex increasing curve --
-# the right-skewed C/IER distribution. The knee is the point of greatest distance below
-# the chord joining the sorted endpoints: normalise both axes to [0, 1], take the value
-# where `y_norm - x_norm` is most negative. Walks whatever curve it is handed, so the
-# caller's grid choice is the whole of the grid effect. Precondition: `values` finite,
-# length >= 3, non-constant (resolve_chord_cutoff guarantees this).
+# Maximum-distance-to-chord knee for a convex increasing curve -- the right-skewed C/IER
+# distribution. The knee is the point of greatest distance below the chord joining the
+# sorted endpoints: normalise both axes to [0, 1], take the value where `y_norm - x_norm`
+# is most negative. Walks whatever curve it is handed, so the caller's grid choice is the
+# whole of the grid effect. Precondition: `values` finite, length >= 3, non-constant
+# (resolve_chord_cutoff guarantees this).
+#
+# ATTRIBUTION: the DEPLOYED procedure is Biemann et al.'s (2025); the algorithm that paper
+# names -- Kneedle -- is Satopaa et al.'s (2011) and is a different construction, shipped
+# separately as `kneedle`.
+#
+# IT CANNOT DECLINE, and that is a property to report rather than one to repair: a global
+# argmin exists on any non-constant curve, so its no-cut rate is 0 BY CONSTRUCTION.
+#
+# `depth` is what a decline threshold would have thrown away -- the realised distance below
+# the chord, larger the sharper the bend -- and it is reported continuously rather than
+# turned into a rule, because the source paper supplies no threshold on it. A depth of 0
+# says the curve never falls below its chord at all, so the knee is the first point and the
+# cut is the sample minimum, which flags everybody.
 chord_knee <- function(values) {
   sorted <- sort(values)
   n <- length(sorted)
   x_norm <- (seq_len(n) - 1L) / (n - 1L)
   y_norm <- (sorted - sorted[[1L]]) / (sorted[[n]] - sorted[[1L]])
-  sorted[[which.min(y_norm - x_norm)]]
+  gap <- y_norm - x_norm
+  at <- which.min(gap)
+  list(cutoff = sorted[[at]], depth = -gap[[at]], knee_index = at)
 }
 
 # Integer flag-rate percent for the saturation message; reaches 100 only when EVERY
@@ -346,7 +393,7 @@ warn_selector_abstention <- function(what, cause, status, call) {
 # It wraps here rather than inside each kernel because a kernel is the PUBLISHED ALGORITHM,
 # and declining to run it on data it is perfectly well defined for is cier's policy, not
 # Satopaa's or Dixon's -- the kernels are what the oracles pin, and they should keep saying
-# what the paper says. spec_cutoff() is also the only place a SELECTOR meets an INDEX,
+# what the paper says. spec_resolve() is also where a SELECTOR meets an INDEX's scores,
 # which is what an eligibility rule is about: R/eligibility.R's rules describe cells.
 #
 # The verdict is taken ONCE, from `values` -- the scores this index produced -- and never
@@ -363,10 +410,15 @@ warn_selector_abstention <- function(what, cause, status, call) {
 # saturation diagnostic about a cut that is being withdrawn would only mislead, so it is
 # muffled on the path that withdraws one.
 support_vetoed_resolver <- function(resolve, values, spec_row, call) {
+  force(resolve)
   if (length(cell_enforced_rules(spec_row)) == 0L) {
     return(resolve)
   }
-  verdict <- support_resolution(values)
+  # The distinct-value floor is the SELECTOR's declared clause, not a shared constant read
+  # behind its back: R-SUPPORT decides whether a shape rule exists as a cell at all, and on
+  # a maximum statistic that verdict moves with n, so which number was applied has to be
+  # traceable to the row that asked for it.
+  verdict <- support_resolution(values, min_distinct = spec_row$min_distinct)
   if (isTRUE(verdict$eligible)) {
     return(resolve)
   }
@@ -383,6 +435,46 @@ support_vetoed_resolver <- function(resolve, values, spec_row, call) {
                              "insufficient_support_resolution", call)
     abstain_record()
   }
+}
+
+# Wrap a resolver in the attainable-range veto: the cut still runs, and is withdrawn when it
+# lands where the statistic cannot go. Returns `resolve` untouched where no range is
+# registered for the index (R/attainable-range.R says why an index earns one).
+#
+# APPLIED AFTER THE RESOLVER, over a cutoff that resolved, for the same reason the support
+# veto is: a selector's own abstention is the more specific advice, and there is nothing to
+# check until a number exists. Nothing is muffled here, unlike the support veto -- the only
+# saturation diagnostic that can co-occur with an out-of-range cut is the one saying the cut
+# sits on the score extreme, which is not noise beside this abstention but its explanation.
+#
+# The realised multiplier travels on the diagnostics, because a fence at several times the
+# arithmetic maximum is the evidence a reader needs and is invisible in the cutoff alone.
+range_vetoed_resolver <- function(resolve, range, spec_row, direction, call) {
+  # Forced before the closure captures it: the caller composes the two vetoes onto one
+  # variable, so an unforced promise would resolve to the wrapper itself.
+  force(resolve)
+  if (is.null(range)) {
+    return(resolve)
+  }
+  function(v) {
+    resolved <- resolve(v)
+    if (cutoff_is_attainable(resolved$cutoff, range, direction)) {
+      return(resolved)
+    }
+    warn_selector_abstention(
+      spec_row$method, attainable_abstention_cause(resolved$cutoff, range, direction),
+      "threshold_outside_attainable_range", call
+    )
+    abstain_record(c(resolved$diagnostics,
+                     range_diagnostics(resolved$cutoff, range, direction)))
+  }
+}
+
+# What the range veto records beside a withdrawn cut: the bounds it was judged against, why
+# they are what they are, and how far past them the cut landed.
+range_diagnostics <- function(cutoff, range, direction) {
+  list(range_min = range$min, range_max = range$max, range_basis = range$basis,
+       range_multiple = attainable_multiple(cutoff, range, direction))
 }
 
 # The one abstention cause every curve selector shares: the requested grid left fewer
@@ -470,12 +562,14 @@ resolve_chord_cutoff <- function(value, grid = NULL, n_grid = NULL, tie = NULL,
     return(abstain_record())
   }
   knee <- chord_knee(points)
-  warn_saturated_cutoff(knee, finite, "upper", "chord knee", knobs$tie, call)
+  warn_saturated_cutoff(knee$cutoff, finite, "upper", "chord knee", knobs$tie, call)
   # The one selector with no kernel of its own, so its record is assembled here rather
-  # than by kernel_record() -- and it carries the same diagnostics the others do.
-  kernel_record(list(cutoff = knee,
+  # than by kernel_record() -- and it carries the same diagnostics the others do, plus the
+  # realised `depth`, which is family 4's calibration quantity (see chord_knee).
+  kernel_record(list(cutoff = knee$cutoff,
                      diagnostics = list(n_used = length(finite), grid = grid,
-                                        n_grid = length(points))))
+                                        n_grid = length(points), depth = knee$depth,
+                                        knee_index = knee$knee_index)))
 }
 
 # Resolve a fixed cutoff. With `n_items` the value is a fraction of the item count
@@ -547,16 +641,32 @@ resolve_cutoff <- function(...) {
 
 # ---- cutoff specs on an index ------------------------------------------------
 
-# Every cutoff method one index can be cut with: the value-based selectors defined for
-# its flag direction, plus the index-bound ones it owns. It is also what the error for
-# an illegal spec lists, so the message names exactly what would have worked.
+# Every cutoff method one index can be cut with: the selectors that cut its tail (or BOTH
+# of them) and read nothing only another index carries, plus the index-bound ones it owns.
+# It is also what the error for an illegal spec lists, so the message names exactly what
+# would have worked.
+#
+# ADMISSIBILITY IS REGISTERED, never decided at run time, and its grain is
+# (index, resolution, tail): the tail comes off the index's `flag_direction`, the
+# resolution decides which units exist to ask about, and every unit of one index inherits
+# the same answer. A two-sided index admits only the selectors with a defined two-sided
+# form, which is what keeps the pair of cuts a rule rather than an improvisation.
 index_cutoff_methods <- function(row) {
   specs <- cier_cutoff_specs()
-  usable <- specs$user_selectable &
-    (is.na(specs$direction) | specs$direction == row$flag_direction) &
-    (resolvable_from_values(specs$input) |
+  usable <- specs$user_selectable & selector_cuts_tail(specs, row$flag_direction) &
+    (cuts_any_index(specs$input) |
        specs$method %in% cier_method_cutoff_methods(row$method))
   specs$method[usable]
+}
+
+# Whether each selector can cut an index registered for `direction`. A two-sided index asks
+# a different question -- has this rule a two-sided form? -- rather than a looser version of
+# the one-tailed one.
+selector_cuts_tail <- function(specs, direction) {
+  if (identical(direction, "both")) {
+    return(specs$two_sided)
+  }
+  is.na(specs$direction) | specs$direction == direction
 }
 
 # Whether a selector cuts from the score vector alone, needing nothing only the owning
@@ -566,12 +676,33 @@ resolvable_from_values <- function(input) {
   input %in% c("values", "values_calib")
 }
 
+# Whether every index admits the selector, as opposed to only the ones that own it. Wider
+# than resolvable_from_values() by exactly one case: a threshold the CALLER supplies reads
+# no data at all, so it is defined on any score even though it needs a bridge to reach the
+# number.
+cuts_any_index <- function(input) {
+  resolvable_from_values(input) | input == "none"
+}
+
 # Reject a cier_cutoff_spec this index cannot honour, for the two reasons a selector can
-# be wrong for an index: it is defined for the other tail, or it needs data only its own
-# index carries. Returns the selector's registry row.
+# be wrong for an index: it is defined for the other tail (or for one tail where the index
+# has two), or it needs data only its own index carries. Returns the selector's registry
+# row.
 check_spec_for_index <- function(spec, row, call) {
   spec_row <- cier_cutoff_spec_row(spec$method, call = call)
   usable <- index_cutoff_methods(row)
+  if (identical(row$flag_direction, "both") && !spec_row$two_sided) {
+    cier_abort(
+      "cier_error_input",
+      c("{.fn {row$method}} is suspicious in BOTH tails, and {.val {spec$method}} has no \\
+         two-sided form.",
+        "i" = "A two-sided index needs a rule that resolves a cutoff per tail; cutting \\
+               one tail alone would leave the other unevaluated without saying so.",
+        "i" = "Cutoff methods for this index: {.val {usable}}."),
+      data = list(arg = "cutoff", method = row$method, observed = spec$method),
+      call = call
+    )
+  }
   if (!is.na(spec_row$direction) &&
         !identical(spec_row$direction, row$flag_direction)) {
     cier_abort(
@@ -625,31 +756,41 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
       call = call
     )
   }
-  spec_resolve(cutoff, value, spec_row, row$flag_direction, bridge, call)
+  spec_resolve(cutoff, value, spec_row, row$flag_direction, bridge, call = call)
 }
 
-# Resolve one spec on one score vector, with the eligibility veto and the provenance the
-# caller records beside the number. Split from spec_cutoff() because a cut can be asked
-# for on scores that belong to no registered index -- a bare numeric vector, whose tail
-# the caller names -- and there is no index row to check the spec against there. Everything
-# downstream of that check is the same cut.
-spec_resolve <- function(spec, value, spec_row, direction, bridge = NULL,
+# Resolve one spec on one score vector, with the two vetoes and the provenance the caller
+# records beside the number. Split from spec_cutoff() because a cut can be asked for on
+# scores that belong to no registered index -- a bare numeric vector, whose tail the caller
+# names -- and there is no index row to check the spec against there. Everything downstream
+# of that check is the same cut.
+#
+# `direction` is ONE TAIL here, never an index's "both": a two-sided rule is two cuts, and
+# the caller that knows the index resolves each of them through this.
+#
+# THE RANGE VETO WRAPS EVERY PATH, the bridged one included, because a published threshold
+# longer than the questionnaire and a fence past the arithmetic maximum are the same
+# failure -- a cut nobody could have tripped, reported as a clean zero.
+spec_resolve <- function(spec, value, spec_row, direction, bridge = NULL, range = NULL,
                          call = rlang::caller_env()) {
-  if (is.function(bridge)) {
-    # A bridged selector reads its own index's reference distribution, never a curve.
-    return(spec_cutoff_record(as_cutoff_record(bridge(spec$rate)), spec, spec_row))
+  resolve <- if (is.function(bridge)) {
+    # A bridged selector reads its own index's reference distribution or a number the
+    # caller supplied, never a curve.
+    function(values) as_cutoff_record(bridge(spec$rate))
+  } else {
+    # One rate under whichever name this selector's resolver reads it by; the registry
+    # already guaranteed only one of them is meaningful. The eligibility wrapper reads
+    # these scores to decide, then wraps -- see support_vetoed_resolver().
+    support_vetoed_resolver(function(values) {
+      resolve_cutoff_record(values = values, direction = direction,
+                            method = spec$method, share = spec$rate,
+                            alpha = spec$rate, frac = spec$rate,
+                            grid = spec$grid, n_grid = spec$n_grid,
+                            tie = spec$tie, params = spec$params, call = call)
+    }, value, spec_row, call)
   }
-  # One rate under whichever name this selector's resolver reads it by; the registry
-  # already guaranteed only one of them is meaningful. The eligibility wrapper reads these
-  # scores to decide, then wraps -- see support_vetoed_resolver().
-  resolve <- support_vetoed_resolver(function(values) {
-    resolve_cutoff_record(values = values, direction = direction,
-                          method = spec$method, share = spec$rate,
-                          alpha = spec$rate, frac = spec$rate,
-                          grid = spec$grid, n_grid = spec$n_grid,
-                          tie = spec$tie, params = spec$params, call = call)
-  }, value, spec_row, call)
-  spec_cutoff_record(resolve(value), spec, spec_row)
+  vetoed <- range_vetoed_resolver(resolve, range, spec_row, direction, call)
+  spec_cutoff_record(vetoed(value), spec, spec_row)
 }
 
 # Turn a resolver record into what every caller reads back from a spec: the cutoff, the

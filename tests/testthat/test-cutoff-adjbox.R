@@ -161,9 +161,18 @@ test_that("adjbox_fence is pure and reports the same diagnostic keys on every pa
                   adjbox_fence(c(1, 2, rep(5, 30L), 8, 9)),
                   adjbox_fence(as.numeric(1:20)))
   for (r in results) {
-    expect_identical(names(r$diagnostics), c("n_used", "k", "mc", "q1", "q3", "iqr"),
+    expect_identical(names(r$diagnostics),
+                     c("n_used", "k", "mc", "q1", "q3", "iqr", "fence_lower",
+                       "fence_upper"),
                      info = r$status)
   }
+  # BOTH FENCES FROM ONE CALL: the two whiskers are one medcouple read at two ends, so a
+  # two-sided cut is one fit, and a one-sided one still reports the end it did not cut at.
+  fit <- adjbox_fence(as.numeric(1:20), "upper")
+  expect_identical(fit$cutoff, fit$diagnostics$fence_upper)
+  expect_identical(adjbox_fence(as.numeric(1:20), "lower")$cutoff,
+                   fit$diagnostics$fence_lower)
+  expect_lt(fit$diagnostics$fence_lower, fit$diagnostics$fence_upper)
   expect_identical(names(results[[1L]]), c("cutoff", "status", "diagnostics"))
   # No condition of any kind, including mc()'s one-time doScale start-up message.
   for (values in list(as.numeric(1:4), rep(3, 20L), as.numeric(1:20),

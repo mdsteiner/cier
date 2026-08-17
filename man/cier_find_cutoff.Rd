@@ -18,28 +18,30 @@ worth writing down. Naming a rule a score cannot be cut with is a typed error li
 the ones it can.}
 
 \item{...}{Hyperparameters for the rules that take them -- \code{share} for the review
-budget, \code{alpha} for the calibrated levels, \code{z}, \code{k}, \code{S}, \code{spar}, \code{curve}, \code{region},
-and \code{calib} for \code{"conformal"}. Each is passed only to the rules that accept it, so
-one call can set both a budget and a level without either standing in for the other.
-A name no rule in the call accepts is an error rather than a knob that does nothing.
-See \code{\link[=cier_cutoff]{cier_cutoff()}} for what each one means.}
+budget, \code{alpha} for the calibrated levels, \code{frac} for the published fraction of the
+item count, \code{z}, \code{k}, \code{S}, \code{spar}, \code{curve}, \code{region}, \code{calib} for \code{"conformal"}, and
+\code{value} and \code{unit} for the conventional thresholds. Each is passed only to the rules
+that accept it, so one call can set both a budget and a level without either standing
+in for the other. A name no rule in the call accepts is an error rather than a knob
+that does nothing. See \code{\link[=cier_cutoff]{cier_cutoff()}} for what each one means.}
 
-\item{direction}{Which tail is suspicious, \code{"upper"} or \code{"lower"}. Required when
-\code{scores} is a bare numeric vector, and refused on a \code{cier_scores}, where each index's
-tail is already registered.}
+\item{direction}{Which tail is suspicious: \code{"upper"}, \code{"lower"}, or \code{"both"} for one
+cutoff per tail. Required when \code{scores} is a bare numeric vector, and refused on a
+\code{cier_scores}, where each index's tail is already registered.}
 
 \item{tie}{How a respondent sitting exactly \emph{on} a cutoff is treated: \code{"inclusive"}
 (the default) flags them, \code{"strict"} does not. It reaches every rule except
 \code{"conformal"}, whose guarantee depends on its own comparator.}
 }
 \value{
-A \code{cier_cutoffs}: a list with \code{cutoffs} (one row per score column per rule -- the
-resolved \code{cutoff} and its \code{status} and \code{reason}, the \code{family} and \code{promises}, the
-\code{rate} and what it means, the realised \code{grid}, and the burden as \code{n_flagged} and
-\code{n_tied} out of \code{n_scored}), a parallel \code{diagnostics} list holding whatever each rule
-computed on the way, \code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, and a
-\code{fingerprint} of the scores these cuts were taken on. Hand it to \code{\link[=cier_flag]{cier_flag()}} with a
-rule you have chosen.
+A \code{cier_cutoffs}: a list with \code{cutoffs} (one row per score column per rule per \emph{tail} --
+the resolved \code{cutoff} and its \code{status} and \code{reason}, the \code{family} and \code{promises}, the
+\code{direction} it cuts, the \code{rate} and what it means, the \code{unit} a conventional threshold
+was calibrated on, the realised \code{grid}, and the burden as \code{n_flagged} and \code{n_tied} out
+of \code{n_scored}), a parallel \code{diagnostics} list holding whatever each rule computed on the
+way, \code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, and a \code{fingerprint} of
+the scores these cuts were taken on. Hand it to \code{\link[=cier_flag]{cier_flag()}} with a rule you have
+chosen.
 }
 \description{
 Resolves a flagging threshold on each score, under every cutoff rule that score admits,
@@ -69,14 +71,39 @@ finite-sample rank correction assumes exchangeable \emph{rows}. Repeated adminis
 one respondent do not merely perturb the estimate the way they would for a percentile:
 they void the guarantee. cier holds no respondent id, so it cannot check this for you.
 
+\strong{An index suspicious in both tails is cut once per tail.} \link{cier_irv} is the one, and
+each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
+one end and decline the other. A review budget is split in half between the tails, so
+the budget you set is the workload you get. Rules with no two-sided form are not offered
+there at all: a conventional threshold is a one-sided published number with no
+principled mirror, and the two knees read the bend in the direction the sorted curve
+rises.
+
+\strong{Both realised burdens are on the record.} \code{n_flagged} is what the comparator this cut
+used flagged and \code{n_tied} is how many respondents sit exactly on the cutoff, so the other
+comparator would flag \code{n_flagged - n_tied} (from \code{"inclusive"}) or \code{n_flagged + n_tied}
+(from \code{"strict"}) -- and on a score that takes few distinct values that difference is
+most of the burden. \code{print()} shows both. When a review budget falls \emph{between} them, no
+threshold treating equal scores equally reaches it; cier reports both bounds and says so
+rather than splitting a tie at random.
+
 \strong{Abstention is an answer.} A rule that cannot cut these scores -- too few of them,
 all of them equal, a support too coarse for a rule that reads the distribution's shape
--- returns \code{NA} with the reason it gave, never a \code{0} and never an error. A rule this
-call could not supply the \emph{input} for is different again: it produces no row at all and
-is listed on \verb{$refusals}, because "never asked" and "asked and declined" are different
-answers. \code{"mc_null"} is always in that second group here, since the null it cuts
-against is simulated by the index from the response block, which a score record does
-not carry.
+-- returns \code{NA} with the reason it gave, never a \code{0} and never an error. So does a rule
+whose cutoff lands where the statistic cannot go: a published threshold longer than the
+questionnaire, or a robust fence widened past the arithmetic maximum, would flag nobody
+whatever the respondents answered, and that zero is a property of the threshold rather
+than a finding about the sample. A rule this call could not supply the \emph{input} for is
+different again: it produces no row at all and is listed on \verb{$refusals}, because "never
+asked" and "asked and declined" are different answers. \code{"mc_null"} is always in that
+second group here, since the null it cuts against is simulated by the index from the
+response block, which a score record does not carry.
+
+\strong{A conventional threshold carries the object it was calibrated on.} A published number
+was fixed on a whole survey or on a single scale, and applying it to the other is a
+different rule whose burden is not comparable with the studies that used it. The \code{unit}
+column records which, and \code{print()} says so when it differs from the unit the score was
+taken over.
 
 \strong{What this does not tell you.} How many people a rule would remove, how much the
 rules disagree, and who could not be evaluated -- that is the whole of it. Nothing here

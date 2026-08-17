@@ -160,6 +160,44 @@ test_that("permuting the respondents moves no value, cutoff or flag", {
   }
 })
 
+test_that("permuting the respondents moves no CUTOFF, no status and no flag", {
+  # The sweep above compares values and reasons, which leaves the cut itself unasserted --
+  # and the cut now reads sample-referenced quantities the score does not: an attainable
+  # range taken as a maximum or a minimum over respondents, and a tie mass counted at the
+  # threshold. All of those are permutation-invariant by construction; this is what says so.
+  x <- inv_matrix()
+  items <- inv_items()
+  methods <- c("cier_longstring", "cier_irv", "cier_mahalanobis")
+  cut_all <- function(m) {
+    scores <- suppressWarnings(cier_score(m, items, methods = methods))
+    cuts <- suppressWarnings(cier_find_cutoff(scores))
+    keep <- c("column", "selector", "direction", "cutoff", "status", "reason",
+              "rate", "n_scored", "n_flagged", "n_tied")
+    rows <- cuts$cutoffs[order(cuts$cutoffs$column, cuts$cutoffs$selector,
+                               cuts$cutoffs$direction), keep, drop = FALSE]
+    rownames(rows) <- NULL
+    list(rows = rows, flag = suppressWarnings(cier_flag(scores, cuts,
+                                                        selector = "percentile"))$flag)
+  }
+  base <- cut_all(x)
+  expect_gt(sum(!is.na(base$rows$cutoff)), 0L)
+  expect_true(any(base$rows$status == "threshold_outside_attainable_range"))
+
+  perms <- withr::with_seed(20260817L,
+                            lapply(seq_len(4L), function(i) sample.int(nrow(x))))
+  for (p in perms) {
+    out <- cut_all(x[p, , drop = FALSE])
+    # Mahalanobis's own documented drift reaches its percentile cut, so the numeric column
+    # is compared at the same tolerance its values are; everything else is exact.
+    md <- out$rows$column == "cier_mahalanobis"
+    expect_equal(out$rows$cutoff[md], base$rows$cutoff[md], tolerance = 1e-12)
+    expect_identical(out$rows[!md, ], base$rows[!md, ])
+    expect_identical(out$rows[, setdiff(names(out$rows), "cutoff")],
+                     base$rows[, setdiff(names(base$rows), "cutoff")])
+    expect_identical(out$flag[order(p), , drop = FALSE], base$flag)
+  }
+})
+
 test_that("permuting the respondents moves nothing at scale resolution either", {
   # The invariant is about the RESULT, not about one resolution of it. A within-scale call
   # cuts a different block of columns for every unit, and a unit built from anything

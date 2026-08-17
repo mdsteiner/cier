@@ -39,10 +39,11 @@ replacing the registered grouping. Every method in the record must be covered.}
 }
 \value{
 A \code{cier_flags}: a list with the three-valued \code{flag} matrix (respondents x score
-columns), a \code{columns} frame describing each column and the cut behind it, the
-three-valued \code{votes} matrix over components, a \code{components} frame, an \code{evidence} frame
-(per respondent: \code{n_components}, \code{n_positive}, \code{n_unresolved}, \code{n_resolved}, and --
-once a rule was named -- \code{verdict} and \code{status}), and the rule that was applied. Use
+columns), the \code{tail} matrix naming which end produced each of its positives, the
+per-fence \code{fences} matrix, a \code{columns} frame describing each fence and the cut behind
+it, the three-valued \code{votes} matrix over components, a \code{components} frame, an \code{evidence}
+frame (per respondent: \code{n_components}, \code{n_positive}, \code{n_unresolved}, \code{n_resolved}, and
+-- once a rule was named -- \code{verdict} and \code{status}), and the rule that was applied. Use
 \code{\link[=cier_flagged_cases]{cier_flagged_cases()}} for the respondents it flagged.
 }
 \description{
@@ -80,6 +81,14 @@ are broken by the most extreme standardised score the respondent produced, orien
 each index's own tail. Ties that survive that are taken whole, so the realised burden
 can exceed the budget, and it falls short of it when fewer respondents than the budget
 were flagged by anything at all.
+
+\strong{An index suspicious in both tails is cut at both, and which one flagged is recorded.}
+A two-sided index (IRV) resolves one cutoff per tail, and \verb{$tail} names the end each
+positive came out of -- a low IRV is straightlining or adjacent alternation, a high one
+is endpoint alternation or extreme random responding, and reporting them as one flag
+would merge two behaviours the index exists to tell apart. The two fences fuse into one
+three-valued verdict per score column, so a respondent one fence cleared while the other
+abstained is \code{NA} rather than cleared.
 
 \strong{Which component supplied each flag is recorded.} \verb{$votes} is the per-respondent
 component table and \verb{$components} counts what each one contributed. Whether a

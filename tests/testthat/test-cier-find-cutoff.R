@@ -31,12 +31,18 @@ test_that("method = NULL resolves every admissible rule, in registry order", {
     # cannot supply an input for -- those are on $refusals instead.
     admissible <- index_cutoff_methods(spec)
     refused <- cuts$refusals$selector[cuts$refusals$column == column]
-    expect_identical(rows$selector, setdiff(admissible, refused), info = column)
-    expect_identical(rows$direction, rep(spec$flag_direction, nrow(rows)), info = column)
+    # ONE ROW PER TAIL, so a two-sided index takes each admissible rule twice -- and the
+    # rules still appear in registry order, with the tails adjacent.
+    tails <- index_tails(spec$flag_direction)
+    expect_identical(unique(rows$selector), setdiff(admissible, refused), info = column)
+    expect_identical(rows$direction, rep(tails, times = length(unique(rows$selector))),
+                     info = column)
   }
-  # An upper-tail-only rule is not offered on a lower-tail index at all.
-  expect_false(any(cuts$cutoffs$selector[cuts$cutoffs$column == "cier_irv"] %in%
-                     c("chord", "kneedle")))
+  # An upper-tail-only rule has no two-sided form, so it is not offered on a two-sided
+  # index at all -- family 4's two-sided form is the gap rule.
+  irv <- cuts$cutoffs$selector[cuts$cutoffs$column == "cier_irv"]
+  expect_false(any(irv %in% c("chord", "kneedle")))
+  expect_true("max_gap" %in% irv)
 })
 
 test_that("a rule with no input here is refused rather than abstained", {
@@ -58,8 +64,10 @@ test_that("mc_null is refused on every index that owns it", {
   cuts <- suppressWarnings(cier_find_cutoff(scores))
   expect_true("mc_null" %in% index_cutoff_methods(cier_method_spec("cier_gnormed")))
   expect_false("mc_null" %in% cuts$cutoffs$selector)
+  # `literal` joins them: it is admissible on any score, and there is no published
+  # threshold cier could invent for one this index registers none for.
   expect_setequal(cuts$refusals$selector[cuts$refusals$column == "cier_gnormed"],
-                  c("mc_null", "conformal"))
+                  c("mc_null", "conformal", "literal"))
 })
 
 # ---- the record's contract ---------------------------------------------------
@@ -234,6 +242,117 @@ test_that("the eligibility layer still vetoes a shape rule on a coarse support",
   expect_false(is.na(cuts$cutoffs$cutoff[cuts$cutoffs$selector == "percentile"]))
 })
 
+# ---- tie mass, and both realised burdens -------------------------------------
+
+test_that("both realised burdens are on the record, and the tie mass is the difference", {
+  # q_>=(c) and q_>(c) differ by exactly P(S = c), and on a lattice-valued score that
+  # difference is most of the burden. Storing the realised burden and the mass on the cut
+  # keeps the two arithmetically inseparable rather than reporting one of them.
+  scores <- fc_scores()
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile",
+                                            share = 0.025))
+  rows <- cuts$cutoffs
+  for (i in seq_len(nrow(rows))) {
+    values <- scores$value[, rows$column[[i]]]
+    cut <- rows$cutoff[[i]]
+    inclusive <- if (identical(rows$direction[[i]], "upper")) {
+      sum(values >= cut, na.rm = TRUE)
+    } else {
+      sum(values <= cut, na.rm = TRUE)
+    }
+    strict <- if (identical(rows$direction[[i]], "upper")) {
+      sum(values > cut, na.rm = TRUE)
+    } else {
+      sum(values < cut, na.rm = TRUE)
+    }
+    expect_identical(rows$n_flagged[[i]], inclusive)      # the default comparator
+    expect_identical(rows$n_tied[[i]], inclusive - strict)
+  }
+})
+
+test_that("a share the tie mass straddles is reported as both bounds, never split", {
+  # On the bundled data a 2.5% budget on the longest string lands on the scale maximum,
+  # where 18 perfect straightliners sit exactly: no threshold treating equal scores equally
+  # reaches 2.5% at all, so cier reports both bounds rather than choosing one.
+  scores <- fc_scores()
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile",
+                                            share = 0.025))
+  ls <- cuts$cutoffs[cuts$cutoffs$column == "cier_longstring", , drop = FALSE]
+  expect_gt(ls$n_tied, 0L)
+  note <- cutoff_watch_note(ls)
+  expect_match(note, "between the two burdens")
+  expect_match(note, "splitting a tie at random")
+  # The note points at both bounds rather than quoting this cell's counts: it is
+  # de-duplicated on its text, and a within-scale block would otherwise print the same
+  # finding once per scale.
+  expect_match(note, "n_flagged", fixed = TRUE)
+  expect_match(note, "n_tied", fixed = TRUE)
+  expect_false(grepl(as.character(ls$n_flagged), note, fixed = TRUE))
+  # On a score with no tie at the cut the budget IS attainable and nothing is said, so the
+  # note is a finding rather than a standing caveat.
+  continuous <- suppressWarnings(
+    cier_find_cutoff(withr::with_seed(3L, rnorm(400L)), direction = "upper",
+                     method = "percentile", share = 0.05)
+  )
+  # An interpolated quantile on a continuous score sits between two observed values, so
+  # no respondent is on the cut and the two burdens coincide.
+  expect_identical(continuous$cutoffs$n_tied, 0L)
+  expect_identical(cutoff_watch_note(continuous$cutoffs), NA_character_)
+})
+
+# ---- family 1, and its unit of application -----------------------------------
+
+test_that("a conventional threshold carries the object it was calibrated on", {
+  # LongString alone: family 1 has no two-sided form, deliberately -- a published cut-off
+  # is a one-sided number and there is no principled way to invent its mirror -- so naming
+  # it on the two-sided index is a typed error rather than a half-rule.
+  scores <- fc_scores()
+  expect_error(cier_find_cutoff(scores, method = "fixed"), class = "cier_error_input")
+  ls_only <- cier_score(bfi_careless[, 1:44], fc_items(), methods = "cier_longstring")
+  cuts <- suppressWarnings(cier_find_cutoff(ls_only, method = "fixed"))
+  row <- cuts$cutoffs
+  # A published fraction of the instrument, taken from the index rather than from the
+  # selector: which number is published is a fact about the index.
+  expect_identical(row$family, "conventional")
+  expect_identical(row$rate, cier_method_spec("cier_longstring")$default_cutoff_value)
+  expect_identical(row$rate_arg, "frac")
+  expect_identical(row$unit, "survey")
+  expect_identical(row$cutoff, ceiling(0.5 * 44))
+  # A rule refitted inside this dataset has no unit of application to carry.
+  refitted <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+  expect_true(all(is.na(refitted$cutoffs$unit)))
+})
+
+test_that("a published number applied to the other object is reported as a different rule", {
+  ls_only <- cier_score(bfi_careless[, 1:44], fc_items(), methods = "cier_longstring")
+  cuts <- suppressWarnings(
+    cier_find_cutoff(ls_only, method = cier_cutoff("fixed", frac = 0.5, unit = "scale"))
+  )
+  row <- cuts$cutoffs
+  expect_identical(row$unit, "scale")
+  note <- cutoff_watch_note(row)
+  expect_match(note, "published scale-level threshold applied to a survey")
+  expect_match(note, "not comparable with the studies that used it")
+})
+
+test_that("conformal's promise carries BOTH conditions cier cannot check", {
+  # The rank correction's exchangeability assumption, and the larger one a reader gets
+  # backwards: the calibration set is normally drawn from the contaminated data being
+  # screened, so the level holds against that mixture rather than against careful
+  # respondents. cier has no respondent id and no provenance for the calibration sample.
+  promise <- cutoff_promises("conformal")
+  expect_match(promise, "EXCHANGEABLE with the calibration sample")
+  expect_match(promise, "contaminated mixture")
+  expect_match(promise, "no provenance for the calibration sample")
+  # It travels in the `promises` column, not only in a help page.
+  clean <- fc_scores(120L)$value[, "cier_longstring"]
+  cuts <- suppressWarnings(
+    cier_find_cutoff(fc_scores()$value[, "cier_longstring"], direction = "upper",
+                     method = cier_cutoff("conformal", calib = clean))
+  )
+  expect_match(cuts$cutoffs$promises, "contaminated mixture")
+})
+
 # ---- the two shapes, and what each refuses -----------------------------------
 
 test_that("a bare vector needs a direction and a record refuses one", {
@@ -247,10 +366,16 @@ test_that("a bare vector needs a direction and a record refuses one", {
   expect_error(cier_find_cutoff(as.numeric(1:50), direction = "up"),
                class = "cier_error_input")
   # Which tail is suspicious is a property of the index, so a record cuts each column on
-  # its own registered tail.
+  # its own registered tail -- both of them where the index has two.
   cuts <- suppressWarnings(cier_find_cutoff(scores))
-  expect_identical(unique(cuts$cutoffs$direction[cuts$cutoffs$column == "cier_irv"]),
-                   "lower")
+  expect_identical(unique(cuts$cutoffs$direction[cuts$cutoffs$column == "cier_longstring"]),
+                   "upper")
+  expect_setequal(cuts$cutoffs$direction[cuts$cutoffs$column == "cier_irv"],
+                  c("upper", "lower"))
+  # A bare vector can ask for both, and then it is two cuts under one rule.
+  bare <- suppressWarnings(cier_find_cutoff(as.numeric(1:200), direction = "both",
+                                            method = "percentile"))
+  expect_identical(bare$cutoffs$direction, c("upper", "lower"))
 })
 
 test_that("naming a rule the score cannot be cut with is an error, not a silent drop", {
@@ -266,7 +391,9 @@ test_that("a knob reaches the rules that take it, and an unknown one is an error
   scores <- fc_scores()
   cuts <- suppressWarnings(cier_find_cutoff(scores, share = 0.10, z = 2))
   pct <- cuts$cutoffs[cuts$cutoffs$selector == "percentile", ]
-  expect_true(all(pct$rate == 0.10))
+  # HALF THE BUDGET PER TAIL on the two-sided index, so the rule's total workload is the
+  # budget that was asked for whichever index it runs on.
+  expect_true(all(pct$rate == ifelse(pct$column == "cier_irv", 0.05, 0.10)))
   expect_true(all(pct$rate_arg == "share"))
   # `z` is a robust distance, not a level, so it moves the fence and nothing else.
   wide <- cuts$cutoffs$cutoff[cuts$cutoffs$selector == "mad" &
@@ -318,6 +445,32 @@ test_that("print renders the locked cli output", {
   expect_snapshot(print(suppressWarnings(cier_find_cutoff(scores))))
 })
 
+test_that("the scale-resolution block reports one line per rule per tail", {
+  # A within-scale call is one row per (scale x rule x tail), and print() gives the range
+  # over the scales rather than four hundred lines of a table `$cutoffs` already holds. The
+  # two tails stay separate lines: one line covering both would report a range across a
+  # boundary rather than across the scales.
+  nm <- names(bfi_careless)[1:12]
+  items <- data.frame(scale = rep(c("s1", "s2", "s3"), each = 4L),
+                      reverse_keyed = grepl("_R$", nm), max = 5L,
+                      stringsAsFactors = FALSE)
+  scores <- suppressWarnings(cier_score(bfi_careless[, 1:12], items,
+                                        methods = c("cier_irv", "cier_person_total"),
+                                        by = "scale"))
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+  expect_identical(cuts$by, "scale")
+  irv <- cuts$cutoffs[cuts$cutoffs$method == "cier_irv", , drop = FALSE]
+  expect_identical(nrow(irv), 6L)                       # 3 scales x 2 tails
+  expect_setequal(irv$direction, c("upper", "lower"))
+  out <- utils::capture.output(print(cuts))
+  expect_true(any(grepl("cier_irv [both tails, one cutoff each; share 0.05 splits", out,
+                        fixed = TRUE)))
+  expect_true(any(grepl("percentile  upper  cut", out, fixed = TRUE)))
+  expect_true(any(grepl("percentile  lower  cut", out, fixed = TRUE)))
+  # A one-sided index keeps the one line, with no empty tail column pushing its numbers.
+  expect_true(any(grepl("cier_person_total [lower tail, 3 scales]", out, fixed = TRUE)))
+})
+
 test_that("print reports the burden as a count beside the share, and never sorts by it", {
   skip_on_cran()
   scores <- fc_scores()
@@ -325,12 +478,15 @@ test_that("print reports the burden as a count beside the share, and never sorts
   out <- utils::capture.output(print(cuts))
   # A count beside every share: on a small pool a 5% budget is three people, and a
   # share-only display invites a precision the data cannot carry.
-  burdens <- grep("  cut ", out, value = TRUE, fixed = TRUE)
+  burdens <- grep("cut .* +flags ", out, value = TRUE)
   expect_gt(length(burdens), 0L)
   expect_true(all(grepl("flags \\d+ / \\d+ \\(", burdens)))
+  # Both burdens, wherever a tie mass makes them different numbers.
+  tied <- grep("score exactly on the cut; without them", burdens, value = TRUE)
+  expect_gt(length(tied), 0L)
   # The rules keep registry order rather than being ranked by what they would cost.
   shown <- sub("^  ([a-z_]+) .*$", "\\1",
-               grep("^  (percentile|chord|kneedle|mad|adjbox|max_gap) ", out,
+               grep("^  (percentile|fixed|chord|kneedle|mad|adjbox|max_gap) ", out,
                     value = TRUE))
   ls_rows <- cuts$cutoffs[cuts$cutoffs$column == "cier_longstring" &
                             !is.na(cuts$cutoffs$cutoff), ]

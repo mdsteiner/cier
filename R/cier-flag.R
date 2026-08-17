@@ -7,38 +7,55 @@
 # because the index abstained on them or because the rule resolved no cutoff at all. The
 # two are told apart by the cutoff's own status, never by the flags.
 #
+# A TWO-SIDED INDEX IS CUT AT TWO FENCES AND FUSES TO ONE CELL, through the same
+# three-valued OR the components use one layer up and for the same reason: a respondent
+# past either fence is flagged, one cleared by both is cleared, and one cleared by a fence
+# that resolved while the other tail abstained is UNDETERMINED, because the unresolved end
+# might have flagged them. WHICH END FIRED is recorded in `$tail` rather than merged away
+# -- a low IRV is compressed responding and a high one is inflated responding, and they are
+# different behaviours under one column. So the record carries three tables: `$fences` is
+# what each individual cut did, `$flag` the per-column verdict they fuse into, and `$tail`
+# the attribution. On a one-sided index the first two hold the same cells, which is what
+# telling the two ends apart costs on the index where they mean different things.
+#
 # NOTHING COLLAPSES TO ONE VERDICT UNTIL THE USER NAMES A RULE. A cutoff record holds
 # several rules per score and this verb applies one of them; the per-respondent verdict
 # needs a combination rule and its threshold on top. Neither is defaulted, because both
 # are the analyst's decision and a package that picks for them is making it silently.
 
-# Assemble a cier_flags. `flag` is the n x (score column) matrix, `columns` describes each
-# of those columns and the cut behind it, `votes` the components they fuse into, and
-# `evidence` the per-respondent counts plus -- once a rule was named -- the verdict.
-new_cier_flags <- function(flag, columns, votes, components, evidence, rule, kappa,
-                           share, by, n) {
-  validate_new_cier_flags(flag, columns, votes)
+# Assemble a cier_flags. The three flag tables are the header's; `votes` is the components
+# the score columns fuse into, and `evidence` the per-respondent counts plus -- once a rule
+# was named -- the verdict.
+new_cier_flags <- function(flag, tail, fences, columns, votes, components, evidence, rule,
+                           kappa, share, by, n) {
+  validate_new_cier_flags(flag, tail, fences, columns, votes)
   structure(
-    list(flag = flag, columns = columns, votes = votes, components = components,
-         evidence = evidence, rule = rule, kappa = kappa, share = share, by = by, n = n),
+    list(flag = flag, tail = tail, fences = fences, columns = columns, votes = votes,
+         components = components, evidence = evidence, rule = rule, kappa = kappa,
+         share = share, by = by, n = n),
     class = "cier_flags"
   )
 }
 
-# Contract guard: the flag table is three-valued and keyed by score column, the vote table
-# is three-valued and keyed by component, and both describe the same respondents.
-validate_new_cier_flags <- function(flag, columns, votes) {
+# Contract guard: the flag table is three-valued and keyed by score column, its attribution
+# table is the same shape, the fence table has one column per `columns` row, the vote table
+# is three-valued and keyed by component, and all of them describe the same respondents.
+validate_new_cier_flags <- function(flag, tail, fences, columns, votes) {
   ok <- all(c(
-    is.matrix(flag), is.logical(flag),
-    identical(colnames(flag) %||% character(0), columns$column),
-    nrow(columns) == ncol(flag), is.logical(votes), nrow(votes) == nrow(flag)
+    is.matrix(flag), is.logical(flag), is.matrix(tail), is.character(tail),
+    identical(dim(tail), dim(flag)),
+    is.matrix(fences), is.logical(fences), nrow(fences) == nrow(flag),
+    ncol(fences) == nrow(columns),
+    identical(colnames(flag) %||% character(0), unique(columns$column)),
+    is.logical(votes), nrow(votes) == nrow(flag)
   ))
   if (!ok) {
     cier_abort(
       "cier_error_state",
       c("Invalid {.cls cier_flags} construction (internal contract).",
-        "i" = "{.field flag} and {.field votes} are three-valued logical matrices over \\
-               the same respondents, and {.field flag}'s columns are \\
+        "i" = "{.field flag}, {.field fences} and {.field votes} are three-valued \\
+               logical matrices over the same respondents, {.field tail} matches \\
+               {.field flag}, and {.field flag}'s columns are the distinct \\
                {.code columns$column}.")
     )
   }
@@ -72,11 +89,14 @@ check_cutoffs_match <- function(view, cutoffs, call) {
   invisible(NULL)
 }
 
-# The one cutoff row per score column this call flags with. A record carrying several
-# rules per column needs `selector` -- choosing between them is the decision the package
-# will not take for the user -- and a rule missing from a column is an error rather than a
-# column quietly dropped, because dropping one would shrink the denominator the
-# combination rule counts against.
+# The cutoff rows this call flags with: one per (score column x tail) under one chosen
+# rule. A record carrying several rules per column needs `selector` -- choosing between
+# them is the decision the package will not take for the user -- and a rule missing from a
+# column is an error rather than a column quietly dropped, because dropping one would
+# shrink the denominator the combination rule counts against.
+#
+# A TWO-SIDED COLUMN KEEPS BOTH ITS ROWS HERE and they fuse one step later, so which tail
+# produced a flag survives into the record.
 resolve_flag_rows <- function(cutoffs, selector, call) {
   rows <- cutoffs$cutoffs
   if (!is.null(selector)) {
@@ -106,7 +126,9 @@ resolve_flag_rows <- function(cutoffs, selector, call) {
     }
     return(rows[rows$selector == selector, , drop = FALSE])
   }
-  per_column <- table(rows$column)
+  # Counted over (column x rule), not over rows: a two-sided index contributes two rows
+  # under ONE rule, and reading that as two rules would demand a choice nobody has to make.
+  per_column <- table(unique(rows[, c("column", "selector")])$column)
   if (any(per_column > 1L)) {
     available <- unique(rows$selector)
     cier_abort(
@@ -124,15 +146,42 @@ resolve_flag_rows <- function(cutoffs, selector, call) {
 
 # ---- flagging ----------------------------------------------------------------
 
-# The flag table: one column per score column, cut with its own rule, its own tail and its
-# own comparator. apply_flag() produces every cell, so an unscored respondent and an
-# unresolved rule are both NA and neither is a FALSE.
+# The three tables the header describes, built in one pass. apply_flag() produces every
+# cell, so an unscored respondent and an unresolved rule are both NA and neither is a FALSE.
 flag_matrix <- function(view, rows) {
-  flag <- vapply(seq_len(nrow(rows)), function(j) {
+  n <- nrow(view$value)
+  # One column per FENCE first: it is what each cut actually did, and both the fused table
+  # and the per-fence counts are read off it rather than computed twice.
+  fence <- vapply(seq_len(nrow(rows)), function(j) {
     at <- match(rows$column[[j]], colnames(view$value))
     apply_flag(view$value[, at], rows$cutoff[[j]], rows$direction[[j]], rows$tie[[j]])
-  }, logical(nrow(view$value)))
-  matrix(flag, nrow = nrow(view$value), dimnames = list(NULL, rows$column))
+  }, logical(n))
+  fence <- matrix(fence, nrow = n)
+  columns <- unique(rows$column)
+  flag <- matrix(NA, n, length(columns), dimnames = list(NULL, columns))
+  tail <- matrix(NA_character_, n, length(columns), dimnames = list(NULL, columns))
+  for (j in seq_along(columns)) {
+    at <- which(rows$column == columns[[j]])
+    if (length(at) == 1L) {
+      # A one-sided index has one fence, and the fused verdict IS that fence. Thirteen of
+      # the fourteen indices are one-sided, so the fusion is skipped rather than run to
+      # rediscover a column it was handed.
+      flag[, j] <- fence[, at]
+      tail[fence[, at] %in% TRUE, j] <- rows$direction[[at]]
+      next
+    }
+    fired <- rowSums(fence[, at, drop = FALSE], na.rm = TRUE) > 0L
+    flag[, j] <- ifelse(fired, TRUE,
+                        ifelse(rowSums(is.na(fence[, at, drop = FALSE])) > 0L, NA, FALSE))
+    for (t in at) {
+      # First tail wins, which decides nothing real: both fences fire on one respondent
+      # only where they have crossed, and a crossed pair is a finding the cutoff record
+      # already shows as two cuts in the wrong order.
+      hit <- fence[, t] %in% TRUE & is.na(tail[, j])
+      tail[hit, j] <- rows$direction[[t]]
+    }
+  }
+  list(flag = flag, tail = tail, fence = fence)
 }
 
 # Each respondent's most extreme score, standardised within its own column and oriented so
@@ -148,12 +197,23 @@ orientation_strength <- function(view, rows) {
   if (nrow(rows) == 0L) {
     return(rep(-Inf, nrow(view$value)))
   }
-  z <- vapply(seq_len(nrow(rows)), function(j) {
-    values <- view$value[, match(rows$column[[j]], colnames(view$value))]
+  # Over the distinct COLUMNS, not the cutoff rows: a two-sided index contributes two rows
+  # whose standardised scores differ only in sign, and the row maximum of a value and its
+  # negation is its absolute value -- so one pass and abs() is the same answer.
+  columns <- unique(rows$column)
+  two_sided <- tabulate(match(rows$column, columns), length(columns)) > 1L
+  z <- vapply(seq_along(columns), function(j) {
+    values <- view$value[, match(columns[[j]], colnames(view$value))]
     spread <- stats::sd(values, na.rm = TRUE)
     centred <- values - mean(values, na.rm = TRUE)
     scaled <- if (!is.finite(spread) || spread == 0) centred * 0 else centred / spread
-    if (identical(rows$direction[[j]], "lower")) -scaled else scaled
+    if (two_sided[[j]]) {
+      abs(scaled)
+    } else if (identical(rows$direction[[match(columns[[j]], rows$column)]], "lower")) {
+      -scaled
+    } else {
+      scaled
+    }
   }, numeric(nrow(view$value)))
   out <- matrixStats::rowMaxs(matrix(z, nrow = nrow(view$value)), na.rm = TRUE)
   # A respondent with no score anywhere has no strength; rowMaxs already gives -Inf for
@@ -266,11 +326,14 @@ component_table <- function(votes, columns) {
   count <- function(fn) {
     vapply(groups, function(g) as.integer(fn(g)), integer(1L), USE.NAMES = FALSE)
   }
+  # Distinct score columns, not fences: a two-sided index contributes one column to a
+  # component whichever of its ends flagged.
+  members <- function(g) unique(columns$column[columns$component == g])
   data.frame(
     component = groups,
-    columns = vapply(groups, function(g) commas(columns$column[columns$component == g]),
-                     character(1L), USE.NAMES = FALSE),
-    n_columns = count(function(g) sum(columns$component == g)),
+    columns = vapply(groups, function(g) commas(members(g)), character(1L),
+                     USE.NAMES = FALSE),
+    n_columns = count(function(g) length(members(g))),
     n_positive = count(function(g) sum(votes[, g], na.rm = TRUE)),
     n_unresolved = count(function(g) sum(is.na(votes[, g]))),
     stringsAsFactors = FALSE
@@ -315,6 +378,14 @@ component_table <- function(votes, columns) {
 #' can exceed the budget, and it falls short of it when fewer respondents than the budget
 #' were flagged by anything at all.
 #'
+#' **An index suspicious in both tails is cut at both, and which one flagged is recorded.**
+#' A two-sided index (IRV) resolves one cutoff per tail, and `$tail` names the end each
+#' positive came out of -- a low IRV is straightlining or adjacent alternation, a high one
+#' is endpoint alternation or extreme random responding, and reporting them as one flag
+#' would merge two behaviours the index exists to tell apart. The two fences fuse into one
+#' three-valued verdict per score column, so a respondent one fence cleared while the other
+#' abstained is `NA` rather than cleared.
+#'
 #' **Which component supplied each flag is recorded.** `$votes` is the per-respondent
 #' component table and `$components` counts what each one contributed. Whether a
 #' combination repairs a panel's blind spot depends entirely on which families are in it,
@@ -344,10 +415,11 @@ component_table <- function(votes, columns) {
 #'
 #' @return
 #' A `cier_flags`: a list with the three-valued `flag` matrix (respondents x score
-#' columns), a `columns` frame describing each column and the cut behind it, the
-#' three-valued `votes` matrix over components, a `components` frame, an `evidence` frame
-#' (per respondent: `n_components`, `n_positive`, `n_unresolved`, `n_resolved`, and --
-#' once a rule was named -- `verdict` and `status`), and the rule that was applied. Use
+#' columns), the `tail` matrix naming which end produced each of its positives, the
+#' per-fence `fences` matrix, a `columns` frame describing each fence and the cut behind
+#' it, the three-valued `votes` matrix over components, a `components` frame, an `evidence`
+#' frame (per respondent: `n_components`, `n_positive`, `n_unresolved`, `n_resolved`, and
+#' -- once a rule was named -- `verdict` and `status`), and the rule that was applied. Use
 #' [cier_flagged_cases()] for the respondents it flagged.
 #'
 #' @family orchestration
@@ -381,29 +453,35 @@ cier_flag <- function(scores, cutoffs, kappa = NULL, rule = NULL, share = NULL,
   view <- cutoff_score_view(scores, NULL, call, require_direction = FALSE)
   check_cutoffs_match(view, cutoffs, call)
   rows <- resolve_flag_rows(cutoffs, selector, call)
-  flag <- flag_matrix(view, rows)
+  flagged <- flag_matrix(view, rows)
   rows$component <- resolve_components(vote_group,
                                        view$methods[match(rows$column,
                                                           view$methods$column), ,
                                                     drop = FALSE], call)
-  votes <- collapse_components(flag, rows$component)
+  # Keyed by the FUSED columns: a two-sided index is one piece of evidence about a
+  # respondent, not two, whichever of its ends they came out of.
+  at_column <- match(colnames(flagged$flag), rows$column)
+  votes <- collapse_components(flagged$flag, rows$component[at_column])
   combination <- resolve_combination(rule, kappa, share, ncol(votes), call)
   evidence <- combine_verdicts(component_evidence(votes),
                                function() orientation_strength(view, rows), combination)
-  new_cier_flags(flag, flag_columns(rows, flag), votes, component_table(votes, rows),
+  new_cier_flags(flagged$flag, flagged$tail, flagged$fence,
+                 flag_columns(rows, flagged$fence), votes, component_table(votes, rows),
                  evidence, combination$rule, combination$kappa, combination$share,
                  cutoffs$by, nrow(view$value))
 }
 
-# What each score column contributed: the cut it was flagged at, the tail that produced
-# the flag, and how many respondents it flagged, cleared and could not evaluate.
-flag_columns <- function(rows, flag) {
+# What each fence contributed: one row per (score column x tail) -- the cut it was applied
+# at, the tail it cuts, and how many respondents that fence flagged, cleared and could not
+# evaluate. Per fence rather than per column, because on a two-sided index the two ends
+# catch different behaviour and a single count would hide which one fired.
+flag_columns <- function(rows, fence) {
   keep <- c("column", "method", "scale", "selector", "direction", "tie", "cutoff",
             "status", "reason", "component")
   out <- rows[, keep, drop = FALSE]
-  out$n_flagged <- as.integer(colSums(flag, na.rm = TRUE))
-  out$n_cleared <- as.integer(colSums(!flag, na.rm = TRUE))
-  out$n_unevaluated <- as.integer(colSums(is.na(flag)))
+  out$n_flagged <- as.integer(colSums(fence, na.rm = TRUE))
+  out$n_cleared <- as.integer(colSums(!fence, na.rm = TRUE))
+  out$n_unevaluated <- as.integer(colSums(is.na(fence)))
   rownames(out) <- NULL
   out
 }
@@ -413,10 +491,15 @@ flag_columns <- function(rows, flag) {
 #' Coerce flags to a data frame
 #'
 #' @details
-#' The long form -- one row per respondent per score column -- with the cut and the tail
-#' that produced each flag beside it. `flagged` is three-valued: `NA` marks a respondent
-#' the rule did not evaluate, and `status` says which of the two ways it happened
-#' (`"abstained"`, no score for this respondent; `"unresolved"`, no cutoff for this rule).
+#' The long form -- one row per respondent per **fence** -- with the cut that produced each
+#' flag beside it. A one-sided index has one fence per score column, so that is one row per
+#' respondent per column; a two-sided index has two, and `tail` says which end each row is.
+#' `flagged` is three-valued: `NA` marks a respondent the rule did not evaluate, and
+#' `status` says which of the two ways it happened (`"abstained"`, no score for this
+#' respondent; `"unresolved"`, no cutoff for this fence).
+#'
+#' The per-column verdict a two-sided index's two fences fuse into is `$flag`, and the tail
+#' that produced each of its positives is `$tail`.
 #'
 #' @param x A `cier_flags` object, as returned by [cier_flag()].
 #' @param ... Ignored.
@@ -425,11 +508,11 @@ flag_columns <- function(rows, flag) {
 #' @export
 as.data.frame.cier_flags <- function(x, ...) {
   n <- nrow(x$flag)
-  m <- ncol(x$flag)
-  flagged <- as.vector(x$flag)
+  fences <- nrow(x$columns)
+  flagged <- as.vector(x$fences)
   unresolved <- rep(is.na(x$columns$cutoff), each = n)
   out <- data.frame(
-    respondent = rep(seq_len(n), times = m),
+    respondent = rep(seq_len(n), times = fences),
     column = rep(x$columns$column, each = n),
     method = rep(x$columns$method, each = n),
     scale = rep(x$columns$scale, each = n),
@@ -502,7 +585,26 @@ flags_component_lines <- function(x) {
                          ". Nothing these measure entered any verdict, so a respondent",
                          " no other component flagged is undetermined rather than",
                          " cleared."), indent = 2L, exdent = 4L)
-    })
+    },
+    flags_tail_lines(x))
+}
+
+# Which end flagged, on the columns that have two. A two-sided index's tails carry
+# different behaviour -- compressed responding below, inflated above -- so a count that
+# merged them would report one finding where there are two.
+flags_tail_lines <- function(x) {
+  two_sided <- unique(x$columns$column[duplicated(x$columns$column)])
+  if (length(two_sided) == 0L) {
+    return(character(0L))
+  }
+  body <- vapply(two_sided, function(column) {
+    at <- match(column, colnames(x$flag))
+    counts <- vapply(cier_flag_directions(), function(d) sum(x$tail[, at] %in% d),
+                     integer(1L))
+    sprintf("%-24s %s", column,
+            paste(sprintf("%s tail flagged %d", names(counts), counts), collapse = ", "))
+  }, character(1L), USE.NAMES = FALSE)
+  c("  Which tail flagged, on the two-sided indices ($tail):", paste0("  ", body))
 }
 
 # How the rule was applied, in the terms the verdict has to be read in: the denominator is

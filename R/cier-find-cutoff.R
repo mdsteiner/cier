@@ -2,13 +2,33 @@
 # themselves are in R/cutoff-*.R and the record's grain is R/cier-score.R's; nothing here
 # computes a score or produces a flag.
 #
-# ONE ROW PER (SCORE COLUMN x SELECTOR), AND BY DEFAULT EVERY SELECTOR THE CELL ADMITS.
-# `method = NULL` is not "some sensible rule": it is all of them. A menu of uncalibrated
-# rules behind an argument is a trap -- a user runs several and keeps whichever burden
-# looks right -- and the honest answer to "where should I cut?" is the spread across the
-# rules that could cut, with each rule's promise beside its number. Eligibility is already
-# decided and a selector is a near-free function of a sorted vector, so showing all of
-# them costs almost nothing and hides nothing.
+# ONE ROW PER (SCORE COLUMN x SELECTOR x TAIL), AND BY DEFAULT EVERY SELECTOR THE CELL
+# ADMITS. `method = NULL` is not "some sensible rule": it is all of them. A menu of
+# uncalibrated rules behind an argument is a trap -- a user runs several and keeps
+# whichever burden looks right -- and the honest answer to "where should I cut?" is the
+# spread across the rules that could cut, with each rule's promise beside its number.
+# Eligibility is already decided and a selector is a near-free function of a sorted vector,
+# so showing all of them costs almost nothing and hides nothing.
+#
+# THE TAIL IS PART OF THE KEY because an index can be suspicious in both, and the two ends
+# are two answers rather than one: a rule can cut one and decline the other, and each end
+# has its own level, its own burden and its own tie mass. A review budget is SPLIT between
+# the tails and a hyperparameter is not -- half a budget in each keeps the two-sided rule's
+# workload at what was asked for, where halving a fence width would be a different rule at
+# each end. Admissibility is registered at (index, resolution, tail): a two-sided index
+# admits only the selectors with a defined two-sided form.
+#
+# BOTH REALISED BURDENS ARE ON THE RECORD, as `n_flagged` (under this cut's comparator) and
+# `n_tied` (the mass exactly on it). q_>=(c) and q_>(c) differ by exactly P(S = c), so the
+# pair is stored rather than a third count, and they cannot come apart. Where a review
+# budget falls strictly between them it is unattainable by any threshold treating equal
+# scores equally; cier reports both bounds and never splits a tie to reach it.
+#
+# A CONVENTIONAL THRESHOLD CARRIES ITS UNIT OF APPLICATION. A published number was
+# calibrated on a whole survey or on a single scale, and applying it to the other is a
+# different rule whose burden is not comparable with the studies that used it. `unit` is
+# recorded and reported, never enforced: which object to apply it to is the analyst's
+# decision, and cier's part is to say what the decision costs.
 #
 # THE `promises` COLUMN IS WHAT THE RECORD IS FOR. A cutoff is a number; what a reader
 # needs beside it is the claim it entitles them to make. cutoff_promises() composes the
@@ -62,10 +82,11 @@ validate_new_cier_cutoffs <- function(cutoffs, diagnostics) {
 # ---- the two shapes a cut can be asked of ------------------------------------
 
 # The score columns to cut, in one internal form whichever way they arrived: `value` a
-# matrix of columns, `methods` one row per column. A bare numeric vector is one column
-# whose tail the CALLER has to name, because no registry row says which of its ends is the
-# suspicious one; on a record the tail is the index's own and naming it again is refused
-# rather than honoured, since a score's suspicious end is a property of the statistic.
+# matrix of columns, `methods` one row per column, `ranges` each column's attainable range
+# or NULL. A bare numeric vector is one column whose tail the CALLER has to name, because no
+# registry row says which of its ends is the suspicious one; on a record the tail is the
+# index's own and naming it again is refused rather than honoured, since a score's
+# suspicious end is a property of the statistic.
 cutoff_score_view <- function(scores, direction, call, require_direction = TRUE) {
   if (inherits(scores, "cier_scores")) {
     if (!is.null(direction)) {
@@ -80,6 +101,7 @@ cutoff_score_view <- function(scores, direction, call, require_direction = TRUE)
       )
     }
     return(list(value = scores$value, methods = scores$methods, by = scores$by,
+                ranges = lapply(scores$diagnostics, function(d) d$attainable),
                 bare = FALSE))
   }
   check_score_vector(scores, "scores", call = call)
@@ -87,13 +109,14 @@ cutoff_score_view <- function(scores, direction, call, require_direction = TRUE)
   # and then only for the caller that already has the cutoffs (cier_flag) and reads each
   # tail off them rather than making the user say it twice.
   if (!is.null(direction)) {
-    check_choice(direction, "direction", cier_flag_directions(), call = call)
+    check_choice(direction, "direction", cier_index_tails(), call = call)
   } else if (require_direction) {
     cier_abort(
       "cier_error_input",
       c("{.arg direction} is required when {.arg scores} is a bare numeric vector.",
         "i" = "Nothing says which tail of an unlabelled score is the suspicious one: \\
-               {.val upper} flags high values, {.val lower} low ones.",
+               {.val upper} flags high values, {.val lower} low ones, {.val both} cuts \\
+               each tail and records which one flagged.",
         "i" = "Pass a {.cls cier_scores} from {.fn cier_score} to take each index's \\
                own tail."),
       data = list(arg = "direction"), call = call
@@ -108,7 +131,9 @@ cutoff_score_view <- function(scores, direction, call, require_direction = TRUE)
                          scale = NA_character_, direction = direction,
                          resolution = NA_character_, n_items = NA_integer_,
                          stringsAsFactors = FALSE),
-    by = "survey", bare = TRUE
+    # A bare vector carries no design, so nothing bounds what its statistic could have
+    # reached and the range veto has nothing to apply.
+    by = "survey", ranges = list(NULL), bare = TRUE
   )
 }
 
@@ -121,37 +146,82 @@ cutoff_admissible <- function(view, i) {
     return(index_cutoff_methods(cier_method_spec(view$methods$method[[i]])))
   }
   specs <- cier_cutoff_specs()
-  usable <- specs$user_selectable & resolvable_from_values(specs$input) &
-    (is.na(specs$direction) | specs$direction == view$methods$direction[[i]])
+  usable <- specs$user_selectable & cuts_any_index(specs$input) &
+    selector_cuts_tail(specs, view$methods$direction[[i]])
   specs$method[usable]
 }
 
-# Why this call cannot supply an admissible selector's input, or NA when it can. Both
-# causes are properties of the CALL rather than of the scores, which is what makes them
-# refusals: ask again with the missing input and the rule runs.
-cutoff_refusal <- function(selector, knobs) {
-  input <- cier_cutoff_spec_row(selector)$input
-  if (identical(input, "calibration")) {
+# Why this call cannot supply an admissible selector's input, or NA when it can. Every cause
+# is a property of the CALL rather than of the scores, which is what makes them refusals:
+# ask again with the missing input and the rule runs. A rule that RAN and declined is a
+# different answer and gets a row.
+#
+# The DATA a selector cannot be built without is read off the registry's `required` column
+# rather than named here, and it is looked for wherever this call could carry it -- on the
+# spec the caller built as well as in the call-wide knobs, since a spec is a complete
+# description of one rule and refusing it for want of what it already holds would be a
+# refusal about nothing.
+cutoff_refusal <- function(selector, request, view, i, knobs) {
+  row <- cier_cutoff_spec_row(selector)
+  if (identical(row$input, "calibration")) {
     return(paste("its reference distribution is simulated by the index from the response",
                  "block, which a score record does not carry"))
   }
-  if (identical(input, "values_calib") && is.null(knobs$calib)) {
-    return(paste("no calibration sample was supplied; pass one clean sample's scores on",
-                 "this index's own scale as `calib`"))
+  # `fixed` states its threshold as a fraction of the scoring unit's item count, so it
+  # needs one; a bare score vector carries no design and no item count.
+  if (identical(selector, "fixed") && is.na(view$methods$n_items[[i]])) {
+    return(paste("it cuts at a fraction of the item count, which a bare score vector does",
+                 "not carry; cut a `cier_scores` record, or name the threshold with",
+                 "`cier_cutoff(\"literal\", value = )`"))
   }
-  NA_character_
+  supplied <- c(names(cutoff_request_params(request)), names(knobs))
+  absent <- setdiff(cier_cutoff_required_params(row), supplied)
+  if (length(absent) == 0L || !is.na(conventional_default(selector, view, i))) {
+    return(NA_character_)
+  }
+  .cier_required_param_reasons[[absent[[1L]]]]
 }
 
-# The resolver for a selector that reads something only the owning index has, or NULL for
-# the rest. Only the chi-square reference is reachable from a score record: its degrees of
-# freedom are the item count of the block the score was taken over, which every column
-# carries.
-cutoff_bridge <- function(selector, view, i) {
-  if (!identical(selector, "chisq")) {
-    return(NULL)
+# What a caller's own spec already carries, or nothing where the rule arrived as a name.
+cutoff_request_params <- function(request) {
+  if (is_cier_cutoff_spec(request)) request$params else list()
+}
+
+# Why a required hyperparameter cannot be defaulted. Both are DATA rather than knobs, which
+# is why there is no number cier could put there.
+.cier_required_param_reasons <- c(
+  calib = paste("no calibration sample was supplied; pass one clean sample's scores on",
+                "this index's own scale as `calib`"),
+  value = paste("no threshold was supplied and this index registers no published one;",
+                "pass the number as `cier_cutoff(\"literal\", value = )`")
+)
+
+# The conventional level this index registers for `selector`, or NA. A published number is
+# calibrated for one index and one selector, so it is read off the method registry only
+# where that index names this selector as its conventional threshold -- `fixed`'s fraction
+# on the longest string, `literal`'s rapid-page count on page time.
+conventional_default <- function(selector, view, i) {
+  method <- view$methods$method[[i]]
+  if (is.na(method)) {
+    return(NA_real_)
   }
-  df <- view$methods$n_items[[i]]
-  function(rate) as.numeric(stats::qchisq(1 - rate, df = df))
+  row <- cier_method_spec(method)
+  if (identical(row$default_cutoff_method, selector)) row$default_cutoff_value else NA_real_
+}
+
+# The resolver for a selector that does not read the score vector, or NULL for the rest.
+# Three are reachable from a score record: the chi-square reference, whose degrees of
+# freedom are the item count of the block the score was taken over; and the two conventional
+# thresholds, which read a number rather than any data at all.
+cutoff_bridge <- function(selector, spec, view, i) {
+  n_items <- view$methods$n_items[[i]]
+  switch(
+    selector,
+    chisq   = function(rate) as.numeric(stats::qchisq(1 - rate, df = n_items)),
+    fixed   = function(rate) resolve_fixed_cutoff(rate, n_items),
+    literal = function(rate) as.numeric(spec$params$value),
+    NULL
+  )
 }
 
 # ---- resolving one cell ------------------------------------------------------
@@ -177,8 +247,11 @@ cutoff_knobs <- function(dots, call) {
 # score column. Refused rather than broadcast: handing longstring's clean scores to an
 # IRV column resolves a perfectly healthy-looking cutoff off the wrong axis, and nothing
 # downstream could tell.
-check_calib_one_column <- function(dots, view, call) {
-  if (is.null(dots$calib) || ncol(view$value) <= 1L) {
+check_calib_one_column <- function(dots, requests, view, call) {
+  on_spec <- any(vapply(requests, function(r) {
+    !is.null(cutoff_request_params(r)$calib)
+  }, logical(1L)))
+  if ((is.null(dots$calib) && !on_spec) || ncol(view$value) <= 1L) {
     return(invisible(NULL))
   }
   cier_abort(
@@ -237,7 +310,11 @@ check_knobs_used <- function(dots, rows, requests, call) {
 # it delegates to: cier_cutoff() names itself in its errors, and nobody called it here.
 # A spec the caller built is passed through untouched -- it is already a complete
 # description of one rule, so the call-wide knobs have nothing to add to it.
-cutoff_build_spec <- function(selector, request, dots, tie, call) {
+#
+# A CONVENTIONAL THRESHOLD THE CALLER DID NOT SET FALLS BACK TO THE INDEX'S, never to the
+# selector's: `fixed` and `literal` carry published numbers, and which number is published
+# is a fact about the index rather than about the rule.
+cutoff_build_spec <- function(selector, request, dots, tie, view, i, call) {
   if (is_cier_cutoff_spec(request)) {
     return(request)
   }
@@ -245,9 +322,24 @@ cutoff_build_spec <- function(selector, request, dots, tie, call) {
   # A selector whose validity depends on its comparator keeps it (conformal is strict or
   # it is not conformal), so a call-wide `tie` reaches every other rule and not that one.
   args <- c(list(method = selector), selector_knobs(dots, row),
+            conventional_knob(selector, row, dots, view, i),
             if (!is.null(tie) && is.na(row$forced_tie)) list(tie = tie))
   tryCatch(do.call(cier_cutoff, args),
            cier_error_input = function(e) cier_reraise(e, call))
+}
+
+# The published number this index registers for a conventional selector, under the name
+# that selector reads it by, or nothing where the caller set one or none is registered.
+conventional_knob <- function(selector, row, dots, view, i) {
+  if (!identical(row$family, "conventional")) {
+    return(NULL)
+  }
+  name <- if (identical(selector, "literal")) "value" else row$rate_arg
+  if (is.na(name) || !is.null(dots[[name]])) {
+    return(NULL)
+  }
+  level <- conventional_default(selector, view, i)
+  if (is.na(level)) NULL else stats::setNames(list(level), name)
 }
 
 # `method` normalised to one entry per rule, named by selector id: a rule name, or a spec
@@ -320,11 +412,17 @@ cutoff_outcome <- function(resolved, notes) {
        })
 }
 
-# What a cut warned about while still resolving -- the diagnostics that are not
-# abstentions and would otherwise be lost, since this verb collects conditions instead of
-# signalling them. A majority flag rate is the one worth surfacing on its own: it can mean
-# a genuinely low-quality sample, and it can mean the cut landed at or below the careful
-# bulk of a bimodal one, and the record cannot tell a reader which without saying it.
+# What a cut warned about, or is worth saying, while still resolving -- the diagnostics that
+# are not abstentions and would otherwise be lost, since this verb collects conditions
+# instead of signalling them.
+#
+# Three, in the order they bite. A cut that flags a majority can mean a genuinely
+# low-quality sample and can mean a cut that landed at or below the careful bulk of a
+# bimodal one, and the burden alone does not say which. A REVIEW BUDGET STRADDLED BY A TIE
+# MASS is unattainable by any threshold treating equal scores equally, and cier will not
+# split a tie at random to reach it -- so both bounds are reported and neither is chosen.
+# And a conventional threshold applied to a unit it was not calibrated on is a different
+# rule from the published one, whatever its burden looks like.
 cutoff_watch_note <- function(row) {
   if (is.na(row$cutoff)) {
     return(NA_character_)
@@ -333,27 +431,80 @@ cutoff_watch_note <- function(row) {
     return(paste("the level is unattainable at this calibration size, so the cut is",
                  "infinite and flags nobody"))
   }
+  # The unit mismatch comes FIRST among the rest, because it is a property of the rule
+  # rather than of the burden -- and it can be the cause of a burden the majority note
+  # would otherwise report as if the rule were the published one.
+  unit <- mismatched_unit_note(row)
+  if (!is.na(unit)) {
+    return(unit)
+  }
   if (row$n_scored > 0L && row$n_flagged > row$n_scored / 2) {
     return(paste("flags more than half the scored respondents -- a genuinely",
                  "low-quality sample, or a cut that landed at or below the careful",
                  "bulk of a bimodal one"))
   }
-  NA_character_
+  straddled_budget_note(row)
 }
 
-# One (column x selector) cell: the cut, what it flagged here, and the evidence behind
-# both. The burden is counted through apply_flag(), the only producer of flags in the
+# The note a review budget the tie mass straddles gets: the two bounds, and the statement
+# that no threshold reaches between them. NA where the budget is attainable, where the rule
+# has no budget, or where nothing sits on the cut.
+straddled_budget_note <- function(row) {
+  if (!identical(row$rate_arg, "share") || row$n_scored == 0L ||
+        is.na(row$n_tied) || row$n_tied == 0L) {
+    return(NA_character_)
+  }
+  bounds <- if (identical(row$tie, "strict")) {
+    c(row$n_flagged, row$n_flagged + row$n_tied)
+  } else {
+    c(row$n_flagged - row$n_tied, row$n_flagged)
+  }
+  target <- row$rate * row$n_scored
+  if (target <= bounds[[1L]] || target >= bounds[[2L]]) {
+    return(NA_character_)
+  }
+  # NO PER-CELL COUNTS IN THE SENTENCE. cutoffs_watch_lines() de-duplicates on the note
+  # text, and a within-scale block holds one row per scale: baking this cell's numbers in
+  # would print the same finding once per scale, which is the repetition that de-duplication
+  # exists to prevent. The counts are on the record, beside the cut they belong to.
+  sprintf(paste("share %s falls between the two burdens any threshold can reach, because",
+                "respondents are tied on the cut. Both bounds are on the record as",
+                "`n_flagged` and `n_tied`; cier reports them rather than splitting a tie",
+                "at random"), format(row$rate))
+}
+
+# The note a published number applied to the wrong object gets.
+mismatched_unit_note <- function(row) {
+  applied <- if (is.na(row$scale)) "survey" else "scale"
+  if (is.na(row$unit) || identical(row$unit, applied)) {
+    return(NA_character_)
+  }
+  sprintf(paste("a published %s-level threshold applied to a %s. A number calibrated on",
+                "one object is a different rule on the other, so the burden is not",
+                "comparable with the studies that used it"),
+          row$unit, applied)
+}
+
+# One (column x selector x TAIL) cell: the cut, what it flagged here, and the evidence
+# behind both. The burden is counted through apply_flag(), the only producer of flags in the
 # package, so the number printed beside a cutoff is the number cier_flag() will produce
 # from it -- and it is NA rather than 0 where the rule abstained, since nobody was
 # evaluated.
-find_cutoff_cell <- function(view, i, selector, request, dots, tie, call) {
+#
+# `n_flagged` and `n_tied` ARE BOTH REALISED BURDENS, not one of them. `n_flagged` is the
+# burden under the comparator this cut used and `n_tied` the mass sitting exactly on it, so
+# the other bound is the two combined -- q_>=(c) and q_>(c) differ by exactly P(S = c), and
+# on a lattice-valued score that difference is most of the burden. Storing the pair rather
+# than a third count keeps them arithmetically inseparable.
+find_cutoff_cell <- function(view, i, selector, tail, n_tails, request, dots, tie, call,
+                             constants = selector_constants(selector)) {
   values <- view$value[, i]
-  direction <- view$methods$direction[[i]]
-  spec <- cutoff_build_spec(selector, request, dots, tie, call)
-  spec_row <- cier_cutoff_spec_row(selector)
+  spec <- tail_spec(cutoff_build_spec(selector, request, dots, tie, view, i, call),
+                    n_tails)
+  spec_row <- constants$row
   captured <- capture_cutoff_conditions(
-    spec_resolve(spec, values, spec_row, direction,
-                 cutoff_bridge(selector, view, i), call)
+    spec_resolve(spec, values, spec_row, tail, cutoff_bridge(selector, spec, view, i),
+                 view$ranges[[i]], call)
   )
   resolved <- captured$value
   outcome <- cutoff_outcome(resolved, captured$notes)
@@ -365,22 +516,61 @@ find_cutoff_cell <- function(view, i, selector, request, dots, tie, call) {
   n_flagged <- if (is.na(cut)) {
     NA_integer_
   } else {
-    sum(apply_flag(values, cut, direction, comparator, call = call), na.rm = TRUE)
+    sum(apply_flag(values, cut, tail, comparator, call = call), na.rm = TRUE)
   }
   row <- data.frame(
     column = view$methods$column[[i]], method = view$methods$method[[i]],
     scale = view$methods$scale[[i]], selector = selector, family = spec_row$family,
     cutoff = cut, status = outcome$status, reason = outcome$reason,
-    direction = direction, tie = comparator, rate = spec$rate,
-    rate_arg = spec$rate_arg, grid = resolved$provenance$grid,
+    direction = tail, tie = comparator, rate = spec$rate,
+    rate_arg = spec$rate_arg, unit = cutoff_unit(spec, spec_row),
+    grid = resolved$provenance$grid,
     n_grid = resolved$provenance$n_grid, n_scored = sum(!is.na(values)),
     n_flagged = n_flagged,
     n_tied = if (is.na(cut)) NA_integer_ else sum(values == cut, na.rm = TRUE),
-    promises = cutoff_promises(selector), stringsAsFactors = FALSE
+    promises = constants$promises, stringsAsFactors = FALSE
   )
   list(row = row, diagnostics = c(resolved$diagnostics,
                                   list(notes = vapply(captured$notes,
                                                       conditionMessage, character(1L)))))
+}
+
+# What a selector contributes to every cell it appears in, read once instead of once per
+# (score column x tail): the registry row (which validates the whole registry on each
+# access) and the promise sentence composed from it. A default call over a battery walks
+# hundreds of cells and neither of these varies across them.
+selector_constants <- function(selector) {
+  list(row = cier_cutoff_spec_row(selector), promises = cutoff_promises(selector))
+}
+
+# One tail's spec. A LEVEL IS SPLIT ACROSS THE TAILS and a hyperparameter is not: half a
+# review budget in each tail keeps the two-sided rule's total workload at the budget that
+# was asked for, where halving a fence width or a search region would be a different rule
+# in each tail rather than the same rule read at both ends.
+tail_spec <- function(spec, n_tails) {
+  if (n_tails == 1L || is.na(spec$rate_arg) || is.na(spec$rate)) {
+    return(spec)
+  }
+  spec$rate <- spec$rate / n_tails
+  spec
+}
+
+# The object a conventional threshold was calibrated on, or NA where nothing says. A
+# published number was calibrated on a whole survey or on a single scale, and applying it
+# to the other is a different rule -- so it travels on the record rather than being assumed
+# to match whatever unit the score was taken over.
+#
+# NOT DEFAULTED. `fixed` states its threshold as a fraction of the item count, which is a
+# whole-instrument convention wherever an index registers one, so that is what the registry
+# supplies. `literal` is a number the caller typed and cier knows nothing about what it was
+# calibrated on; filling in "survey" there would assert a provenance nobody stated, and the
+# mismatch note would then fire or stay silent on cier's guess rather than on the user's.
+cutoff_unit <- function(spec, spec_row) {
+  if (!identical(spec_row$family, "conventional")) {
+    return(NA_character_)
+  }
+  spec$params$unit %||%
+    if (identical(spec$method, "fixed")) cier_score_resolutions()[[1L]] else NA_character_
 }
 
 # ---- the verb ----------------------------------------------------------------
@@ -392,9 +582,9 @@ cutoffs_empty <- function() {
              selector = character(0L), family = character(0L), cutoff = numeric(0L),
              status = character(0L), reason = character(0L), direction = character(0L),
              tie = character(0L), rate = numeric(0L), rate_arg = character(0L),
-             grid = character(0L), n_grid = integer(0L), n_scored = integer(0L),
-             n_flagged = integer(0L), n_tied = integer(0L), promises = character(0L),
-             stringsAsFactors = FALSE)
+             unit = character(0L), grid = character(0L), n_grid = integer(0L),
+             n_scored = integer(0L), n_flagged = integer(0L), n_tied = integer(0L),
+             promises = character(0L), stringsAsFactors = FALSE)
 }
 
 cutoffs_refusals_empty <- function() {
@@ -413,7 +603,7 @@ warn_cutoff_abstentions <- function(rows, call) {
   if (length(at) == 0L) {
     return(invisible(NULL))
   }
-  labels <- paste(rows$column[at], rows$selector[at], sep = " x ")
+  labels <- paste(rows$column[at], rows$selector[at], rows$direction[at], sep = " x ")
   causes <- unique(rows$reason[at])
   cier_warn(
     "cier_warning_insufficient_items",
@@ -457,14 +647,39 @@ warn_cutoff_abstentions <- function(rows, call) {
 #' one respondent do not merely perturb the estimate the way they would for a percentile:
 #' they void the guarantee. cier holds no respondent id, so it cannot check this for you.
 #'
+#' **An index suspicious in both tails is cut once per tail.** [cier_irv] is the one, and
+#' each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
+#' one end and decline the other. A review budget is split in half between the tails, so
+#' the budget you set is the workload you get. Rules with no two-sided form are not offered
+#' there at all: a conventional threshold is a one-sided published number with no
+#' principled mirror, and the two knees read the bend in the direction the sorted curve
+#' rises.
+#'
+#' **Both realised burdens are on the record.** `n_flagged` is what the comparator this cut
+#' used flagged and `n_tied` is how many respondents sit exactly on the cutoff, so the other
+#' comparator would flag `n_flagged - n_tied` (from `"inclusive"`) or `n_flagged + n_tied`
+#' (from `"strict"`) -- and on a score that takes few distinct values that difference is
+#' most of the burden. `print()` shows both. When a review budget falls *between* them, no
+#' threshold treating equal scores equally reaches it; cier reports both bounds and says so
+#' rather than splitting a tie at random.
+#'
 #' **Abstention is an answer.** A rule that cannot cut these scores -- too few of them,
 #' all of them equal, a support too coarse for a rule that reads the distribution's shape
-#' -- returns `NA` with the reason it gave, never a `0` and never an error. A rule this
-#' call could not supply the *input* for is different again: it produces no row at all and
-#' is listed on `$refusals`, because "never asked" and "asked and declined" are different
-#' answers. `"mc_null"` is always in that second group here, since the null it cuts
-#' against is simulated by the index from the response block, which a score record does
-#' not carry.
+#' -- returns `NA` with the reason it gave, never a `0` and never an error. So does a rule
+#' whose cutoff lands where the statistic cannot go: a published threshold longer than the
+#' questionnaire, or a robust fence widened past the arithmetic maximum, would flag nobody
+#' whatever the respondents answered, and that zero is a property of the threshold rather
+#' than a finding about the sample. A rule this call could not supply the *input* for is
+#' different again: it produces no row at all and is listed on `$refusals`, because "never
+#' asked" and "asked and declined" are different answers. `"mc_null"` is always in that
+#' second group here, since the null it cuts against is simulated by the index from the
+#' response block, which a score record does not carry.
+#'
+#' **A conventional threshold carries the object it was calibrated on.** A published number
+#' was fixed on a whole survey or on a single scale, and applying it to the other is a
+#' different rule whose burden is not comparable with the studies that used it. The `unit`
+#' column records which, and `print()` says so when it differs from the unit the score was
+#' taken over.
 #'
 #' **What this does not tell you.** How many people a rule would remove, how much the
 #' rules disagree, and who could not be evaluated -- that is the whole of it. Nothing here
@@ -481,26 +696,28 @@ warn_cutoff_abstentions <- function(rows, call) {
 #'   worth writing down. Naming a rule a score cannot be cut with is a typed error listing
 #'   the ones it can.
 #' @param ... Hyperparameters for the rules that take them -- `share` for the review
-#'   budget, `alpha` for the calibrated levels, `z`, `k`, `S`, `spar`, `curve`, `region`,
-#'   and `calib` for `"conformal"`. Each is passed only to the rules that accept it, so
-#'   one call can set both a budget and a level without either standing in for the other.
-#'   A name no rule in the call accepts is an error rather than a knob that does nothing.
-#'   See [cier_cutoff()] for what each one means.
-#' @param direction Which tail is suspicious, `"upper"` or `"lower"`. Required when
-#'   `scores` is a bare numeric vector, and refused on a `cier_scores`, where each index's
-#'   tail is already registered.
+#'   budget, `alpha` for the calibrated levels, `frac` for the published fraction of the
+#'   item count, `z`, `k`, `S`, `spar`, `curve`, `region`, `calib` for `"conformal"`, and
+#'   `value` and `unit` for the conventional thresholds. Each is passed only to the rules
+#'   that accept it, so one call can set both a budget and a level without either standing
+#'   in for the other. A name no rule in the call accepts is an error rather than a knob
+#'   that does nothing. See [cier_cutoff()] for what each one means.
+#' @param direction Which tail is suspicious: `"upper"`, `"lower"`, or `"both"` for one
+#'   cutoff per tail. Required when `scores` is a bare numeric vector, and refused on a
+#'   `cier_scores`, where each index's tail is already registered.
 #' @param tie How a respondent sitting exactly *on* a cutoff is treated: `"inclusive"`
 #'   (the default) flags them, `"strict"` does not. It reaches every rule except
 #'   `"conformal"`, whose guarantee depends on its own comparator.
 #'
 #' @return
-#' A `cier_cutoffs`: a list with `cutoffs` (one row per score column per rule -- the
-#' resolved `cutoff` and its `status` and `reason`, the `family` and `promises`, the
-#' `rate` and what it means, the realised `grid`, and the burden as `n_flagged` and
-#' `n_tied` out of `n_scored`), a parallel `diagnostics` list holding whatever each rule
-#' computed on the way, `refusals`, the scoring unit `by`, the respondent count `n`, and a
-#' `fingerprint` of the scores these cuts were taken on. Hand it to [cier_flag()] with a
-#' rule you have chosen.
+#' A `cier_cutoffs`: a list with `cutoffs` (one row per score column per rule per *tail* --
+#' the resolved `cutoff` and its `status` and `reason`, the `family` and `promises`, the
+#' `direction` it cuts, the `rate` and what it means, the `unit` a conventional threshold
+#' was calibrated on, the realised `grid`, and the burden as `n_flagged` and `n_tied` out
+#' of `n_scored`), a parallel `diagnostics` list holding whatever each rule computed on the
+#' way, `refusals`, the scoring unit `by`, the respondent count `n`, and a `fingerprint` of
+#' the scores these cuts were taken on. Hand it to [cier_flag()] with a rule you have
+#' chosen.
 #'
 #' @family orchestration
 #' @seealso [cier_cutoff()] for what each rule cuts at, [cier_flag()] for turning a chosen
@@ -537,11 +754,16 @@ cier_find_cutoff <- function(scores, method = NULL, ..., direction = NULL,
   call <- rlang::current_env()
   view <- cutoff_score_view(scores, direction, call)
   dots <- cutoff_knobs(list(...), call)
-  check_calib_one_column(dots, view, call)
-  if (!is.null(tie)) check_choice(tie, "tie", cier_flag_ties(), call = call)
   requests <- cutoff_requests(method, call)
+  check_calib_one_column(dots, requests, view, call)
+  if (!is.null(tie)) check_choice(tie, "tie", cier_flag_ties(), call = call)
+  # Built once for the whole call: the registry validates itself on every access and the
+  # promise sentence is a pure function of the selector, so both are read once per selector
+  # rather than once per (column x selector x tail).
+  constants <- lapply(stats::setNames(nm = unique(cier_cutoff_specs()$method)),
+                      selector_constants)
   cells <- lapply(seq_len(ncol(view$value)), function(i) {
-    find_cutoff_column(view, i, requests, dots, tie, call)
+    find_cutoff_column(view, i, requests, dots, tie, call, constants)
   })
   rows <- do.call(rbind, c(list(cutoffs_empty()),
                            lapply(cells, function(cell) cell$rows)))
@@ -557,19 +779,29 @@ cier_find_cutoff <- function(scores, method = NULL, ..., direction = NULL,
 # One score column's cells. `requests = NULL` takes every admissible selector and logs
 # the ones this call cannot supply; a named rule is checked against the column rather than
 # silently dropped, since a rule named for a score it cannot cut is a mistake to correct.
-find_cutoff_column <- function(view, i, requests, dots, tie, call) {
+#
+# ONE CELL PER TAIL. A two-sided index resolves each tail separately, and the two cells stay
+# apart because they are different answers: a rule can cut one tail and decline the other,
+# with its own level, its own burden and its own tie mass on each.
+find_cutoff_column <- function(view, i, requests, dots, tie, call, constants = list()) {
   admissible <- cutoff_admissible(view, i)
   selectors <- names(requests) %||% admissible
   if (!is.null(requests)) {
     check_cutoff_selectors(selectors, admissible, view, i, call)
   }
-  refused <- vapply(selectors, cutoff_refusal, character(1L), knobs = dots,
-                    USE.NAMES = FALSE)
+  refused <- vapply(selectors, function(selector) {
+    cutoff_refusal(selector, requests[[selector]], view, i, dots)
+  }, character(1L), USE.NAMES = FALSE)
+  tails <- index_tails(view$methods$direction[[i]])
   # A NAMED selector this call cannot supply is still a refusal rather than an error: the
   # missing piece is an input, and saying so beats refusing to answer the rest of the call.
-  cells <- lapply(selectors[is.na(refused)], function(selector) {
-    find_cutoff_cell(view, i, selector, requests[[selector]], dots, tie, call)
-  })
+  cells <- unlist(lapply(selectors[is.na(refused)], function(selector) {
+    fixed <- constants[[selector]] %||% selector_constants(selector)
+    lapply(tails, function(tail) {
+      find_cutoff_cell(view, i, selector, tail, length(tails), requests[[selector]],
+                       dots, tie, call, fixed)
+    })
+  }), recursive = FALSE)
   list(rows = do.call(rbind, lapply(cells, function(cell) cell$row)),
        diagnostics = lapply(cells, function(cell) cell$diagnostics),
        refusals = column_refusals(view, i, selectors, refused))
@@ -618,16 +850,34 @@ format_level <- function(rate, rate_arg) {
   if (is.na(rate_arg) || is.na(rate)) "--" else paste0(rate_arg, " ", format(rate))
 }
 
-# One line per rule that cut: the level, the cut, the burden, and the tie mass sitting
-# exactly on it. NOT sorted by burden -- a burden-ranked menu is pre-ranked on the most
-# treacherous axis, so the order is the registry's, which groups the families.
-cutoffs_cut_lines <- function(rows) {
-  sprintf("%-11s %-14s cut %-10s flags %s%s", rows$selector,
+# One line per rule that cut: the tail, the level, the cut, and BOTH realised burdens --
+# the one this comparator produced and the one the other would, which differ by exactly the
+# mass sitting on the cut. Reporting one of them alone is what makes a tie-heavy score look
+# like it was cut at a budget nothing could reach. NOT sorted by burden: a burden-ranked
+# menu is pre-ranked on the most treacherous axis, so the order is the registry's, which
+# groups the families.
+cutoffs_cut_lines <- function(rows, tails) {
+  sprintf("%-11s %s%-14s cut %-10s flags %s%s", rows$selector,
+          if (length(tails) > 1L) sprintf("%-6s ", rows$direction) else "",
           map_chr2(format_level, rows$rate, rows$rate_arg),
           vapply(rows$cutoff, format_cutoff, character(1L)),
           map_chr2(format_burden, rows$n_flagged, rows$n_scored),
-          ifelse(!is.na(rows$n_tied) & rows$n_tied > 0L,
-                 sprintf("   %d sitting on the cut", rows$n_tied), ""))
+          format_tie_bound(rows))
+}
+
+# The other realised burden, where a tie mass makes it a different number. Vectorised over
+# the rows and phrased from the comparator this cut used, because the tie mass moves from
+# one side of the cut to the other and "the other comparator" is not a phrase an applied
+# reader has to know.
+format_tie_bound <- function(rows) {
+  strict <- rows$tie == "strict"
+  other <- ifelse(strict, rows$n_flagged + rows$n_tied, rows$n_flagged - rows$n_tied)
+  said <- ifelse(strict,
+                 sprintf("   %d score exactly on the cut and are not flagged; counting them, %d",
+                         rows$n_tied, other),
+                 sprintf("   %d score exactly on the cut; without them, %d",
+                         rows$n_tied, other))
+  ifelse(is.na(rows$n_tied) | rows$n_tied == 0L, "", said)
 }
 
 # vapply over two parallel vectors. mapply() would return a list from a zero-row frame,
@@ -636,9 +886,10 @@ map_chr2 <- function(fn, x, y) {
   vapply(seq_along(x), function(i) fn(x[[i]], y[[i]]), character(1L))
 }
 
-# The spread across the rules that cut, which is the number the record exists to show: one
-# rule's burden is a choice, and the range over the rules is what that choice was made
-# from.
+# The spread across the cuts that resolved, which is the number the record exists to show:
+# one cut's burden is a choice, and the range over the rules is what that choice was made
+# from. Counted in CUTS rather than rules, because a two-sided index contributes two of
+# them under one rule and calling those two rules would overstate the disagreement.
 cutoffs_spread_line <- function(rows) {
   cut <- rows[!is.na(rows$cutoff), , drop = FALSE]
   if (nrow(cut) == 0L) {
@@ -651,9 +902,10 @@ cutoffs_spread_line <- function(rows) {
   lo <- which.min(cut$n_flagged)
   hi <- which.max(cut$n_flagged)
   share <- function(i) burden_share(cut$n_flagged[[i]], cut$n_scored[[i]])
-  sprintf("Spread: %d (%s, %s) to %d (%s, %s) of %d, across the %d rules that cut.",
-          cut$n_flagged[[lo]], share(lo), cut$selector[[lo]],
-          cut$n_flagged[[hi]], share(hi), cut$selector[[hi]],
+  label <- selector_label(cut, unique(rows$direction))
+  sprintf("Spread: %d (%s, %s) to %d (%s, %s) of %d, across the %d cuts that resolved.",
+          cut$n_flagged[[lo]], share(lo), label[[lo]],
+          cut$n_flagged[[hi]], share(hi), label[[hi]],
           cut$n_scored[[hi]], nrow(cut))
 }
 
@@ -661,17 +913,23 @@ cutoffs_spread_line <- function(rows) {
 # those conditions rather than signalling them -- a diagnostic nobody sees is worse than
 # no diagnostic, and the burden alone does not say which of its two readings applies.
 cutoffs_watch_lines <- function(rows) {
+  # Rows as a list of columns, sliced with `[[`: `[.data.frame` rebuilds a one-row frame
+  # per cutoff, and print() is walked over every row of a record whose printed output is a
+  # fixed number of lines however many rows it holds.
+  cols <- as.list(rows)
   notes <- vapply(seq_len(nrow(rows)),
-                  function(i) cutoff_watch_note(rows[i, , drop = FALSE]),
+                  function(i) cutoff_watch_note(lapply(cols, `[[`, i)),
                   character(1L))
   at <- which(!is.na(notes))
   if (length(at) == 0L) {
     return(character(0L))
   }
   # One entry per (rule, note): a within-scale block holds one row per scale, and the same
-  # sentence repeated forty times is not forty findings.
-  seen <- unique(data.frame(selector = rows$selector[at], note = notes[at],
-                            stringsAsFactors = FALSE))
+  # sentence repeated forty times is not forty findings. The tail is part of the rule's
+  # name here, because on a two-sided index the two cuts can warn about different things.
+  seen <- unique(data.frame(selector = selector_label(rows[at, , drop = FALSE],
+                                                      unique(rows$direction)),
+                            note = notes[at], stringsAsFactors = FALSE))
   design_wrap(paste0("Watch: ",
                      paste(sprintf("%s -- %s", seen$selector, seen$note),
                            collapse = "; "), "."), indent = 2L, exdent = 4L)
@@ -683,9 +941,41 @@ cutoffs_declined_lines <- function(rows) {
   if (nrow(declined) == 0L) {
     return(character(0L))
   }
+  # One entry per (rule, tail, cause): a within-scale block holds one row per scale, and a
+  # rule declining on every scale for the same reason is one finding rather than forty.
+  seen <- unique(data.frame(selector = selector_label(declined, unique(rows$direction)),
+                            reason = declined$reason, stringsAsFactors = FALSE))
   design_wrap(paste0("No cutoff: ",
-                     paste(sprintf("%s -- %s", declined$selector, declined$reason),
+                     paste(sprintf("%s -- %s", seen$selector, seen$reason),
                            collapse = "; "), "."), indent = 2L, exdent = 4L)
+}
+
+# What the bracket after a two-sided column says. IT HAS TO EXPLAIN THE HALVED LEVEL: a
+# user who asked for `share = 0.05` reads `share 0.025` on the line below, and without this
+# that number looks like a bug rather than half a budget spent at each end.
+tails_headline <- function(rows, tails) {
+  if (length(tails) < 2L) {
+    return(paste(tails, "tail"))
+  }
+  at <- which(!is.na(rows$rate_arg) & !is.na(rows$rate))
+  if (length(at) == 0L) {
+    return("both tails, one cutoff each")
+  }
+  levels <- unique(rows$rate[at])
+  sprintf("both tails, one cutoff each; %s %s splits to %s per tail",
+          rows$rate_arg[[at[[1L]]]], commas(format(levels * 2)),
+          commas(format(levels)))
+}
+
+# How a rule is named in a report line: by itself where the column has one tail, and with
+# the tail it cut where it has two, since a two-sided rule can resolve one and decline the
+# other and the two must not read as one verdict. `tails` is the COLUMN's, not the subset
+# being rendered -- half a two-sided pair is exactly the case that needs the label.
+selector_label <- function(rows, tails) {
+  if (length(tails) < 2L) {
+    return(rows$selector)
+  }
+  sprintf("%s (%s)", rows$selector, rows$direction)
 }
 
 # The rules this call never asked, once for the record rather than once per column: the
@@ -706,11 +996,13 @@ cutoffs_refusal_lines <- function(x) {
 }
 
 # One block per score column: the header a reader needs to read the numbers under it
-# (which tail), then the burdens, the spread, and what declined.
+# (which tail, or that there are two), then the burdens, the spread, and what declined.
 cutoffs_column_block <- function(x, column) {
   rows <- x$cutoffs[x$cutoffs$column == column, , drop = FALSE]
-  head <- sprintf("%s [%s tail]", column, rows$direction[[1L]])
-  c(head, paste0("  ", cutoffs_cut_lines(rows[!is.na(rows$cutoff), , drop = FALSE])),
+  tails <- unique(rows$direction)
+  head <- sprintf("%s [%s]", column, tails_headline(rows, tails))
+  c(head,
+    paste0("  ", cutoffs_cut_lines(rows[!is.na(rows$cutoff), , drop = FALSE], tails)),
     paste0("  ", cutoffs_spread_line(rows)), cutoffs_watch_lines(rows),
     cutoffs_declined_lines(rows))
 }
@@ -720,21 +1012,34 @@ cutoffs_column_block <- function(x, column) {
 # forty scales would print four hundred lines of a table `$cutoffs` already holds.
 cutoffs_method_block <- function(x, method) {
   rows <- x$cutoffs[x$cutoffs$method %in% method, , drop = FALSE]
-  head <- sprintf("%s [%s tail, %d scale%s]", method, rows$direction[[1L]],
-                  length(unique(rows$scale)),
-                  if (length(unique(rows$scale)) == 1L) "" else "s")
-  body <- vapply(unique(rows$selector), function(selector) {
-    at <- rows[rows$selector == selector, , drop = FALSE]
+  tails <- unique(rows$direction)
+  n_scales <- length(unique(rows$scale))
+  head <- sprintf("%s [%s, %d scale%s]", method, tails_headline(rows, tails),
+                  n_scales, if (n_scales == 1L) "" else "s")
+  # Keyed by (rule, tail): on a two-sided index the two cuts have different levels and
+  # different burdens, and one line covering both would report a range across a boundary
+  # rather than across the scales.
+  keys <- unique(rows[, c("selector", "direction")])
+  body <- vapply(seq_len(nrow(keys)), function(j) {
+    at <- rows[rows$selector == keys$selector[[j]] &
+                 rows$direction == keys$direction[[j]], , drop = FALSE]
+    # The tail is its own column, as in the survey-level block, so the numbers under a
+    # two-sided index stay in the same place as under a one-sided one.
+    label <- sprintf("%-11s %s", keys$selector[[j]],
+                     if (length(tails) > 1L) sprintf("%-6s", keys$direction[[j]]) else "")
     cut <- at[!is.na(at$cutoff), , drop = FALSE]
     if (nrow(cut) == 0L) {
-      return(sprintf("%-11s cut on none of %d scales -- %s", selector, nrow(at),
-                     at$reason[[1L]]))
+      # The count only: the causes are in the declined block below, where they are one
+      # entry per distinct reason rather than one per scale.
+      return(sprintf("%s cut on none of %d scales", label, nrow(at)))
     }
-    sprintf("%-11s cut %s to %s on %d / %d scales   flags %d to %d per scale",
-            selector, format_cutoff(min(cut$cutoff)), format_cutoff(max(cut$cutoff)),
+    sprintf("%s cut %s to %s on %d / %d scales   flags %d to %d per scale",
+            label, format_cutoff(min(cut$cutoff)), format_cutoff(max(cut$cutoff)),
             nrow(cut), nrow(at), min(cut$n_flagged), max(cut$n_flagged))
   }, character(1L), USE.NAMES = FALSE)
-  c(head, paste0("  ", body), cutoffs_watch_lines(rows))
+  # The causes too, exactly as the survey block gives them: "cut on 3 of 5 scales" without
+  # them leaves a reader unable to tell an out-of-range threshold from a coarse support.
+  c(head, paste0("  ", body), cutoffs_watch_lines(rows), cutoffs_declined_lines(rows))
 }
 
 # What each rule that appears in the record promises, once per rule rather than once per
@@ -768,8 +1073,9 @@ print.cier_cutoffs <- function(x, ...) {
                      could supply. {.code $refusals} says which rules were not asked.")
     } else {
       cli::cli_text("{length(unique(rows$selector))} rule{?s} on \\
-                     {length(unique(rows$column))} score column{?s} = {nrow(rows)} \\
-                     cutoff{?s}, over {x$n} respondent{?s}.")
+                     {length(unique(rows$column))} score column{?s}: {nrow(rows)} \\
+                     cutoff{?s} over {x$n} respondent{?s} (one per tail, so a two-sided \\
+                     index takes two).")
       verbatim_lines(unlist(blocks, use.names = FALSE))
       if (nrow(x$refusals) > 0L) {
         cli::cli_text("Never asked, for want of an input this call cannot supply \\

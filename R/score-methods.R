@@ -301,24 +301,48 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #'
 #' The sample standard deviation of a respondent's answers across items (Marjanovic,
 #' Holden, Struthers, Cribbie & Greenglass, 2015), computed over the raw response row with
-#' no scale blocking. Low variability flags carelessness, so the suspicious tail is the
-#' lower one.
+#' no scale blocking. **Both tails are suspicious**, and it is the only index in the
+#' package for which that is true.
 #'
 #' @details
+#' **Why two tails.** Straightlining and adjacent alternation (3, 4, 3, 4, ...) compress a
+#' row's variability *below* a real respondent's, because a genuine trait profile varies by
+#' more than one category. Endpoint alternation (1, 5, 1, 5, ...) and extreme random
+#' responding inflate it *above*. Those are different careless behaviours, and whichever
+#' single tail were registered the index would be blind to one of them by construction. So
+#' [cier_find_cutoff()] resolves one cutoff per tail -- half a review budget in each -- and
+#' [cier_flag()] records which tail produced each flag in `$tail`.
+#'
+#' It also means the rules that can cut this index are the ones with a defined two-sided
+#' form: `"percentile"`, `"mad"`, `"adjbox"` and `"max_gap"`. A conventional threshold is a
+#' one-sided published number with no principled mirror, and `"chord"` / `"kneedle"` read
+#' the bend in the direction the sorted curve rises, so neither is offered here.
+#'
 #' Blank items are dropped. A respondent with fewer than two answered items has no defined
 #' standard deviation and abstains; a constant respondent with at least two items scores
 #' `0`.
+#'
+#' **The score is bounded**, by the response range and by how many items the shortest row
+#' answered, and the bound is reported with the scores. It matters because a robust fence
+#' at its own paper's default width routinely lands *outside* it -- above the largest
+#' variability the scale allows, or below zero -- where it would flag nobody whatever the
+#' respondents did. cier abstains there rather than reporting that zero as a finding.
 #'
 #' On a battery mixing response widths the row mean sits between the blocks, so every
 #' respondent picks up the level gap as variability -- score homogeneous subsets
 #' separately there.
 #'
 #' @section What this catches:
-#' Straightlining and midpoint responding, which compress the response range.
+#' In the lower tail, straightlining and midpoint responding, which compress the response
+#' range, and adjacent alternation, whose variability sits below a careful respondent's. In
+#' the upper tail, endpoint alternation and random responding confined to the extreme
+#' categories, both of which inflate it.
 #'
 #' @section What this misses:
-#' Random responding, which inflates variability rather than compressing it, and
-#' marginal-preserving random responding with ordinary variance.
+#' Uniform random responding, whose variability lands inside the careful bulk unless it is
+#' confined to the extremes; marginal-preserving random responding with ordinary variance;
+#' and the staircase, which walks the categories one step at a time and so has a perfectly
+#' ordinary within-person SD. All three sit between the two tails.
 #'
 #' @references
 #' Marjanovic, Z., Holden, R., Struthers, W., Cribbie, R., & Greenglass, E.
@@ -699,7 +723,10 @@ score_pairing <- function(d, critical_r, reference, pairing, top_pairs = NULL) {
 #' this index produces carries its realised `n`, `n_items`, `max_observed`,
 #' `max_possible`, `expected` and `usable_range` in `$diagnostics`, and `print()` renders
 #' them. The compression is an artefact of small *n*, not a property of the index, and
-#' must be reported with its *n*.
+#' must be reported with its *n*. The bound is the *complete-data* identity, so on a block
+#' with any missing response `max_possible` and `usable_range` are `NA` and nothing is
+#' printed: the pairwise covariance this index falls back to does not obey it, and a
+#' distance above its own stated ceiling is worse than no ceiling.
 #'
 #' **Computing it per scale is what buys the range back**, because the same *n* then meets
 #' a much smaller *J*: at *J* = 20 the same three sample sizes give roughly 5, 12.5 and 25
@@ -752,13 +779,19 @@ NULL
 # travel with the score instead of being turned into a caveat on it -- and their ratio is
 # the whole argument for taking the distance per scale, where the same n meets a much
 # smaller J.
-mahalanobis_range <- function(value, n_items, n) {
+# THE CEILING IS THE COMPLETE-DATA ESTIMATOR'S, so it is withheld on an incomplete block
+# rather than reported as one. The kernel estimates the covariance pairwise and zero-fills
+# the centred missing cells, and that estimator is not the one the identity is derived for:
+# with a third of the cells missing the observed distances run past the closed form
+# (measured 65.4 against a ceiling of 58.0), so printing it there would show a maximum above
+# its own ceiling and a "usable range" computed from an identity that does not hold.
+mahalanobis_range <- function(value, n_items, n, complete = TRUE) {
   scored <- value[!is.na(value)]
   list(n_items = n_items, n = n,
        max_observed = if (length(scored) == 0L) NA_real_ else max(scored),
-       max_possible = (n - 1)^2 / n,
+       max_possible = if (complete) mahalanobis_max(n) else NA_real_,
        expected = n_items * (n - 1) / n,
-       usable_range = (n - 1) / n_items)
+       usable_range = if (complete) (n - 1) / n_items else NA_real_)
 }
 
 score_mahalanobis <- function(d) {
@@ -781,7 +814,7 @@ score_mahalanobis <- function(d) {
   warn_partial_rows(res$value, d$responses, call = d$call)
   list(value = res$value, reason = reason,
        diagnostics = mahalanobis_range(res$value, ncol(d$responses),
-                                       nrow(d$responses)))
+                                       nrow(d$responses), !anyNA(d$responses)))
 }
 
 # Why Mahalanobis could answer for nobody, in the words of the failure that stopped it.

@@ -36,8 +36,33 @@
 # Adding or removing an R-SUPPORT carrier changes prose that counts them -- cier_prepare()'s
 # Details says "the three shape rules" -- so that sentence moves in the same edit. No test
 # pins the count; the eligibility tests assert membership, which a fourth carrier passes.
+#
+# `min_distinct` states R-SUPPORT's distinct-value floor AS AN ADMISSIBILITY CLAUSE the
+# selector declares, rather than leaving it inside the rule's predicate. It matters because
+# the clause decides whether a shape rule EXISTS as a cell at all, and on a MAXIMUM
+# statistic (max LongString) how many distinct values a sample shows is a function of n --
+# so a family that vanishes on a small programme and appears on a large one has done so for
+# a reason about programme size, not about the index. A decline rate for those selectors is
+# therefore only readable with the n it was measured at.
+#
+# `two_sided` is whether the selector has a DEFINED two-sided form, and it is the
+# admissibility a two-sided index (cier_index_tails()) reads. Family 1 has none
+# deliberately: a published cut-off is a one-sided number and there is no principled way to
+# invent its mirror, so a conventional threshold is evaluated one-sided and its blindness to
+# the other tail is a property of current practice rather than something cier repairs.
+# `chord` and `kneedle` have none because they are registered for one tail already -- both
+# read the bend in the direction the sorted curve rises, and the mirrored construction is a
+# different rule with no source behind it -- so family 4's two-sided form is the gap rule.
+# `conformal` has none because splitting alpha across two tails makes the realised level a
+# union bound rather than the level it states, which is the one thing that selector is for.
+#
 # `abstains` is the selector's OWN abstention vocabulary -- the `status` its resolver
-# reports when it returns no cutoff.
+# reports when it returns no cutoff. Every row carries
+# `threshold_outside_attainable_range`: the range veto is applied to every resolved cutoff
+# in one place (spec_resolve), so any selector can be seen to make that abstention.
+
+# Spelled once because every row carries it; see the header.
+.cier_range_status <- "threshold_outside_attainable_range"
 
 .cier_cutoff_specs <- data.frame(
   method = c(
@@ -104,7 +129,7 @@
   # IS a budget or a level belongs under `rate_arg`, beside the meaning it carries.
   params = c(
     "",
-    "",
+    "unit",
     "",
     "",
     "",
@@ -113,11 +138,13 @@
     "k",
     "calib",
     "region",
-    ""
+    "value;unit"
   ),
-  # Hyperparameters with no default, so a spec cannot be built without them. Only
-  # conformal has one: `calib` is DATA, not a knob, and a conformal spec carrying none
-  # describes a rule no index could ever resolve. Must be a subset of `params`.
+  # Hyperparameters with no default, so a spec cannot be built without them. Two have one,
+  # and both are DATA rather than knobs: conformal's `calib` is the reference sample its
+  # cutoff is an order statistic of, and `literal`'s `value` is the published threshold
+  # itself -- neither has a default that would not be cier inventing a number. Must be a
+  # subset of `params`.
   required = c(
     "",
     "",
@@ -129,7 +156,7 @@
     "",
     "calib",
     "",
-    ""
+    "value"
   ),
   input = c(
     "values",
@@ -158,6 +185,21 @@
     NA_character_,
     NA_character_,
     NA_character_
+  ),
+  # Whether the selector has a defined two-sided form (see the header). Only a selector
+  # already defined for either tail can have one.
+  two_sided = c(
+    TRUE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    FALSE,
+    TRUE,
+    TRUE,
+    FALSE,
+    TRUE,
+    FALSE
   ),
   # The comparator the selector's own validity DEPENDS on, and which a spec therefore
   # cannot override; NA leaves the choice to the caller. Only conformal has one: the
@@ -271,29 +313,46 @@
     "R-SUPPORT",
     ""
   ),
+  # R-SUPPORT's distinct-value floor, declared by the selector that needs it (see the
+  # header). NA for a selector with no such clause.
+  min_distinct = c(
+    NA_integer_,
+    NA_integer_,
+    NA_integer_,
+    NA_integer_,
+    20L,
+    20L,
+    NA_integer_,
+    NA_integer_,
+    NA_integer_,
+    20L,
+    NA_integer_
+  ),
   # `insufficient_support_resolution` appears on every R-SUPPORT row because that rule is
-  # enforced where an index meets a selector (spec_cutoff), over a cutoff the selector had
+  # enforced where a cut is resolved (spec_resolve), over a cutoff the selector had
   # already resolved -- so it is an abstention the selector can be seen to make without
   # appearing anywhere in its own kernel. The other two enforced rules need no entry:
   # R-SCALE's `zero_scale` is already each carrier's own guard, and R-CALIB resolves a
   # cutoff rather than abstaining.
   abstains = c(
-    "too_few_scores;constant_scores",
-    "",
-    "",
+    paste0("too_few_scores;constant_scores;", .cier_range_status),
+    .cier_range_status,
+    .cier_range_status,
     # The first four are the owning index's generator failing (it names them itself);
     # `no_null` is the selector's own -- a null it was handed with no finite score in it.
-    "too_few_items;too_few_complete;too_few_varying;degenerate_null;no_null",
+    paste0("too_few_items;too_few_complete;too_few_varying;degenerate_null;no_null;",
+           .cier_range_status),
     paste0("too_few_scores;constant_scores;too_few_grid_points;",
-           "insufficient_support_resolution"),
+           "insufficient_support_resolution;", .cier_range_status),
     paste0("too_few_scores;constant_scores;too_few_grid_points;no_knee;",
-           "insufficient_support_resolution"),
-    "too_few_scores;zero_scale",
-    "too_few_scores;constant_scores;zero_scale;engine_unavailable",
-    "no_calibration",
+           "insufficient_support_resolution;", .cier_range_status),
+    paste0("too_few_scores;zero_scale;", .cier_range_status),
+    paste0("too_few_scores;constant_scores;zero_scale;engine_unavailable;",
+           .cier_range_status),
+    paste0("no_calibration;", .cier_range_status),
     paste0("too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap;",
-           "insufficient_support_resolution"),
-    ""
+           "insufficient_support_resolution;", .cier_range_status),
+    .cier_range_status
   ),
   provenance = c(
     "percentile",
@@ -308,13 +367,12 @@
     "max_gap",
     "literal"
   ),
-  # Whether cier_cutoff() will build a spec for it. `fixed` and `literal` are already
-  # spelled by a wrapper argument (`frac` / `cutoff = <number>`), so a spec form would
-  # be a second spelling of one knob; they stay here because the registry describes
-  # every resolution path and resolve_cutoff() dispatches through it.
+  # Whether cier_cutoff() will build a spec for it. All of them: family 1 is current
+  # practice and therefore the thing to beat, so a package that cannot cut with a published
+  # number cannot compare itself against one. `fixed` takes its level as a fraction of the
+  # scoring unit's item count and `literal` as the threshold itself.
   user_selectable = c(
     TRUE,
-    FALSE,
     TRUE,
     TRUE,
     TRUE,
@@ -323,7 +381,8 @@
     TRUE,
     TRUE,
     TRUE,
-    FALSE
+    TRUE,
+    TRUE
   ),
   stringsAsFactors = FALSE
 )
@@ -395,7 +454,12 @@
   share = "Its level is a REVIEW BUDGET (`share`) and controls no error rate.",
   alpha = "Its level is a CALIBRATED LEVEL (`alpha`) read off a reference distribution,
            so the share of your sample flagged is free to differ from it.",
-  frac = "Its level is a MULTIPLIER (`frac`) on a sample statistic."
+  # `fixed` is the only selector that takes one, and it multiplies the scoring unit's ITEM
+  # COUNT -- a fact about the instrument, not about the sample. Calling it a sample
+  # statistic would say the threshold moves with who answered, which is the one thing a
+  # conventional cut-off does not do.
+  frac = "Its level is a MULTIPLIER (`frac`) on the item count of the block being scored,
+          so it moves with the instrument and not with the sample."
 )
 
 # A selector whose level does not mean what its argument name means elsewhere. Only
@@ -405,18 +469,36 @@
   chisq = "Its level is a chi-square tail probability (`alpha`), applied verbatim because
            that is what practice does -- but with the centroid and covariance estimated
            from the same sample the exact null is a scaled Beta, so the number is a
-           convention and NOT a calibrated level."
+           convention and NOT a calibrated level.",
+  # Without this it falls through to the no-level clause, which says the cut came from the
+  # shape of the scores -- the opposite of what a threshold the caller typed in is.
+  literal = "It takes no level: the cutoff is the number you supplied, in the score's own
+             units, and nothing about your sample moved it."
 )
 
-# A condition without which the promise is not the promise. Only conformal: its
-# finite-sample rank correction assumes exchangeable ROWS, so repeated administrations by
-# one person do not perturb the estimate the way they would for a percentile -- they void
-# the guarantee. cier holds no respondent id, so this cannot be checked at run time, which
-# is exactly why it travels beside the promise.
+# A condition without which the promise is not the promise. Only conformal, and it has TWO
+# -- cier can check neither, which is exactly why they travel beside the promise rather
+# than in a help page.
+#
+# The first is the finite-sample rank correction's: it assumes exchangeable ROWS, so
+# repeated administrations by one person do not perturb the estimate the way they would for
+# a percentile, they void the guarantee. cier holds no respondent id.
+#
+# The second is larger and is the one a reader gets backwards. The calibration sample is
+# whatever the analyst hands over, and in the screening problem it is normally drawn from
+# the same contaminated data being screened -- so the level holds against the CONTAMINATED
+# MIXTURE, not against the careful distribution the word "false positive" suggests. The
+# direction is measured and is conservative rather than liberal (the realised rate among
+# genuinely careful respondents falls below the nominal one as contamination rises), but it
+# is no longer the number that was set, and cier has no provenance for the calibration
+# sample and cannot tell.
 .cier_cutoff_promise_conditions <- list(
   conformal = "The guarantee holds for a respondent EXCHANGEABLE with the calibration
-               sample, which repeated administrations by one person break -- and cier
-               holds no respondent id, so it cannot check that for you."
+               sample, which repeated administrations by one person break. And it holds
+               against whatever that sample IS: calibrate on data drawn from the
+               contaminated set being screened and the level is against the contaminated
+               mixture, not against careful respondents. cier holds no respondent id and no
+               provenance for the calibration sample, so it can check neither for you."
 )
 
 # One sentence per selector: family promise, level clause, condition. Squashed to single
@@ -455,8 +537,9 @@ validate_cier_cutoff_specs <- function(x) {
 
 validate_cier_cutoff_spec_schema <- function(x) {
   required <- c("method", "family", "default_rate", "rate_arg", "params", "required",
-                "input", "direction", "forced_tie", "supports_grid", "min_grid", "seeded",
-                "engine", "eligibility", "abstains", "provenance", "user_selectable")
+                "input", "direction", "two_sided", "forced_tie", "supports_grid",
+                "min_grid", "seeded", "engine", "eligibility", "min_distinct", "abstains",
+                "provenance", "user_selectable")
   if (!identical(names(x), required)) {
     cier_abort(
       "cier_error_state",
@@ -525,6 +608,12 @@ validate_cier_cutoff_spec_values <- function(x) {
             !x$direction %in% cier_flag_directions())) {
     cier_abort("cier_error_state", "Unknown selector flag direction.")
   }
+  # A selector registered for ONE tail cannot have a two-sided form: the form is two cuts
+  # of the same rule, and a rule defined for one end has no second cut to make.
+  if (any(x$two_sided & !is.na(x$direction))) {
+    cier_abort("cier_error_state",
+               "A two-sided selector must be defined for either tail.")
+  }
   if (length(setdiff(x$provenance, cier_index_cutoff_provenance())) > 0L) {
     cier_abort("cier_error_state",
                "Selector provenance labels are not in the display vocabulary.")
@@ -588,7 +677,7 @@ validate_cier_cutoff_spec_eligibility <- function(x) {
 
 # The boolean columns and the grid-point floor that hangs off one of them.
 validate_cier_cutoff_spec_flags <- function(x) {
-  flags <- c("supports_grid", "seeded", "user_selectable")
+  flags <- c("two_sided", "supports_grid", "seeded", "user_selectable")
   for (f in flags) {
     if (anyNA(x[[f]]) || !is.logical(x[[f]])) {
       cier_abort("cier_error_state", "Selector flags must be non-missing logicals.")
@@ -601,6 +690,15 @@ validate_cier_cutoff_spec_flags <- function(x) {
         any(x$min_grid[x$supports_grid] < 3L)) {
     cier_abort("cier_error_state",
                "Only a curve selector carries a grid-point floor, and it is >= 3.")
+  }
+  # The distinct-value clause is R-SUPPORT's, so exactly the selectors carrying that rule
+  # declare a floor -- one without the rule would advertise a clause nothing enforces, one
+  # with the rule and no floor would leave the rule reading a number from nowhere.
+  carries <- vapply(strsplit(x$eligibility, ";", fixed = TRUE),
+                    function(s) "R-SUPPORT" %in% s, logical(1L))
+  if (!identical(!is.na(x$min_distinct), carries)) {
+    cier_abort("cier_error_state",
+               "An R-SUPPORT selector declares a distinct-value floor, and only it.")
   }
   invisible(x)
 }

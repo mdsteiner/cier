@@ -41,7 +41,8 @@ test_that("the record is three parallel matrices plus a per-column frame", {
                    c("column", "method", "scale", "direction", "resolution", "n_items"))
   expect_identical(out$methods$column, colnames(out$value))
   expect_true(all(is.na(out$methods$scale)))          # survey resolution throughout
-  expect_identical(out$methods$direction, c("upper", "lower"))
+  # IRV is registered "both": the tail is the index's, and it has two.
+  expect_identical(out$methods$direction, c("upper", "both"))
   expect_identical(out$methods$n_items, c(44L, 44L))
   expect_identical(out$by, "survey")
   expect_identical(nrow(out$refusals), 0L)

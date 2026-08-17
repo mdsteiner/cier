@@ -63,9 +63,9 @@ test_that("kneedle_knee stops at the FIRST clearing maximum, not the global one"
   v <- kneedle_fixture()
   knee <- kneedle_knee(v, spar = 0.05)
   expect_identical(knee$status, "ok")
-  expect_identical(chord_knee(v), 0.5)
-  expect_gt(knee$cutoff, chord_knee(v))
-  expect_gt(sum(v >= chord_knee(v)), sum(v >= knee$cutoff))
+  expect_identical(chord_knee(v)$cutoff, 0.5)
+  expect_gt(knee$cutoff, chord_knee(v)$cutoff)
+  expect_gt(sum(v >= chord_knee(v)$cutoff), sum(v >= knee$cutoff))
   # More than one candidate was on the table, so "first" is a real choice here.
   expect_gt(knee$diagnostics$n_local_maxima, 1L)
 })
@@ -78,7 +78,7 @@ test_that("kneedle_knee declines on a straight line, where chord always cuts", {
   line <- as.numeric(1:50)
   expect_identical(kneedle_knee(line)$status, "no_knee")
   expect_identical(kneedle_knee(line)$cutoff, NA_real_)
-  expect_identical(chord_knee(line), 1)
+  expect_identical(chord_knee(line)$cutoff, 1)
   # The margin floor is what makes this hold at every sensitivity: at S = 0 the unfloored
   # margin is 0, and the ~1e-16 IEEE noise of the difference curve would clear it.
   expect_identical(kneedle_knee(line, S = 0)$status, "no_knee")

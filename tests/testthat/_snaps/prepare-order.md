@@ -8,8 +8,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
-        13 eligible, 8 ruled out, 58 undecided.
+      Cutoff rules over the whole instrument (index x selector): 90 cells over 12 indices.
+        24 eligible, 9 ruled out, 57 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -22,8 +22,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
-        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (196 more cells, over 7 indices x 4 scales): 64 eligible, 0 ruled
+        out, 132 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
@@ -69,8 +69,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 79 cells over 12 indices.
-        13 eligible, 8 ruled out, 58 undecided.
+      Cutoff rules over the whole instrument (index x selector): 90 cells over 12 indices.
+        24 eligible, 9 ruled out, 57 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -83,8 +83,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
-        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (196 more cells, over 7 indices x 4 scales): 64 eligible, 0 ruled
+        out, 132 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
@@ -145,8 +145,8 @@
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 58 cells over 9 indices.
-        10 eligible, 8 ruled out, 40 undecided.
+      Cutoff rules over the whole instrument (index x selector): 65 cells over 9 indices.
+        17 eligible, 9 ruled out, 39 undecided.
         cier_mahalanobis: no cell is well defined -- a 20 x 20 covariance estimated
           from 40 respondents is ill-conditioned (R-DIM wants n >= 100), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -159,8 +159,8 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (176 more cells, over 7 indices x 4 scales): 40 eligible, 0 ruled
-        out, 136 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (196 more cells, over 7 indices x 4 scales): 64 eligible, 0 ruled
+        out, 132 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it

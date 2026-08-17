@@ -27,7 +27,10 @@ times the expectation at \emph{n} = 100, 250 and 500 on a 50-item survey. So eve
 this index produces carries its realised \code{n}, \code{n_items}, \code{max_observed},
 \code{max_possible}, \code{expected} and \code{usable_range} in \verb{$diagnostics}, and \code{print()} renders
 them. The compression is an artefact of small \emph{n}, not a property of the index, and
-must be reported with its \emph{n}.
+must be reported with its \emph{n}. The bound is the \emph{complete-data} identity, so on a block
+with any missing response \code{max_possible} and \code{usable_range} are \code{NA} and nothing is
+printed: the pairwise covariance this index falls back to does not obey it, and a
+distance above its own stated ceiling is worse than no ceiling.
 
 \strong{Computing it per scale is what buys the range back}, because the same \emph{n} then meets
 a much smaller \emph{J}: at \emph{J} = 20 the same three sample sizes give roughly 5, 12.5 and 25

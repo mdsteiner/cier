@@ -36,7 +36,8 @@ cier_cutoff_inputs <- function() {
 # The argument names a selector's level can arrive under, and what each one means.
 # They are not interchangeable: "share" is a review budget (cut this share of the
 # sample) controlling no error rate, "alpha" a calibrated level read off a reference
-# distribution, "frac" a multiplier on a sample statistic (the item count, the median).
+# distribution, "frac" a multiplier on a quantity the rule cuts against -- the item count
+# of the block being scored, or the sample median.
 cier_cutoff_rate_args <- function() {
   c("share", "alpha", "frac")
 }
@@ -55,12 +56,17 @@ cier_cutoff_rate_args <- function() {
 # Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
 # +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
 # non-abstaining "flags nobody" outcome indistinguishable from the abstentions.
+#
+# `threshold_outside_attainable_range` is the one status no selector reaches by looking at
+# the scores: the cut RESOLVED, and landed where the statistic cannot go. It belongs to
+# every selector that produces a number rather than to the conventional rows alone, because
+# a data-driven fence lands there too (R/attainable-range.R).
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "no_null",
     "engine_unavailable", "no_calibration", "no_gap", "tied_gap",
-    "insufficient_support_resolution")
+    "insufficient_support_resolution", "threshold_outside_attainable_range")
 }
 
 # The four frozen structural rules that decide whether an (index x selector) cell is well
@@ -192,9 +198,26 @@ cier_review_budgets <- function() {
   c(0.01, 0.025, 0.05, 0.10)
 }
 
-# Which tail of a statistic flags carelessness.
+# One tail of a statistic -- the unit a cutoff is resolved for and a flag is produced in.
+# apply_flag() takes one of these and nothing else, so a two-sided rule is two cuts rather
+# than one cut with a wider vocabulary.
 cier_flag_directions <- function() {
   c("upper", "lower")
+}
+
+# Which tail (or tails) of an INDEX are suspicious -- the `flag_direction` column of
+# cier_method_specs(). "both" is a registration, not a convenience: IRV is compressed by
+# straightlining and adjacent alternation and inflated by endpoint alternation and extreme
+# random responding, so a one-sided IRV is blind to one of those two behaviour classes
+# whichever end it is cut at. A two-sided index resolves one cutoff per tail and records
+# which tail produced each flag.
+cier_index_tails <- function() {
+  c("upper", "lower", "both")
+}
+
+# The tails a registered direction resolves a cutoff for.
+index_tails <- function(direction) {
+  if (identical(direction, "both")) cier_flag_directions() else direction
 }
 
 # How a respondent sitting exactly ON the cutoff is treated: "inclusive" flags them

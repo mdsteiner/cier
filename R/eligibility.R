@@ -60,7 +60,7 @@
 # Where each rule is checked at cut time -- a property of the RULE, not of any selector,
 # and read by the cutoff layer rather than restated there.
 #
-#   "cell"      checked where an index meets a selector (spec_cutoff), because the
+#   "cell"      checked where a cut is resolved (spec_resolve), because the
 #               quantity it tests is one no selector computes for itself: how finely the
 #               score's support is resolved. R-SUPPORT is the only one.
 #   "selector"  checked by the selector's own kernel, because the quantity IS one it
@@ -119,6 +119,10 @@ eligibility_verdict <- function(rule, eligible, diagnostics = list()) {
 # cier_prepare() names them in the sentence that reports the refusal ("the scores take 15
 # distinct values, where a shape rule needs 20") and a report quoting a number the rule
 # does not use would be worse than no report.
+#
+# The distinct-value floor is also declared per selector, in the registry's `min_distinct`
+# column, and the cut passes that number in rather than letting this default stand. The
+# registry says why.
 cier_support_floors <- function() {
   c(distinct = 20L, upper_tail = 10L)
 }
@@ -150,15 +154,18 @@ support_resolution <- function(values = NULL,
 # R-SCALE. Whether a robust scale exists to build a fence in. The MAD is the scale the
 # rule is defined on and the one every carrier uses.
 #
-# It also settles the rule's "non-degenerate medcouple" clause without a second
-# computation and without robustbase: a medcouple is undefined only on a constant sample,
-# and it SATURATES at |mc| = 1 exactly where a tie mass takes the MAD to zero. Measured on
-# c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) -- mc = 1, and the adjusted fence lands at 80.8 on
-# a score whose maximum is 12.
-#
 # Strictly weaker than a hinge test, not merely different: a zero interquartile range puts
 # both hinges on the median, so more than half the mass is tied there and the MAD is zero
-# too. The converse fails, and that corner is the sample above.
+# too. The converse fails, and that corner is c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12), where
+# the hinges are apart, the MAD is zero, the medcouple saturates at 1, and the adjusted
+# fence lands at 80.8 on a score whose maximum is 12.
+#
+# IT DOES NOT SUBSUME MEDCOUPLE SATURATION, and reading it as if it did is what left the
+# out-of-range fence uncaught for so long. Saturation and a zero MAD overlap; neither
+# implies the other. Measured on simulated max-LongString scores, 539 of 2,371 fences that
+# CLEARED this rule were computed at a medcouple of 0.99 or more, and eighteen of those
+# landed above the arithmetic maximum. That is why the attainable range is checked
+# separately (R/attainable-range.R) rather than left to this rule.
 scale_nondegeneracy <- function(values = NULL) {
   if (is.null(values)) {
     return(eligibility_verdict("R-SCALE", NA))

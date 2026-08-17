@@ -58,6 +58,11 @@
     "cier_total_time",
     "cier_page_time"
   ),
+  # The conventional threshold this index is cut at where one is published, and the level
+  # that threshold takes. `fixed` reads its level as a FRACTION of the scoring unit's item
+  # count and `literal` as the number itself, which is the difference between "a run over
+  # half the questionnaire" and "one rapid page": the second is a count of pages and
+  # multiplying it by the item count would be a different rule under the same name.
   default_cutoff_method = c(
     "fixed",
     "percentile",
@@ -72,7 +77,7 @@
     "percentile",
     "percentile",
     "percentile",
-    "fixed"
+    "literal"
   ),
   default_cutoff_value = c(
     0.5,
@@ -90,9 +95,15 @@
     0.05,
     1
   ),
+  # Which tail of the score is suspicious (cier_index_tails()). IRV is the one index
+  # registered "both", and it is a registration rather than a hedge: straightlining and
+  # adjacent alternation compress a row's SD below a typical respondent's while endpoint
+  # alternation and extreme random responding inflate it above, so whichever single tail
+  # were registered, the index would be blind to one of those classes by construction.
+  # A "both" index resolves one cutoff per tail and records which tail flagged.
   flag_direction = c(
     "upper",
-    "lower",
+    "both",
     "upper",
     "upper",
     "lower",
@@ -299,9 +310,10 @@ validate_cier_method_spec_values <- function(x) {
     cier_abort("cier_error_state", "Unknown method cutoff strategy.")
   }
   if (anyNA(x$flag_direction) ||
-        length(setdiff(x$flag_direction, cier_flag_directions())) > 0L) {
+        length(setdiff(x$flag_direction, cier_index_tails())) > 0L) {
     cier_abort("cier_error_state", "Unknown method flag direction.")
   }
+  validate_cier_method_spec_tails(x)
   if (anyNA(x$default_cutoff_value) || any(x$default_cutoff_value <= 0)) {
     cier_abort("cier_error_state", "Method cutoff defaults must be positive.")
   }
@@ -325,6 +337,22 @@ validate_cier_method_spec_values <- function(x) {
   }
   validate_cier_method_spec_design(x)
   validate_cier_method_spec_eligibility(x)
+  invisible(x)
+}
+
+# A two-sided index needs a selector with a defined two-sided form, and its own default has
+# to be one: a default cut that could only ever read one tail would leave the other
+# unevaluated without saying so.
+validate_cier_method_spec_tails <- function(x) {
+  two_sided <- x$flag_direction == "both"
+  if (!any(two_sided)) {
+    return(invisible(x))
+  }
+  specs <- cier_cutoff_specs()
+  if (!all(specs$two_sided[match(x$default_cutoff_method[two_sided], specs$method)])) {
+    cier_abort("cier_error_state",
+               "A two-sided index defaults to a selector with a two-sided form.")
+  }
   invisible(x)
 }
 

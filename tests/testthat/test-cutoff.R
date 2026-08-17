@@ -295,21 +295,21 @@ test_that("chord_knee equals a hand-computed knee (independent of the oracle)", 
   # 0, -.143, -.286, -.429, -.460, -.492, -.302, 0, so the most-negative (the convex knee) is
   # index 6 -> value 2. Computed by hand, so a mutant drifting the normalisation, argmin, or sort
   # fails here even if it still matches the oracle.
-  expect_identical(chord_knee(c(9, 0, 5, 0, 2, 0, 1, 0)), 2)   # unsorted input
+  expect_identical(chord_knee(c(9, 0, 5, 0, 2, 0, 1, 0))$cutoff, 2)   # unsorted input
 })
 
 test_that("chord_knee matches the oracle byte-for-byte on a right-skewed sample", {
   vals <- withr::with_seed(20260611L, sort(rexp(80L, rate = 4)))
-  expect_identical(chord_knee(vals),
+  expect_identical(chord_knee(vals)$cutoff,
                    ref_chord(vals, "convex", "increasing")$value)
 })
 
 test_that("chord_knee matches the oracle on a smooth convex curve (x^2)", {
   vals <- (seq(0, 1, length.out = 500L))^2
-  expect_identical(chord_knee(vals),
+  expect_identical(chord_knee(vals)$cutoff,
                    ref_chord(vals, "convex", "increasing")$value)
   # Analytic knee of y = x^2 on [0, 1] sits at x = 0.5 -> value 0.25.
-  expect_lt(abs(chord_knee(vals) - 0.25), 0.01)
+  expect_lt(abs(chord_knee(vals)$cutoff - 0.25), 0.01)
 })
 
 test_that("chord_knee lands at the bulk/tail boundary, not in the bulk or tail", {
@@ -320,7 +320,7 @@ test_that("chord_knee lands at the bulk/tail boundary, not in the bulk or tail",
   # `>`; an argmax / inverted-knee mutant lands at min(bulk) and fails.
   bulk <- seq(0.30, 0.34, length.out = 40L)
   tail <- seq(0.90, 1.00, length.out = 10L)
-  knee <- chord_knee(c(bulk, tail))
+  knee <- chord_knee(c(bulk, tail))$cutoff
   expect_gte(knee, max(bulk))                            # at/above the bulk
   expect_lt(knee, min(tail))                             # strictly below the spike
 })
@@ -332,8 +332,54 @@ test_that("chord_knee pins the (i-1)/(n-1) normalisation (off-by-one guard)", {
   # parity fixture is degenerate against. (The i/(n-1) variant uniformly shifts the x-axis: it can
   # never change the argmin, so it is an equivalent mutant needing no fixture.)
   v <- c(2.287, 3.484, 4.178, 4.591, 5.561, 6.509, 7.257)
-  expect_identical(chord_knee(v), ref_chord(v, "convex", "increasing")$value)
-  expect_identical(chord_knee(v), 4.591)
+  expect_identical(chord_knee(v)$cutoff, ref_chord(v, "convex", "increasing")$value)
+  expect_identical(chord_knee(v)$cutoff, 4.591)
+})
+
+test_that("chord reports its realised DEPTH, continuously, beside the cut", {
+  # Family 4's calibration quantity. The source paper supplies no threshold on the depth,
+  # so cier reports the number and registers no rule on it -- any threshold there would be
+  # cier's own. What is asserted is that the number means what it says: the maximum
+  # distance BELOW the chord in the normalised unit square, 0 on a straight line and
+  # larger the sharper the bend.
+  line <- as.numeric(1:50)
+  expect_equal(chord_knee(line)$depth, 0)
+  # A bulk with a detached tail bends hard; a gentle ramp barely bends. The ordering is the
+  # property, not the values.
+  sharp <- c(rep(0.3, 40L), seq(0.9, 1, length.out = 10L))
+  gentle <- seq(0, 1, length.out = 50L)^1.2
+  expect_gt(chord_knee(sharp)$depth, chord_knee(gentle)$depth)
+  expect_gt(chord_knee(gentle)$depth, 0)
+  # Bounded by construction: both axes are normalised to [0, 1], so the distance cannot
+  # exceed 1 and cannot be negative.
+  for (v in list(line, sharp, gentle, c(1, 1, 1, 1, 99))) {
+    depth <- chord_knee(v)$depth
+    expect_gte(depth, 0)
+    expect_lte(depth, 1)
+  }
+  # The depth reaches the record, beside the cutoff and the grid it was read off.
+  resolved <- suppressWarnings(resolve_chord_cutoff(sharp))
+  expect_equal(resolved$diagnostics$depth, chord_knee(sharp)$depth)
+  expect_identical(resolved$diagnostics$grid, "all")
+  # Its index is a position on the GRID that was walked, and the cutoff is the score there.
+  expect_identical(sort(sharp)[[chord_knee(sharp)$knee_index]], chord_knee(sharp)$cutoff)
+})
+
+test_that("chord cannot decline, and kneedle at the published S = 1 can", {
+  # The contrast family 4's promise rests on, asserted rather than described: chord takes a
+  # global argmin so its no-cut rate is 0 BY CONSTRUCTION, and keeping both is what makes
+  # "how often does a shape rule decline on clean data?" answerable with chord pinned at 0.
+  curves <- list(as.numeric(1:60), sort(withr::with_seed(7L, rexp(60L))),
+                 c(rep(0.3, 40L), seq(0.9, 1, length.out = 20L)),
+                 sort(withr::with_seed(8L, rnorm(60L))))
+  for (v in curves) {
+    expect_identical(suppressWarnings(resolve_chord_cutoff(v))$diagnostics$n_used, 60L)
+    expect_false(is.na(suppressWarnings(resolve_chord_cutoff(v))$cutoff))
+  }
+  # S is Satopaa et al.'s published default and is NOT calibrated here; the kernel's own
+  # default is that number.
+  expect_identical(formals(kneedle_knee)$S, 1)
+  expect_identical(kneedle_knee(as.numeric(1:60), S = 1)$status, "no_knee")
 })
 
 # resolve_chord_cutoff returns the record form -- list(cutoff, grid, n_grid) -- because a
@@ -344,7 +390,7 @@ chord_cutoff <- function(...) resolve_chord_cutoff(...)$cutoff
 test_that("resolve_chord_cutoff drops non-finite values, then matches the kernel", {
   value <- c(NA_real_, 0.1, 0.2, NaN, 0.3, 0.4, Inf, 0.5, 0.95)
   finite <- c(0.1, 0.2, 0.3, 0.4, 0.5, 0.95)
-  expect_identical(chord_cutoff(value), chord_knee(finite))
+  expect_identical(chord_cutoff(value), chord_knee(finite)$cutoff)
 })
 
 test_that("resolve_chord_cutoff abstains (NA + warning) below three finite values", {
@@ -401,7 +447,7 @@ test_that("chord_knee and Satopaa's Kneedle cut a right-skewed sample differentl
   # differs on another BLAS would invert the comparison. Counts are asserted as inequalities for the
   # same reason.
   v <- c(seq(0.20, 0.50, length.out = 90L), seq(0.90, 1.00, length.out = 10L))
-  chord <- chord_knee(v)
+  chord <- chord_knee(v)$cutoff
   kneedle <- ref_kneedle(v, spar = 0.05, curve = "convex")
   expect_identical(chord, ref_chord(v, "convex", "increasing")$value)  # chord_knee IS the chord
   expect_identical(kneedle$status, "ok")                              # ... and Kneedle found one
@@ -416,7 +462,7 @@ test_that("Satopaa's Kneedle can report no knee where the chord always returns a
   # line is a straight line, so any spurious local maximum is float noise, orders below the
   # S / (n - 1) margin it would have to clear.
   v <- as.numeric(1:50)
-  expect_identical(chord_knee(v), 1)
+  expect_identical(chord_knee(v)$cutoff, 1)
   expect_identical(ref_kneedle(v, curve = "convex")$status, "no_knee")
 })
 
@@ -637,7 +683,7 @@ test_that("the default grid is 'all', so no existing chord cutoff moved", {
   expect_identical(suppressWarnings(resolve_chord_cutoff(v)),
                    suppressWarnings(resolve_chord_cutoff(v, "all")))
   # ... and "all" is the plain kernel on every finite score, the pre-grid behaviour.
-  expect_identical(suppressWarnings(resolve_chord_cutoff(v))$cutoff, chord_knee(v))
+  expect_identical(suppressWarnings(resolve_chord_cutoff(v))$cutoff, chord_knee(v)$cutoff)
 })
 
 test_that("a grid that leaves under three points abstains rather than flagging everyone", {
@@ -695,18 +741,31 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   # mc_null at the person-fit bridge that owns it.
   specs <- cier_cutoff_specs()
   inline <- c("percentile", "chord", "mc_null")
-  with_causes <- specs$method[nzchar(specs$abstains) & specs$user_selectable &
+  # Two statuses belong to a MODULE rather than to a selector, and every carrier declares
+  # them without spelling either: the eligibility module owns the support refusal across
+  # every R-SUPPORT carrier, and the attainable-range module owns the out-of-range
+  # withdrawal across every selector at all. Both are checked once, below.
+  module_owned <- c("insufficient_support_resolution",
+                    "threshold_outside_attainable_range")
+  own_causes <- vapply(strsplit(specs$abstains, ";", fixed = TRUE),
+                       function(s) length(setdiff(s[nzchar(s)], module_owned)) > 0L,
+                       logical(1L))
+  with_causes <- specs$method[own_causes & specs$user_selectable &
                                 !specs$method %in% inline]
   expect_setequal(with_causes, names(causes))
-  # The eligibility module owns one status across every R-SUPPORT carrier, so it is checked
-  # once here rather than looked for in the cause functions that (correctly) do not spell
-  # it.
+  # Both module-owned causes, checked here rather than looked for in the cause functions
+  # that (correctly) do not spell them.
   expect_false(grepl("\\",
                      support_abstention_cause(
                        support_resolution(as.numeric(1:8))$diagnostics
                      )$hint,
                      fixed = TRUE))
-  module_owned <- "insufficient_support_resolution"
+  out_of_range <- attainable_abstention_cause(
+    80.8, list(min = 1, max = 12, basis = "a run cannot exceed the 12 scored items"),
+    "upper"
+  )
+  expect_false(grepl("\\", out_of_range$hint, fixed = TRUE))
+  expect_false(grepl("\\", out_of_range$reason, fixed = TRUE))
   # One diagnostics list carrying every key any cause function reads.
   diagnostics <- list(n_used = 40L, grid = "unique", n_grid = 3L, alpha = 0.05,
                       m_calib = 10L, m_required = 99L)

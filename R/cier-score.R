@@ -34,6 +34,16 @@
 # possible value, which reads as positive evidence of care. An abstention would have said
 # so; this does not, which is exactly why it is invisible in an abstention count and needs
 # a field of its own (see ?cier_gnormed).
+#
+# `$methods$direction` IS THE INDEX'S REGISTERED TAIL and may be "both": IRV is compressed
+# by one class of careless responding and inflated by another, so the cutoff layer resolves
+# a cutoff at each end of it.
+#
+# THE ATTAINABLE RANGE RIDES ON `$diagnostics[[column]]$attainable` where the index has one
+# (R/attainable-range.R). It is computed HERE rather than inside the scorer, because the
+# bound is a property of the (index, scoring unit, design) and a scorer is deliberately
+# blind to which unit it is on -- and it is read by the cutoff layer, which has no other
+# way to know what the statistic could have reached.
 
 # Assemble a cier_scores. `value` / `reason` / `certified` are n x M matrices sharing
 # `methods$column` as their column names. `refusals` and `recovered` are the two things
@@ -737,7 +747,9 @@ score_run <- function(selected, units, data, d, control, payloads, by, refusals)
     reason[, i] <- score_reasons(out$value, out$reason)
     # `[i] <-` not `[[i]] <-`: assigning NULL through `[[` DELETES the element and shifts
     # every later column's diagnostics onto the wrong name.
-    diagnostics[i] <- list(out$diagnostics)
+    range <- attainable_range(m, score_index_inputs(inputs[[at_unit[[i]]]], spec))
+    diagnostics[i] <- list(c(out$diagnostics,
+                             if (!is.null(range)) list(attainable = range)))
   }
   out <- new_cier_scores(value, reason, certified, methods, diagnostics, by, refusals,
                          score_recovered(data, methods, value, by))
@@ -858,9 +870,17 @@ warn_if_nobody_scored <- function(x, call) {
 # belongs to the verb the user called: re-raised against its frame, class chain and
 # payload untouched, with the method named, because most preconditions bind one method
 # rather than the whole call.
+#
+# WHICH MATRIX a method reads is the registry's `order_sensitive`, spelled once: the
+# attainable range is taken over the same matrix the score was, and a second spelling would
+# let a bound describe a sequence the index never saw.
+score_index_inputs <- function(d, row) {
+  d$responses <- if (isTRUE(row$order_sensitive)) d$presented else d$raw
+  d
+}
+
 score_call_method <- function(method, row, d, args) {
-  input <- d
-  input$responses <- if (isTRUE(row$order_sensitive)) d$presented else d$raw
+  input <- score_index_inputs(d, row)
   out <- tryCatch(
     withCallingHandlers(
       do.call(method_scorer(method), c(list(input), args)),
@@ -1095,7 +1115,10 @@ scores_scale_lines <- function(x) {
 # reader skips, which is the one outcome this must not have.
 scores_mahalanobis_lines <- function(x, detail) {
   at <- which(x$methods$method == "cier_mahalanobis")
-  at <- at[vapply(at, function(i) !is.null(x$diagnostics[[i]]$max_possible), logical(1L))]
+  # NA where the block was incomplete: the ceiling is the complete-data identity and the
+  # pairwise estimator runs past it, so there is no range to report rather than a wrong one.
+  at <- at[vapply(at, function(i) isTRUE(is.finite(x$diagnostics[[i]]$max_possible)),
+                  logical(1L))]
   if (length(at) == 0L) {
     return(character(0L))
   }

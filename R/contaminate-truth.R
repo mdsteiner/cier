@@ -117,8 +117,8 @@ contaminate_applied <- function(careless, onset, offset, position, extent, label
   applied
 }
 
-# C = B and the value moved. NA-safe by the study's own convention: observed -> missing and
-# missing -> observed are changes, missing -> missing is not.
+# C = B and the value moved. NA-safe by the convention this container keeps throughout:
+# observed -> missing and missing -> observed are changes, missing -> missing is not.
 contaminate_changed <- function(applied, clean, contaminated) {
   moved <- (is.na(clean) != is.na(contaminated)) |
     (!is.na(clean) & !is.na(contaminated) & clean != contaminated)
