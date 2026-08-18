@@ -22,8 +22,9 @@ cier_cutoff(
 \item{share}{Review budget -- the share of the sample to cut, a number in \verb{(0, 1)}.
 Accepted by \code{"percentile"} (\code{0.05} by default), and by no other method: it is the
 only rule here that cuts a budget rather than reading a level or a shape. On an index
-suspicious in both tails it is split in half between them, so the budget you set is
-the workload you get.}
+suspicious in both tails it is halved and each half resolved on its own tail, which
+makes it a floor on the workload rather than the workload: two rounded-up tail
+quantiles need not sum back to it, and a tie mass on either cut is spent whole.}
 
 \item{alpha}{Calibrated level for a reference distribution, a number in \verb{(0, 1)}.
 Accepted by \code{"chisq"} (\code{0.001} by default), \code{"mc_null"} (\code{0.05}) and \code{"conformal"}
@@ -61,11 +62,13 @@ not accept is a typed error, never ignored.
 \item \code{"kneedle"} takes \code{S}, the sensitivity (a non-negative number, \code{1} by default --
 the drop a candidate knee must take, in grid steps, before it counts, so a larger
 \code{S} skips candidates a smaller one accepts); \code{spar}, the smoothing bandwidth
-passed to \code{\link[stats:smooth.spline]{stats::smooth.spline()}} (\code{NULL} by default, its GCV search; typically
-in \verb{(0, 1]}, and a large value flattens the curve to the point where the rule
-reports no knee); and \code{curve}, \code{"convex"} (default) or \code{"concave"} -- the shape
-the sorted curve is read as. The convex reading is the right-skewed C/IER shape
-and places the knee near the top of the curve; the concave reading is the paper's
+passed to \code{\link[stats:smooth.spline]{stats::smooth.spline()}} (\code{0.1} by default; typically in \verb{(0, 1]}, and a
+large value flattens the curve to the point where the rule reports no knee, while
+\code{spar = "gcv"} hands the choice to the spline's cross-validated search, whose
+optimum differs between machines); and \code{curve}, \code{"convex"} (default) or
+\code{"concave"} -- the shape the sorted curve is read as. The convex reading is the
+right-skewed C/IER shape and places the knee near the top of the curve; the
+concave reading is the paper's
 own orientation and places it near the bottom (measured across 400 samples: the
 93rd against the 33rd percentile of the sorted scores on average), so on an
 upper-tail index it cuts a much wider tail.
@@ -205,9 +208,10 @@ the difference curve in order, and takes the first one the curve then drops
 clears that margin it resolves no cutoff at all. On a straight-line score curve
 \code{"chord"} still returns its argmin (which flags everybody) and \code{"kneedle"} declines,
 which is the difference worth having. The smoothing bandwidth is load-bearing:
-\code{spar} moves the knee a long way, and the default (\code{NULL}, smooth.spline's GCV
-search) picks it from the data, so pass an explicit \code{spar} for an analysis that has
-to reproduce bit-for-bit on another machine. Upper-tail indices only.
+\code{spar} moves the knee a long way, and smooth.spline's own GCV search picks it from
+the data with an optimum that is not reproducible across BLAS builds. cier fixes it
+at \code{0.1} -- the centre of that search's own optimum over 720 real score curves --
+and leaves the search reachable as \code{spar = "gcv"}. Upper-tail indices only.
 \item \code{"mad"} -- a robust fence: \verb{median + z x MAD} on an upper-tail index, \verb{median - z x MAD} on a lower-tail one, with the MAD scaled by 1.4826 so \code{z} reads as a standard
 deviation under normality (\code{z = 3.5} is Iglewicz & Hoaglin's default). Unlike a
 percentile it is not a budget -- it flags whatever the tail holds, which on a clean
@@ -223,8 +227,13 @@ narrow cut, or none: a fence that widens with the tail fires rarely on an index 
 has one, and at \code{k = 1.5} on the bundled \code{bfi_careless} battery it flags nobody at all
 on five of the eight indices whose fence resolves, and 8.4\%, 5.3\% and 0.3\% on the
 longest string, the autocorrelation and the Mahalanobis distance. On a \emph{bounded} index
-the same widening can carry the fence past what the score can reach, and cier then
-resolves no cutoff rather than reporting the zero it would have produced.
+the same widening can carry the fence past what the score can reach; the fence was
+built from these scores and every one of them was evaluated against it, so cier keeps
+the cut and marks the row \code{fence_beyond_support} rather than reporting a bare zero.
+\verb{$diagnostics$mc_regime} says how far out the paper's fit was read: \code{"fitted"} inside
+the medcouple range the exponents were chosen on, \code{"extrapolated"} past \code{0.6}, and
+\code{"saturated"} at the bound, where the medcouple reports only that it ran out of room
+while still stretching one whisker 20-fold and collapsing the other.
 \item \code{"conformal"} -- when you have a second, presumed-clean sample and want the flag rule
 to carry a stated error rate rather than a review budget. You pass that sample's
 scores as \code{calib}; the cutoff is one of their order statistics, chosen with a
@@ -486,7 +495,8 @@ cier_cutoff("chord")
 cier_cutoff("chord", grid = "unique")
 
 # Satopaa's Kneedle asks the same question but may answer "no knee". The smoothing
-# bandwidth is load-bearing, so pin it rather than leaving it to the GCV default.
+# bandwidth is load-bearing, so cier pins it at 0.1 rather than searching for it; a
+# smaller one keeps more of the curve's shape.
 cier_cutoff("kneedle", spar = 0.05)
 
 # A robust fence is not a review budget: it cuts where the scores stop looking like

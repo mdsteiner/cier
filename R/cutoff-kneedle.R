@@ -10,6 +10,22 @@
 # their chord rule after this paper; the two are different procedures, which is why cier
 # ships both under their own names.
 #
+# THE SMOOTHING BANDWIDTH IS A FIXED NUMBER AND NOT A SEARCH. `spar` moves the knee a long
+# way -- on the bulk-plus-spike fixture in the tests it crosses from inside the careless
+# spike to inside the careful bulk between 0.15 and 0.20 -- so whatever picks it decides
+# the burden. smooth.spline()'s GCV search picks it from the data, and its optimum is not
+# reproducible across BLAS/LAPACK builds, which would make two runs of one dataset on two
+# machines disagree about who is careless. The default is therefore a number, and the GCV
+# search stays reachable as `spar = "gcv"` for anyone who wants it.
+#
+# 0.1 IS MEASURED, NOT CHOSEN. The GCV optimum was swept over 720 real score curves -- the
+# default battery's columns at n = 150 to 1000, prevalence 0 to .35, 20 and 40 items, three
+# seeds. It centres on 0.10 for the four sequence and consistency indices (median 0.1009)
+# and on 0.09 across every column at the n = 250 and n = 500 a survey actually runs at, and
+# GCV lands at 0.105 on the test fixture. Fixing it there costs nothing in burden: over 144
+# curves the median difference from the GCV cut was 0.0 percentage points of the sample, no
+# curve lost its knee, and the worst case fell from 22.4% of respondents to 15.6%.
+#
 # NO `concavity` ARGUMENT, deliberately, although the reference `kneed` port has one. cier
 # always sorts ascending, so the transform's "decreasing" readings describe a curve that
 # never arrives: both make the difference curve monotone by construction, and any local
@@ -168,8 +184,16 @@ kneedle_abstention_cause <- function(status, diagnostics) {
 resolve_kneedle_cutoff <- function(value, S = NULL, spar = NULL, curve = NULL,
                                    grid = NULL, n_grid = NULL, tie = NULL,
                                    call = rlang::caller_env()) {
-  # `spar = NULL` IS the documented default (smooth.spline()'s GCV search), so it passes
-  # straight through rather than being defaulted to anything.
+  # The kernel keeps smooth.spline()'s own contract, where NULL asks for the GCV search --
+  # it is the published algorithm and the oracle pins it that way. Naming that search is
+  # this layer's job, because here NULL means "unset" and the default is a number.
+  spar <- if (is_unset(spar)) {
+    cier_kneedle_spar()
+  } else if (identical(spar, cier_kneedle_gcv())) {
+    NULL
+  } else {
+    spar
+  }
   if (is_unset(S)) S <- 1
   if (is_unset(curve)) curve <- cier_cutoff_curves()[[1L]]
   knobs <- curve_selector_knobs(grid, n_grid, tie)

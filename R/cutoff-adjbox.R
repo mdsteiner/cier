@@ -7,6 +7,13 @@
 # the two whisker LENGTHS scale with the medcouple -- a robust skewness in [-1, 1] -- so
 # the fence tracks the skew of the bulk instead of assuming there is none.
 #
+# THE EXPONENTIAL IS A FIT, SO HOW FAR OUT IT IS READ IS PART OF THE ANSWER. The paper
+# chose the exponents on samples whose medcouple stayed near the middle of [-1, 1]; past
+# |mc| = 0.6 the whisker is an extrapolation of that fit, and at |mc| = 1 the medcouple has
+# hit its bound rather than measured anything, while still stretching one whisker 20-fold
+# and collapsing the other to a fiftieth. `mc_regime` names both on the record, because
+# neither shows in a resolved cutoff, a healthy status and a burden.
+#
 # THE FIRST SELECTOR BACKED BY A Suggests ENGINE, and the pattern for the ones that follow.
 # robustbase supplies the medcouple; the naive definition is O(n^2), which is 1.6e9 pairs at
 # n = 40,000, so it is not reimplemented here (tests/reference/ has the naive form as an
@@ -23,6 +30,20 @@
 #     resolves every admissible selector and one column's numerical corner must not abort a
 #     whole battery with a message naming robustbase instead of the column.
 
+# The header's two thresholds, derived where the diagnostics are assembled so the regime
+# and the `mc` beside it cannot disagree. NA where no medcouple was reached, which is an
+# abstention rather than a third regime.
+medcouple_regime <- function(mc) {
+  if (!is.finite(mc)) {
+    return(NA_character_)
+  }
+  # `>=` rather than `==` so the bound is reported as reached however the estimate rounds.
+  if (abs(mc) >= 1) {
+    return("saturated")
+  }
+  if (abs(mc) > cier_medcouple_fitted_to()) "extrapolated" else "fitted"
+}
+
 # Skew-adjusted fence, or a status saying why there is none. Pure -- it validates nothing
 # (cier_cutoff() did) and raises no condition -- and returns list(cutoff, status,
 # diagnostics) with the same diagnostic keys on every path.
@@ -33,7 +54,8 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
                      q3 = NA_real_, iqr = NA_real_, lower = NA_real_,
                      upper = NA_real_) {
     list(cutoff = cutoff, status = status,
-         diagnostics = list(n_used = n_used, k = k, mc = mc, q1 = q1, q3 = q3,
+         diagnostics = list(n_used = n_used, k = k, mc = mc,
+                            mc_regime = medcouple_regime(mc), q1 = q1, q3 = q3,
                             iqr = iqr, fence_lower = lower, fence_upper = upper))
   }
   # A populated five-number summary and a defined medcouple both need five points; below
@@ -51,27 +73,44 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   q1 <- hinges[[2L]]
   q3 <- hinges[[4L]]
   iqr <- q3 - q1
-  # R-SCALE, the same rule and the same arithmetic mad_fence() abstains on. It subsumes the
-  # zero-IQR case this guard used to test -- both hinges on the median puts more than half
-  # the mass there, so the MAD is zero too -- and closes the corner the hinge test missed:
-  # with the MAD at zero but the hinges apart the medcouple SATURATES at |mc| = 1, and
-  # exp(3) then throws the whisker far past any observed score. On
-  # c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) the fence lands at 80.8 where the maximum is 12.
+  # R-SCALE, the same rule and the same arithmetic mad_fence() abstains on, and STRICTLY
+  # WIDER THAN A ZERO-IQR TEST: both hinges on the median puts more than half the mass
+  # there, so a zero interquartile range implies a zero MAD, while the converse fails.
+  # c(rep(3, 12), 4, 4, 5, 6, 7, 8, 9, 12) is the gap -- the hinges are apart, the MAD is
+  # zero, and the medcouple saturates.
   #
-  # IT CATCHES THAT CORNER AND NOT SATURATION ITSELF: a saturated medcouple with a non-zero
-  # MAD passes here and still inflates the whisker by exp(3), which is 20-fold at mc = 1.
-  # A whisker past what the score can reach is judged one layer up instead, where the
-  # attainable range is known -- and it is MARKED there rather than withdrawn, because a
-  # fence read off these scores did measure every respondent who has one.
+  # THE WIDER SET IS KEPT, AND NOT BECAUSE IT CATCHES SATURATION -- it barely does. In a
+  # sweep of 192 realistic max-LongString samples every one of the six cells it withdrew
+  # was saturated, but so were 77 of the 186 it passed: as a saturation guard it would be
+  # wrong thirteen times out of fourteen, and `mc_regime` is what names that condition
+  # wherever it arises. What this rule tests is whether there is a robust SCALE to build a
+  # fence in, and R/eligibility.R enforces it inside the kernel precisely so cier_prepare()
+  # can predict the abstention before anything is scored. A second, weaker arithmetic here
+  # would leave the feasibility report announcing a withdrawal the cut no longer makes.
+  #
+  # THE TWO DEGENERACIES ARE STILL DIFFERENT FINDINGS and the cause below tells them
+  # apart, so an abstention table does not pool a box with no width at all with a live box
+  # whose middle is a spike.
   if (!isTRUE(scale_nondegeneracy(finite)$eligible)) {
     return(result("zero_scale", q1 = q1, q3 = q3, iqr = iqr))
   }
   if (!has_engine("robustbase")) {
     return(result("engine_unavailable", q1 = q1, q3 = q3, iqr = iqr))
   }
-  # doScale = FALSE is robustbase's own current default, so it changes no number; passing it
-  # explicitly silences mc()'s one-time start-up message, which a pure kernel must not emit.
-  # doReflect stays at its native length-based default.
+  # BOTH ENGINE ARGUMENTS ARE PASSED, AND ONLY ONE OF THEM IS COSMETIC. doScale = FALSE is
+  # robustbase's own current default, so it changes no number; passing it silences mc()'s
+  # one-time start-up message, which a pure kernel must not emit.
+  #
+  # doReflect = TRUE IS A NUMBER. robustbase reflects only at n <= 100, so above that it
+  # runs a different branch, and the difference is measurable as a broken antisymmetry:
+  # max |mc(x) + mc(-x)| over 200 samples each of chi-square(3), lognormal and normal was
+  # exactly 0 under reflection at every n tried, against 4.5e-04 at n = 300 and 2.7e-05 at
+  # n = 1000 without it. That identity is what makes the two fences below ONE RULE READ AT
+  # BOTH ENDS: negating the scores swaps the hinges and the exponents, so the lower fence
+  # equals minus the upper fence of the negated sample only while mc(-x) = -mc(x). Every
+  # survey cier cuts is past n = 100, so the native default never ran the rule the paper
+  # states. On a 0-20 LongString lattice the two calls moved the upper fence by up to 1.8
+  # score units over 400 samples.
   #
   # THE ENGINE'S OWN ERROR IS CAUGHT AND BECOMES AN ABSTENTION. mc() is an iterative
   # algorithm and gives up on scores that are near-constant without being constant --
@@ -81,8 +120,10 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   # reachable from the documented default (`method = NULL` resolves every admissible
   # selector, so adjbox runs unasked on every score). Classical Mahalanobis at n close to
   # J + 1 is the observed case: distances spanning ~1e-12 pass min != max and a non-zero MAD.
-  mc <- tryCatch(suppressWarnings(robustbase::mc(finite, doScale = FALSE)),
-                 error = function(e) NULL)
+  mc <- tryCatch(
+    suppressWarnings(robustbase::mc(finite, doScale = FALSE, doReflect = TRUE)),
+    error = function(e) NULL
+  )
   if (is.null(mc) || !is.finite(mc)) {
     return(result("engine_failed", q1 = q1, q3 = q3, iqr = iqr))
   }
@@ -115,13 +156,30 @@ adjbox_abstention_cause <- function(status, diagnostics) {
       hint = "A box with no width has no whisker to adjust.",
       count = list(n_used = diagnostics$n_used)
     ),
-    zero_scale = list(
-      reason = "the median absolute deviation is zero",
-      hint = "More than half the scores share one value. The box collapses onto it, or
-              the medcouple saturates at its bound and the whisker it scales runs past
-              every observed score.",
-      count = list(n_used = diagnostics$n_used)
-    ),
+    # ONE STATUS, TWO CAUSES, because the reason is what an abstention table groups on and
+    # these are different findings: a box with no width at all, against a live box whose
+    # middle is a spike -- where the fence is defined but the medcouple that scales its
+    # whisker is pinned at its bound by the tie mass rather than by any skew.
+    # ... and BOTH NAME THE MEDIAN ABSOLUTE DEVIATION, because that is the quantity
+    # R-SCALE tests and the word mad_fence() reports the same status under. What each adds
+    # is the shape behind it, which is what the two are told apart by.
+    zero_scale = if (isTRUE(diagnostics$iqr > 0)) {
+      list(
+        reason = "the median absolute deviation is zero with the hinges apart",
+        hint = "More than half the scores share one value, so the box has width but no
+                robust scale. The medcouple is pinned at its bound by that tie mass
+                rather than by the shape of the tail, and the whisker it scales by then
+                runs past every observed score.",
+        count = list(n_used = diagnostics$n_used)
+      )
+    } else {
+      list(
+        reason = "the median absolute deviation is zero and the box has no width",
+        hint = "Both hinges sit on the median, so there is no whisker to adjust and no
+                robust scale to adjust it in.",
+        count = list(n_used = diagnostics$n_used)
+      )
+    },
     # Not a property of the data, so no count belongs beside it.
     engine_unavailable = list(
       reason = "the robustbase package is not installed",

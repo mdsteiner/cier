@@ -52,7 +52,9 @@ the resolved \code{cutoff} and its \code{status} and \code{reason}, the \code{fa
 \code{direction} it cuts, the \code{rate} and what it means, the \code{unit} a conventional threshold
 was calibrated on, the realised \code{grid}, and the burden as \code{n_flagged} and \code{n_tied} out
 of \code{n_scored}), a parallel \code{diagnostics} list holding whatever each rule computed on the
-way, \code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, a \code{fingerprint} of
+way -- one entry per row, named \code{"<column> x <selector> x <direction>"}, so
+\code{x$diagnostics[["cier_irv x adjbox x upper"]]} reaches one rule's evidence --
+\code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, a \code{fingerprint} of
 the scores these cuts were taken on, and two records of checks that could not run:
 \code{bare} (the scores arrived as a plain vector, so nothing bounded what the statistic could
 reach) and \code{withheld} (per column, why an index that registers an attainable bound had
@@ -96,8 +98,13 @@ See \code{\link[=cier_cutoff]{cier_cutoff()}} for the measured size of the secon
 
 \strong{An index suspicious in both tails is cut once per tail.} \link{cier_irv} is the one, and
 each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
-one end and decline the other. A review budget is split in half between the tails, so
-the budget you set is the workload you get. Rules with no two-sided form are not offered
+one end and decline the other. A review budget is halved and each half resolved on its
+own tail, which makes the budget a \emph{floor} on the workload rather than the workload:
+two independently rounded-up tail quantiles need not sum back to it, and a tie mass on
+either cut is spent whole, because cier will not split one to hit a number. On the
+bundled \code{bfi_careless} IRV column \code{share = 0.02} of 394 respondents asks for 8 and
+delivers 22, 18 of them tied on the lower cut. Read the realised total off the two
+rows' \code{n_flagged} rather than assuming it. Rules with no two-sided form are not offered
 there at all: a conventional threshold is a one-sided published number with no
 principled mirror, and the two knees read the bend in the direction the sorted curve
 rises.

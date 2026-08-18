@@ -13,9 +13,12 @@
 # THE TAIL IS PART OF THE KEY because an index can be suspicious in both, and the two ends
 # are two answers rather than one: a rule can cut one and decline the other, and each end
 # has its own level, its own burden and its own tie mass. A review budget is SPLIT between
-# the tails and a hyperparameter is not -- half a budget in each keeps the two-sided rule's
-# workload at what was asked for, where halving a fence width would be a different rule at
-# each end. Admissibility is registered at (index, resolution, tail): a two-sided index
+# the tails and a hyperparameter is not -- a budget is a level, and asking for the same
+# level twice would spend it twice, where halving a fence width would be a different rule
+# at each end. Halving is not a workload guarantee: each half is rounded up on its own
+# tail and a tie mass on either cut is spent whole, so the two burdens sum to at least the
+# budget and can far exceed it, which is why both are on the record rather than
+# summarised. Admissibility is registered at (index, resolution, tail): a two-sided index
 # admits only the selectors with a defined two-sided form.
 #
 # BOTH REALISED BURDENS ARE ON THE RECORD, as `n_flagged` (under this cut's comparator) and
@@ -45,6 +48,16 @@
 # itself: a refusal has no cut, no burden and no tail, so a row for it would be empty in
 # every column a reader came for.
 #
+# TWO SUMMARY CONDITIONS, AND NO PER-CELL ONE. Every condition a selector raises on its
+# way to a number is collected here rather than signalled, because a default battery
+# resolves hundreds of cells and a warning apiece would bury the report the record exists
+# to give. Collected is not the same as lost: the abstentions leave one condition naming
+# every cell that could not cut, and the cuts that RESOLVED but are worth a second look
+# leave another naming every cell that did. Both read the same cause off the same row the
+# printed record does, so a script's handler and a reader's screen cannot come to disagree.
+# Neither becomes a column: every note is derived from the row it is about, so a prose
+# column would restate `status` and the two burdens in a form nothing can filter on.
+#
 # `mc_null` IS THE REFUSAL WORTH READING TWICE, because whether it is one depends on the
 # call rather than on the selector. Its reference distribution can only be simulated by the
 # owning index, which does so at scoring time and only when asked
@@ -62,6 +75,13 @@
 new_cier_cutoffs <- function(cutoffs, diagnostics, refusals, by, n, fingerprint,
                              bare = FALSE, withheld = NA_character_) {
   validate_new_cier_cutoffs(cutoffs, diagnostics)
+  # NAMED BY THE CELL THEY BELONG TO, derived from the frame rather than carried alongside
+  # it, so a name cannot come to describe a different row than the one beside it. The list
+  # stays parallel to `$cutoffs` and is still indexable by position; the names are what
+  # spare a reader a three-column `which()` to reach one rule's evidence. A record with no
+  # cell at all flattens to NULL, which takes no names.
+  diagnostics <- diagnostics %||% list()
+  names(diagnostics) <- cutoff_cell_labels(cutoffs)
   structure(
     list(cutoffs = cutoffs, diagnostics = diagnostics, refusals = refusals,
          by = by, n = n, fingerprint = fingerprint, bare = bare, withheld = withheld),
@@ -498,6 +518,17 @@ cutoff_watch_note <- function(row) {
   straddled_budget_note(row)
 }
 
+# Every row's note, or NA where it has none. Rows as a list of columns, sliced with `[[`:
+# `[.data.frame` rebuilds a one-row frame per cutoff, and this is walked over every row of
+# a record a default battery fills with hundreds. Shared by print() and by the condition
+# the verb raises, so the block a reader sees and the payload a script catches cannot
+# drift apart.
+cutoff_watch_notes <- function(rows) {
+  cols <- as.list(rows)
+  vapply(seq_len(nrow(rows)),
+         function(i) cutoff_watch_note(lapply(cols, `[[`, i)), character(1L))
+}
+
 # The note a review budget the tie mass straddles gets: the two bounds, and the statement
 # that no threshold reaches between them. NA where the budget is attainable, where the rule
 # has no budget, or where nothing sits on the cut.
@@ -596,10 +627,12 @@ selector_constants <- function(selector) {
   list(row = cier_cutoff_spec_row(selector), promises = cutoff_promises(selector))
 }
 
-# One tail's spec. A LEVEL IS SPLIT ACROSS THE TAILS and a hyperparameter is not: half a
-# review budget in each tail keeps the two-sided rule's total workload at the budget that
-# was asked for, where halving a fence width or a search region would be a different rule
-# in each tail rather than the same rule read at both ends.
+# One tail's spec. A LEVEL IS SPLIT ACROSS THE TAILS and a hyperparameter is not: asking
+# for the same level at both ends would spend it twice, where halving a fence width or a
+# search region would be a different rule in each tail rather than the same rule read at
+# both ends. What halving does NOT do is fix the workload -- each half is rounded up
+# against its own tail, and either tail can spend a whole tie mass -- so the realised
+# burdens are reported per tail and never summed for the reader.
 tail_spec <- function(spec, n_tails) {
   if (n_tails == 1L || is.na(spec$rate_arg) || is.na(spec$rate)) {
     return(spec)
@@ -656,7 +689,7 @@ warn_cutoff_abstentions <- function(rows, call) {
   if (length(at) == 0L) {
     return(invisible(NULL))
   }
-  labels <- paste(rows$column[at], rows$selector[at], rows$direction[at], sep = " x ")
+  labels <- cutoff_cell_labels(rows[at, , drop = FALSE])
   causes <- unique(rows$reason[at])
   cier_warn(
     "cier_warning_insufficient_items",
@@ -668,6 +701,39 @@ warn_cutoff_abstentions <- function(rows, call) {
     data = list(method = labels, reason = rows$reason[at], status = rows$status[at]),
     call = call
   )
+}
+
+# The resolved half of the header's two summary conditions: the cuts that stand and are
+# still worth a second look. The one that costs to miss is a cut flagging every scored
+# respondent, whose row carries a finite cutoff, a healthy status and a burden that reads
+# like a finding.
+warn_cutoff_notes <- function(rows, call) {
+  notes <- cutoff_watch_notes(rows)
+  at <- which(!is.na(notes))
+  if (length(at) == 0L) {
+    return(invisible(NULL))
+  }
+  labels <- cutoff_cell_labels(rows[at, , drop = FALSE])
+  # THE COUNT COMES LAST, before the verb. A cli plural marker agrees with the quantity
+  # substituted nearest before it, so "{length(at)} of {nrow(rows)} ... {?is/are}" would
+  # agree with the row total and render one finding among twenty as "1 of 20 ... are".
+  cier_warn(
+    "cier_warning_cutoff_note",
+    c("Of {nrow(rows)} resolved cutoff{?s}, {length(at)} {?is/are} worth a second \\
+       look: {.val {labels}}.",
+      "i" = "Finding{?s}: {.val {unique(notes[at])}}.",
+      "i" = "Each one stands, and every scored respondent was evaluated against it. \\
+             {.code print()} puts each finding beside its own cutoff."),
+    data = list(method = labels, note = notes[at], status = rows$status[at]),
+    call = call
+  )
+}
+
+# The key a cell is named by wherever it has to be named outside its own row -- the two
+# summary conditions, and the diagnostics list. One spelling, so a cell a reader copies out
+# of a condition is the cell that indexes the evidence it is about.
+cutoff_cell_labels <- function(rows) {
+  paste(rows$column, rows$selector, rows$direction, sep = " x ")
 }
 
 #' Find the cutoffs a score could be cut at
@@ -707,8 +773,13 @@ warn_cutoff_abstentions <- function(rows, call) {
 #'
 #' **An index suspicious in both tails is cut once per tail.** [cier_irv] is the one, and
 #' each of its rows is one tail's own cutoff, level, burden and tie mass -- a rule can cut
-#' one end and decline the other. A review budget is split in half between the tails, so
-#' the budget you set is the workload you get. Rules with no two-sided form are not offered
+#' one end and decline the other. A review budget is halved and each half resolved on its
+#' own tail, which makes the budget a *floor* on the workload rather than the workload:
+#' two independently rounded-up tail quantiles need not sum back to it, and a tie mass on
+#' either cut is spent whole, because cier will not split one to hit a number. On the
+#' bundled `bfi_careless` IRV column `share = 0.02` of 394 respondents asks for 8 and
+#' delivers 22, 18 of them tied on the lower cut. Read the realised total off the two
+#' rows' `n_flagged` rather than assuming it. Rules with no two-sided form are not offered
 #' there at all: a conventional threshold is a one-sided published number with no
 #' principled mirror, and the two knees read the bend in the direction the sorted curve
 #' rises.
@@ -778,7 +849,9 @@ warn_cutoff_abstentions <- function(rows, call) {
 #' `direction` it cuts, the `rate` and what it means, the `unit` a conventional threshold
 #' was calibrated on, the realised `grid`, and the burden as `n_flagged` and `n_tied` out
 #' of `n_scored`), a parallel `diagnostics` list holding whatever each rule computed on the
-#' way, `refusals`, the scoring unit `by`, the respondent count `n`, a `fingerprint` of
+#' way -- one entry per row, named `"<column> x <selector> x <direction>"`, so
+#' `` x$diagnostics[["cier_irv x adjbox x upper"]] `` reaches one rule's evidence --
+#' `refusals`, the scoring unit `by`, the respondent count `n`, a `fingerprint` of
 #' the scores these cuts were taken on, and two records of checks that could not run:
 #' `bare` (the scores arrived as a plain vector, so nothing bounded what the statistic could
 #' reach) and `withheld` (per column, why an index that registers an attainable bound had
@@ -840,6 +913,7 @@ cier_find_cutoff <- function(scores, method = NULL, ..., direction = NULL,
                                lapply(cells, function(cell) cell$refusals)))
   check_knobs_used(dots, rows, requests, call)
   warn_cutoff_abstentions(rows, call)
+  warn_cutoff_notes(rows, call)
   new_cier_cutoffs(rows, unlist(lapply(cells, function(cell) cell$diagnostics),
                                 recursive = FALSE),
                    refusals, view$by, nrow(view$value), rlang::hash(view$value),
@@ -984,13 +1058,7 @@ cutoffs_spread_line <- function(rows) {
 # those conditions rather than signalling them -- a diagnostic nobody sees is worse than
 # no diagnostic, and the burden alone does not say which of its two readings applies.
 cutoffs_watch_lines <- function(rows) {
-  # Rows as a list of columns, sliced with `[[`: `[.data.frame` rebuilds a one-row frame
-  # per cutoff, and print() is walked over every row of a record whose printed output is a
-  # fixed number of lines however many rows it holds.
-  cols <- as.list(rows)
-  notes <- vapply(seq_len(nrow(rows)),
-                  function(i) cutoff_watch_note(lapply(cols, `[[`, i)),
-                  character(1L))
+  notes <- cutoff_watch_notes(rows)
   at <- which(!is.na(notes))
   if (length(at) == 0L) {
     return(character(0L))

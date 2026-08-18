@@ -67,9 +67,11 @@ cutoff_spec_params <- function(row, dots, call) {
   allowed <- c(cier_cutoff_params(row),
                if (!is.na(row$rate_arg)) row$rate_arg else character(0L))
   reject_unknown_keys(names(dots), allowed, "...", "hyperparameter", call = call)
-  # A NULL value IS the unset value (`spar = NULL` asks for the GCV default), so it is
-  # dropped rather than stored -- the spec records what the caller chose, and print()
-  # would otherwise report `spar = NULL` as a setting that changes nothing.
+  # A NULL value IS the unset value, so it is dropped rather than stored -- the spec
+  # records what the caller chose, and print() would otherwise report a knob that changes
+  # nothing as a setting. This is why no knob's own default can be NULL: Kneedle's `spar`
+  # was, which left the GCV search unaskable once it stopped being the default, and it is
+  # spelled `"gcv"` for that reason.
   kept <- setdiff(names(dots), cier_cutoff_rate_args())
   kept <- kept[!vapply(dots[kept], is.null, logical(1L))]
   if (length(kept) == 0L) {
@@ -119,6 +121,25 @@ check_param <- function(params, name, fn, ...) {
   invisible(NULL)
 }
 
+# Kneedle's bandwidth: a finite number, or the string asking for smooth.spline()'s GCV
+# search instead. smooth.spline() takes any finite bandwidth -- 5 flattens the curve to a
+# constant, which the kernel reports as no knee -- so only finiteness is enforced, and the
+# string is named in the message because it is the one value a reader would not guess.
+check_spar <- function(x, arg, call = rlang::caller_env()) {
+  if (identical(x, cier_kneedle_gcv())) {
+    return(invisible(x))
+  }
+  if (!isTRUE(checkmate::check_number(x, finite = TRUE))) {
+    cier_abort(
+      "cier_error_input",
+      "{.arg {arg}} must be a single finite number, or \\
+       {.val {cier_kneedle_gcv()}} for the cross-validated search.",
+      data = list(arg = arg, observed = x), call = call
+    )
+  }
+  invisible(x)
+}
+
 # The registry says WHICH hyperparameter names a selector accepts; this says what each
 # one may BE. Selector kernels are pure and validate nothing, so a value that would break
 # one -- a negative sensitivity, an inverting `z` -- has to be caught here.
@@ -132,9 +153,7 @@ check_cutoff_params <- function(row, params, call) {
       # S = 0 accepts any local maximum (the margin floor still bars a straight line);
       # a negative S would invert the sensitivity, demanding a RISE before a knee counts.
       check_param(params, "S", check_number, lower = 0, call = call)
-      # smooth.spline() takes any finite bandwidth -- 5 flattens the curve to a constant,
-      # which the kernel reports as no knee -- so only finiteness is enforced.
-      check_param(params, "spar", check_number, call = call)
+      check_param(params, "spar", check_spar, call = call)
       check_param(params, "curve", check_choice, cier_cutoff_curves(), call = call)
     },
     # A negative `z` puts the upper fence BELOW the median, inverting the rule silently.
@@ -351,9 +370,10 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   clears that margin it resolves no cutoff at all. On a straight-line score curve
 #'   `"chord"` still returns its argmin (which flags everybody) and `"kneedle"` declines,
 #'   which is the difference worth having. The smoothing bandwidth is load-bearing:
-#'   `spar` moves the knee a long way, and the default (`NULL`, smooth.spline's GCV
-#'   search) picks it from the data, so pass an explicit `spar` for an analysis that has
-#'   to reproduce bit-for-bit on another machine. Upper-tail indices only.
+#'   `spar` moves the knee a long way, and smooth.spline's own GCV search picks it from
+#'   the data with an optimum that is not reproducible across BLAS builds. cier fixes it
+#'   at `0.1` -- the centre of that search's own optimum over 720 real score curves --
+#'   and leaves the search reachable as `spar = "gcv"`. Upper-tail indices only.
 #' - `"mad"` -- a robust fence: `median + z x MAD` on an upper-tail index, `median - z x
 #'   MAD` on a lower-tail one, with the MAD scaled by 1.4826 so `z` reads as a standard
 #'   deviation under normality (`z = 3.5` is Iglewicz & Hoaglin's default). Unlike a
@@ -370,8 +390,13 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   has one, and at `k = 1.5` on the bundled `bfi_careless` battery it flags nobody at all
 #'   on five of the eight indices whose fence resolves, and 8.4%, 5.3% and 0.3% on the
 #'   longest string, the autocorrelation and the Mahalanobis distance. On a *bounded* index
-#'   the same widening can carry the fence past what the score can reach, and cier then
-#'   resolves no cutoff rather than reporting the zero it would have produced.
+#'   the same widening can carry the fence past what the score can reach; the fence was
+#'   built from these scores and every one of them was evaluated against it, so cier keeps
+#'   the cut and marks the row `fence_beyond_support` rather than reporting a bare zero.
+#'   `$diagnostics$mc_regime` says how far out the paper's fit was read: `"fitted"` inside
+#'   the medcouple range the exponents were chosen on, `"extrapolated"` past `0.6`, and
+#'   `"saturated"` at the bound, where the medcouple reports only that it ran out of room
+#'   while still stretching one whisker 20-fold and collapsing the other.
 #' - `"conformal"` -- when you have a second, presumed-clean sample and want the flag rule
 #'   to carry a stated error rate rather than a review budget. You pass that sample's
 #'   scores as `calib`; the cutoff is one of their order statistics, chosen with a
@@ -610,8 +635,9 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' @param share Review budget -- the share of the sample to cut, a number in `(0, 1)`.
 #'   Accepted by `"percentile"` (`0.05` by default), and by no other method: it is the
 #'   only rule here that cuts a budget rather than reading a level or a shape. On an index
-#'   suspicious in both tails it is split in half between them, so the budget you set is
-#'   the workload you get.
+#'   suspicious in both tails it is halved and each half resolved on its own tail, which
+#'   makes it a floor on the workload rather than the workload: two rounded-up tail
+#'   quantiles need not sum back to it, and a tie mass on either cut is spent whole.
 #' @param alpha Calibrated level for a reference distribution, a number in `(0, 1)`.
 #'   Accepted by `"chisq"` (`0.001` by default), `"mc_null"` (`0.05`) and `"conformal"`
 #'   (`0.05`).
@@ -644,11 +670,13 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   - `"kneedle"` takes `S`, the sensitivity (a non-negative number, `1` by default --
 #'     the drop a candidate knee must take, in grid steps, before it counts, so a larger
 #'     `S` skips candidates a smaller one accepts); `spar`, the smoothing bandwidth
-#'     passed to [stats::smooth.spline()] (`NULL` by default, its GCV search; typically
-#'     in `(0, 1]`, and a large value flattens the curve to the point where the rule
-#'     reports no knee); and `curve`, `"convex"` (default) or `"concave"` -- the shape
-#'     the sorted curve is read as. The convex reading is the right-skewed C/IER shape
-#'     and places the knee near the top of the curve; the concave reading is the paper's
+#'     passed to [stats::smooth.spline()] (`0.1` by default; typically in `(0, 1]`, and a
+#'     large value flattens the curve to the point where the rule reports no knee, while
+#'     `spar = "gcv"` hands the choice to the spline's cross-validated search, whose
+#'     optimum differs between machines); and `curve`, `"convex"` (default) or
+#'     `"concave"` -- the shape the sorted curve is read as. The convex reading is the
+#'     right-skewed C/IER shape and places the knee near the top of the curve; the
+#'     concave reading is the paper's
 #'     own orientation and places it near the bottom (measured across 400 samples: the
 #'     93rd against the 33rd percentile of the sorted scores on average), so on an
 #'     upper-tail index it cuts a much wider tail.
@@ -757,7 +785,8 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' cier_cutoff("chord", grid = "unique")
 #'
 #' # Satopaa's Kneedle asks the same question but may answer "no knee". The smoothing
-#' # bandwidth is load-bearing, so pin it rather than leaving it to the GCV default.
+#' # bandwidth is load-bearing, so cier pins it at 0.1 rather than searching for it; a
+#' # smaller one keeps more of the curve's shape.
 #' cier_cutoff("kneedle", spar = 0.05)
 #'
 #' # A robust fence is not a review budget: it cuts where the scores stop looking like

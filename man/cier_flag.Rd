@@ -28,7 +28,8 @@ selects that rule; \code{kappa = 1} flags at one component.}
 verdict.}
 
 \item{share}{The review budget for \code{rule = "joint"}, a number in \verb{(0, 1)} (\code{0.05} by
-default).}
+default). It belongs to that rule alone: passing it beside \code{kappa}, or beside
+\code{rule = "kappa"}, is a typed error rather than a silently discarded argument.}
 
 \item{selector}{Which cutoff rule to flag with, when \code{cutoffs} holds several per score
 column. Required then, because choosing between rules after seeing their burdens is a

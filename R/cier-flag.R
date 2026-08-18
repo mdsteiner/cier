@@ -268,20 +268,29 @@ resolve_combination <- function(rule, kappa, share, n_components, call) {
   if (is.null(rule) && !is.null(kappa)) {
     rule <- "kappa"
   }
+  if (!is.null(rule)) {
+    check_choice(rule, "rule", cier_combination_rules(), call = call)
+  }
+  # `share` BELONGS TO ONE RULE, and this is checked once for every way of not naming it --
+  # no rule at all, `kappa` given so the rule is inferred, `rule = "kappa"` named outright.
+  # Nested under the no-rule branch it caught only the first, so a call passing `kappa` and
+  # `share` together resolved by votes and recorded `share = NA` without a word: a sweep
+  # varying one argument list would then hold duplicate vote rows labelled as budget rows.
+  # The mirror -- `kappa` under `rule = "joint"` -- has always aborted.
+  if (!is.null(share) && !identical(rule, "joint")) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg share} is the review budget of {.code rule = \"joint\"}, which this \\
+         call did not ask for.",
+        "i" = "Pass {.code rule = \"joint\"} to rank respondents by how many \\
+               components flagged them and take the top {.arg share}, or drop \\
+               {.arg share} to keep the rule this call did name."),
+      data = list(arg = "share", observed = share), call = call
+    )
+  }
   if (is.null(rule)) {
-    if (!is.null(share)) {
-      cier_abort(
-        "cier_error_input",
-        c("{.arg share} is the review budget of {.code rule = \"joint\"}, which this \\
-           call did not ask for.",
-          "i" = "Pass {.code rule = \"joint\"} to rank respondents by how many \\
-                 components flagged them and take the top {.arg share}."),
-        data = list(arg = "share", observed = share), call = call
-      )
-    }
     return(list(rule = NULL, kappa = NA_integer_, share = NA_real_))
   }
-  check_choice(rule, "rule", cier_combination_rules(), call = call)
   # No component is not "nobody is careless": it is nothing to combine, and either rule
   # would otherwise hand back a verdict -- `joint` silently clears every respondent -- on
   # no evidence at all.
@@ -443,7 +452,8 @@ component_table <- function(votes, columns) {
 #'   `"joint"` for the review budget. `NULL` (default) produces the flag table and no
 #'   verdict.
 #' @param share The review budget for `rule = "joint"`, a number in `(0, 1)` (`0.05` by
-#'   default).
+#'   default). It belongs to that rule alone: passing it beside `kappa`, or beside
+#'   `rule = "kappa"`, is a typed error rather than a silently discarded argument.
 #' @param selector Which cutoff rule to flag with, when `cutoffs` holds several per score
 #'   column. Required then, because choosing between rules after seeing their burdens is a
 #'   decision worth recording.

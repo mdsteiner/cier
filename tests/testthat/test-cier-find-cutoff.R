@@ -518,3 +518,47 @@ test_that("print reports the burden as a count beside the share, and never sorts
   expect_true(any(grepl("Spread:", out, fixed = TRUE)))
   expect_true(any(grepl("What each rule promises", out, fixed = TRUE)))
 })
+
+
+# ---- what a script can catch -------------------------------------------------
+
+test_that("a resolved cut worth a second look leaves a condition, not just a line", {
+  # Every condition a selector raises on the way to a number is collected rather than
+  # signalled, so a battery does not bury its own report. Collected is not lost: a script
+  # wrapping the verb in a handler has to be able to see a cut that flags everybody, and
+  # a printed block is not something a loop over arms can read.
+  # The case that costs: a strongly bimodal curve whose chord knee lands at or below the
+  # careful bulk and flags everybody. Its row carries a finite cutoff and a healthy
+  # status, so the burden is the only sign, and the burden is what looks like a finding.
+  bimodal <- c(rep(0.30, 300L), seq(0.7, 1.0, length.out = 100L))
+  saturated <- tryCatch(
+    cier_find_cutoff(bimodal, method = "chord", direction = "upper"),
+    cier_warning_cutoff_note = function(w) w
+  )
+  expect_s3_class(saturated, "cier_warning_cutoff_note")
+  expect_match(cier_condition_data(saturated)$note, "more than half the scored")
+
+  scores <- fc_scores()
+  w <- tryCatch(cier_find_cutoff(scores), cier_warning_cutoff_note = function(w) w)
+  expect_s3_class(w, "cier_warning_cutoff_note")
+  payload <- cier_condition_data(w)
+  expect_identical(length(payload$method), length(payload$note))
+  # It reports only cuts that RESOLVED -- the abstentions have their own condition -- and
+  # names the same finding print() puts beside each one.
+  rows <- suppressWarnings(cier_find_cutoff(scores))$cutoffs
+  noted <- rows[cutoff_watch_notes(rows) %in% payload$note, , drop = FALSE]
+  expect_true(all(!is.na(noted$cutoff)))
+  expect_setequal(payload$method, cutoff_cell_labels(noted))
+})
+
+test_that("the diagnostics list is named by the cell each entry belongs to", {
+  cuts <- suppressWarnings(cier_find_cutoff(fc_scores()))
+  # Parallel to $cutoffs and still indexable by position, but reaching one rule's
+  # evidence no longer needs a three-column which().
+  expect_identical(names(cuts$diagnostics), cutoff_cell_labels(cuts$cutoffs))
+  key <- "cier_longstring x adjbox x upper"
+  expect_true(key %in% names(cuts$diagnostics))
+  expect_identical(cuts$diagnostics[[key]],
+                   cuts$diagnostics[[which(names(cuts$diagnostics) == key)]])
+  expect_true("mc_regime" %in% names(cuts$diagnostics[[key]]))
+})

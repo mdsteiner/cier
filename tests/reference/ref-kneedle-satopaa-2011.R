@@ -3,12 +3,14 @@
 # Computing Systems Workshops*, 166-171, <doi:10.1109/ICDCSW.2011.20>),
 # Section 3.1.
 #
-# NO PRODUCTION COUNTERPART YET. cier's `cier_lazr(cutoff_method = "chord")` is
-# the maximum-distance-to-chord rule Biemann et al. (2025) deploy, which they
-# name after this paper; see ref-chord-biemann-2025.R. The two are different
-# procedures and test-cutoff.R asserts they disagree. This oracle is written
-# ahead of the real Kneedle selector so that selector is pinned against an
-# independent transcription from its first line.
+# WHAT THIS PINS. `kneedle_knee()`, the kernel behind the `"kneedle"` selector,
+# is asserted equal to this transcription at a pinned `spar` on four sample
+# shapes under both curve readings -- the cutoff, the knee index and the status
+# -- so the shipped selector is checked against the paper rather than against
+# itself. Do not confuse it with `"chord"`: that is the maximum-distance-to-chord
+# rule Biemann et al. (2025) deploy and name after this paper (see
+# ref-chord-biemann-2025.R). The two are different procedures and test-cutoff.R
+# asserts they disagree.
 #
 # There is no CRAN parity partner: the only R implementation (etam4260/kneedle)
 # is GitHub-only and cannot be a CRAN Suggests, so this oracle is the sole parity
@@ -41,11 +43,14 @@
 # `spar` IS LOAD-BEARING, so pin it in any comparison. `spar = NULL` hands the
 # smoothing bandwidth to smooth.spline()'s GCV search, whose optimum is not
 # reproducible across BLAS/LAPACK builds -- and the knee moves a long way with
-# it. Measured on the 90-bulk + 10-spike fixture in test-cutoff.R: spar 0.05 ->
-# 0.956, 0.15 -> 0.933, 0.20 -> 0.497, 1.00 -> 0.406, i.e. the knee crosses from
-# inside the careless spike to inside the careful bulk between 0.15 and 0.20,
-# and GCV lands at 0.105. A test that leaves `spar` unset is pinning a number it
-# does not control.
+# it. Measured on the 90-bulk + 10-spike fixture in test-cutoff-kneedle.R: spar
+# 0.05 -> 0.956, 0.15 -> 0.933, 0.20 -> 0.497, 1.00 -> 0.406, i.e. the knee
+# crosses from inside the careless spike to inside the careful bulk between 0.15
+# and 0.20, and GCV lands at 0.105. A test that leaves `spar` unset is pinning a
+# number it does not control. The oracle keeps NULL as its default because that
+# is smooth.spline()'s own contract and this file transcribes the algorithm; the
+# shipped selector fixes a number instead, for the reproducibility reason above,
+# so a comparison passes `spar` to both rather than relying on either default.
 #
 # `curve` names the shape of the sorted curve. The paper works in the concave
 # reference case; a convex curve -- the right-skewed C/IER distribution cier

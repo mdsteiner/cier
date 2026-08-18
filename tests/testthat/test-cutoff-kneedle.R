@@ -268,3 +268,32 @@ test_that("resolve_kneedle_cutoff warns but resolves when the knee flags a major
   msg <- gsub("\\s+", " ", cli::ansi_strip(rlang::cnd_message(w)))
   expect_match(msg, "The Kneedle knee", fixed = TRUE)
 })
+
+
+# ---- the smoothing bandwidth is fixed, not searched --------------------------
+
+test_that("the resolver's default spar is the registered number, not the GCV search", {
+  # The GCV optimum is chosen from the data and is not reproducible across BLAS builds,
+  # so leaving it to the search would make two runs of one dataset on two machines
+  # disagree about who is careless. The kernel keeps smooth.spline()'s own contract
+  # (NULL asks for the search); it is the RESOLVER that fixes a number.
+  set.seed(20260818L)
+  v <- c(rnorm(90L), rnorm(10L, 6))
+  expect_identical(resolve_kneedle_cutoff(v)$diagnostics$spar, cier_kneedle_spar())
+  expect_identical(kneedle_knee(v)$diagnostics$spar,
+                   suppressWarnings(stats::smooth.spline(seq_along(v), sort(v)))$spar)
+})
+
+test_that("the GCV search stays reachable by name and an unknown spar is refused", {
+  set.seed(20260818L)
+  v <- c(rnorm(90L), rnorm(10L, 6))
+  searched <- resolve_kneedle_cutoff(v, spar = "gcv")$diagnostics$spar
+  expect_identical(searched, kneedle_knee(v, spar = NULL)$diagnostics$spar)
+  expect_false(identical(searched, cier_kneedle_spar()))
+  # A number still passes straight through, and nothing else does.
+  expect_identical(resolve_kneedle_cutoff(v, spar = 0.4)$diagnostics$spar, 0.4)
+  expect_error(cier_cutoff("kneedle", spar = "auto"), class = "cier_error_input")
+  expect_error(cier_cutoff("kneedle", spar = c(0.1, 0.2)), class = "cier_error_input")
+  # The spec records the choice, so print() and identical() can both see it.
+  expect_identical(cier_cutoff("kneedle", spar = "gcv")$params$spar, "gcv")
+})

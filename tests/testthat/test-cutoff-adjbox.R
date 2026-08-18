@@ -40,13 +40,21 @@ test_that("adjbox_fence matches the oracle exactly where the oracle is exact", {
 test_that("adjbox_fence reproduces robustbase's own fence, both tails, at any n", {
   # The wiring check the oracle cannot make above n = 100: same medcouple, same hinges,
   # same exponents, assembled the way the rule's reference implementation assembles them.
+  #
+  # THE ENGINE ARGUMENTS ARE PASSED ON BOTH SIDES, so this stays a wiring check. mc()'s
+  # own doReflect default is length-based, and cier fixes it at TRUE at every n (the
+  # medcouple is antisymmetric only under reflection, and both fences are read off one).
+  # Leaving adjboxStats() on its default would compare two different medcouples above
+  # n = 100 and call the difference a wiring fault.
   skip_if_not_installed("robustbase")
   set.seed(20260803L)
   for (n in c(37L, 150L, 400L)) {
     samples <- adjbox_samples(n)
     for (nm in names(samples)) {
       x <- samples[[nm]]
-      fence <- suppressMessages(robustbase::adjboxStats(x, coef = 1.5)$fence)
+      fence <- suppressMessages(
+        robustbase::adjboxStats(x, coef = 1.5, doScale = FALSE, doReflect = TRUE)$fence
+      )
       info <- paste(n, nm)
       expect_identical(adjbox_fence(x, "upper")$cutoff, fence[[2L]], info = info)
       expect_identical(adjbox_fence(x, "lower")$cutoff, fence[[1L]], info = info)
@@ -213,8 +221,8 @@ test_that("adjbox_fence is pure and reports the same diagnostic keys on every pa
                   adjbox_fence(as.numeric(1:20)))
   for (r in results) {
     expect_identical(names(r$diagnostics),
-                     c("n_used", "k", "mc", "q1", "q3", "iqr", "fence_lower",
-                       "fence_upper"),
+                     c("n_used", "k", "mc", "mc_regime", "q1", "q3", "iqr",
+                       "fence_lower", "fence_upper"),
                      info = r$status)
   }
   # BOTH FENCES FROM ONE CALL: the two whiskers are one medcouple read at two ends, so a
@@ -259,4 +267,83 @@ test_that("k is validated as a whisker, not smuggled in as a rate", {
   expect_error(cier_cutoff("adjbox", k = c(1, 2)), class = "cier_error_input")
   # It walks no curve, so a grid is a knob it would have to ignore.
   expect_error(cier_cutoff("adjbox", grid = "unique"), class = "cier_error_input")
+})
+
+
+# ---- the medcouple cier asks for, and how far out it was read ---------------
+
+test_that("the medcouple is antisymmetric, which is what makes one fit two fences", {
+  skip_if_not_installed("robustbase")
+  # mc(x) = -mc(-x) holds exactly only under reflection, and robustbase reflects only at
+  # n <= 100 -- every survey cier cuts is past that. The identity is what makes `lower`
+  # the same rule as `upper` read at the other end: negating the scores swaps the hinges
+  # and the exponents, so the two fences must mirror.
+  set.seed(20260818L)
+  for (n in c(150L, 400L)) {
+    samples <- adjbox_samples(n)
+    for (nm in names(samples)) {
+      x <- samples[[nm]]
+      info <- paste(n, nm)
+      expect_identical(adjbox_fence(x)$diagnostics$mc,
+                       -adjbox_fence(-x)$diagnostics$mc, info = info)
+      expect_equal(adjbox_fence(x, "lower")$cutoff, -adjbox_fence(-x, "upper")$cutoff,
+                   info = info)
+    }
+  }
+})
+
+test_that("mc_regime names how far out the paper's fit was read", {
+  skip_if_not_installed("robustbase")
+  # A symmetric sample sits at the centre of the range the exponents were chosen on.
+  expect_identical(adjbox_fence(as.numeric(1:9))$diagnostics$mc_regime, "fitted")
+  # A saturated medcouple resolves a fence and reports a healthy status, so without the
+  # marker nothing on the row says the whisker was scaled by a bound the medcouple ran
+  # into rather than by a skew it measured. Not an abstention: the fence is a number every
+  # scored respondent was judged by. This shape -- a two-value mode with a short tail --
+  # is what a longest-string column looks like on a mostly careful sample, and its MAD is
+  # non-zero, so the R-SCALE guard does not reach it.
+  saturated <- c(rep(1, 7L), rep(2, 7L), 4, 8)
+  expect_gt(stats::mad(saturated), 0)
+  fit <- adjbox_fence(saturated)
+  expect_identical(abs(fit$diagnostics$mc), 1)
+  expect_identical(fit$diagnostics$mc_regime, "saturated")
+  expect_identical(fit$status, "ok")
+  expect_false(is.na(fit$cutoff))
+  # And the middle band, which the fitted case alone would not distinguish from it.
+  extrapolated <- c(rep(1, 10L), rep(2, 6L), 3, 4, 6, 7, 8, 9, 9, 20)
+  expect_identical(adjbox_fence(extrapolated)$diagnostics$mc_regime, "extrapolated")
+  # An abstention reached no medcouple, so it names no regime either.
+  expect_identical(adjbox_fence(rep(3, 20L))$diagnostics$mc_regime, NA_character_)
+  # The boundaries are exactly where the header says they are.
+  expect_identical(medcouple_regime(0.6), "fitted")
+  expect_identical(medcouple_regime(0.61), "extrapolated")
+  expect_identical(medcouple_regime(-0.61), "extrapolated")
+  expect_identical(medcouple_regime(-1), "saturated")
+})
+
+test_that("the two zero-scale degeneracies are told apart in the record", {
+  skip_if_not_installed("robustbase")
+  # One status, because R-SCALE is one rule and cier_prepare() predicts it by name; two
+  # reasons, because an abstention-rate table groups on the reason and these are
+  # different findings -- a box with no width at all, against a live box whose middle is
+  # a spike and whose medcouple is therefore pinned by the tie mass.
+  collapsed <- c(1, 2, rep(5, 30L), 8, 9)
+  spiked <- c(rep(3, 12L), 4, 4, 5, 6, 7, 8, 9, 12)
+  expect_identical(adjbox_fence(collapsed)$diagnostics$iqr, 0)
+  expect_gt(adjbox_fence(spiked)$diagnostics$iqr, 0)
+  for (x in list(collapsed, spiked)) {
+    expect_identical(adjbox_fence(x)$status, "zero_scale")
+  }
+  reason <- function(x) {
+    w <- tryCatch(resolve_adjbox_cutoff(x), cier_warning_insufficient_items = function(w) w)
+    cier_condition_data(w)$reason
+  }
+  expect_false(identical(reason(collapsed), reason(spiked)))
+  # Both name the median absolute deviation, which is what R-SCALE tests and what
+  # mad_fence() reports the same status under; the shape behind it is what differs.
+  for (r in c(reason(collapsed), reason(spiked))) {
+    expect_match(r, "median absolute deviation is zero")
+  }
+  expect_match(reason(collapsed), "no width")
+  expect_match(reason(spiked), "hinges apart")
 })

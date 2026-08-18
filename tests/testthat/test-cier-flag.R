@@ -438,3 +438,27 @@ test_that("flagging is invariant to where a respondent sits", {
   expect_identical(b$evidence$verdict, a$evidence$verdict[perm])
   expect_identical(b$columns, a$columns)
 })
+
+
+# ---- the two combination knobs are exclusive in both directions --------------
+
+test_that("share beside a vote rule aborts instead of being dropped in silence", {
+  scores <- fl_scores(200L)
+  cuts <- fl_cuts(scores)
+  # `share` is `rule = "joint"`'s review budget and belongs to no other rule. All three
+  # ways of not naming that rule reach the same typed error: none at all, `kappa` given
+  # so the rule is inferred, and `rule = "kappa"` named outright. The middle one used to
+  # resolve by votes and record `share = NA` without a word, so a sweep varying one
+  # argument list held duplicate vote rows labelled as budget rows.
+  expect_error(cier_flag(scores, cuts, share = 0.05), class = "cier_error_input")
+  expect_error(cier_flag(scores, cuts, kappa = 2, share = 0.05),
+               class = "cier_error_input")
+  expect_error(cier_flag(scores, cuts, rule = "kappa", kappa = 2, share = 0.05),
+               class = "cier_error_input")
+  # The mirror has always aborted, and still does.
+  expect_error(cier_flag(scores, cuts, rule = "joint", kappa = 2),
+               class = "cier_error_input")
+  # Each knob alone is untouched.
+  expect_identical(cier_flag(scores, cuts, kappa = 2)$kappa, 2L)
+  expect_identical(cier_flag(scores, cuts, rule = "joint", share = 0.05)$share, 0.05)
+})

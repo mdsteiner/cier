@@ -195,10 +195,33 @@ cier_cutoff_grid_points <- function() {
   2000L
 }
 
-# The review budgets cier_prepare() reports resolvability for -- the sweep the
-# already recommends in prose ("show the flag rate across share"), so the audit answers it
-# before the sweep is run rather than after one arm of it abstains. A convention, not a
-# constraint: any share at or above 1 / n resolves, which the design reports as `min_share`.
+# How far the medcouple may go before the adjusted fence is extrapolating the exponential
+# Hubert & Vandervieren fitted -- the boundary `mc_regime` reports, and a convention rather
+# than a bound the statistic has. R/cutoff-adjbox.R says what each side of it means.
+cier_medcouple_fitted_to <- function() {
+  0.6
+}
+
+# Kneedle's smoothing bandwidth. A FIXED NUMBER rather than smooth.spline()'s GCV search,
+# because that search's optimum is not reproducible across BLAS/LAPACK builds and `spar`
+# decides the knee -- two runs of one dataset on two machines would otherwise disagree
+# about who is careless. R/cutoff-kneedle.R records the sweep 0.1 is the centre of.
+cier_kneedle_spar <- function() {
+  0.1
+}
+
+# How the GCV search is asked for now that it is not the default. A string because the
+# alternative is a bandwidth: NULL is this layer's "unset" everywhere else, so it cannot
+# also mean a choice, and a spec has to record and print the one the caller made.
+cier_kneedle_gcv <- function() {
+  "gcv"
+}
+
+# The review budgets cier_prepare() reports resolvability for -- the conventional ones a
+# researcher sweeps to see how the flag rate moves with the budget, so the audit answers
+# that before the sweep is run rather than after one arm of it abstains. A convention, not
+# a constraint: any share at or above 1 / n resolves, which the design reports as
+# `min_share`.
 cier_review_budgets <- function() {
   c(0.01, 0.025, 0.05, 0.10)
 }
