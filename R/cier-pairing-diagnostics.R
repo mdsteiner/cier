@@ -358,6 +358,10 @@ cier_synonym_pairs <- function(responses, critical_r = 0.60, antonym = FALSE) {
 #'   Defaults to a grid from `0.70` down to `0.30`.
 #' @param antonym Single logical. `FALSE` (default) sweeps the synonym (positive)
 #'   tail; `TRUE` sweeps the antonym (negative) tail.
+#' @param min_pairs The observed-pair floor a respondent must clear to be counted as
+#'   scored, as in [cier_psychsyn]. Default `3`. **Set it to whatever you will score
+#'   with**: coverage is the quantity this table exists to report, and reading it at a
+#'   different floor from the one you screen at answers a question you did not ask.
 #'
 #' @return A data frame, one row per `critical_r`: `critical_r`, `n_pairs`,
 #'   `n_scored`, `n_abstain`, `abstention_rate` (share of respondents with no usable
@@ -379,10 +383,11 @@ cier_synonym_pairs <- function(responses, critical_r = 0.60, antonym = FALSE) {
 cier_psychsyn_critval <- function(responses,
                                   critical_r = c(0.70, 0.65, 0.60, 0.55, 0.50,
                                                  0.45, 0.40, 0.35, 0.30),
-                                  antonym = FALSE) {
+                                  antonym = FALSE, min_pairs = 3L) {
   call <- rlang::current_env()
   responses <- check_responses(responses, call = call)
   check_flag(antonym, "antonym", call = call)
+  check_count(min_pairs, "min_pairs", min = 3L, call = call)
   check_critical_r_grid(critical_r, call = call)
   pairing <- if (antonym) "ant" else "syn"
   n <- nrow(responses)
@@ -399,7 +404,8 @@ cier_psychsyn_critval <- function(responses,
                      function(i) {
                        sum(!is.na(kernel_psychsyn(responses, critical_r[[i]],
                                                   pairing,
-                                                  pairs = pairs_by_cr[[i]])))
+                                                  pairs = pairs_by_cr[[i]],
+                                                  min_pairs = min_pairs)$value))
                      },
                      integer(1L))
   out <- data.frame(

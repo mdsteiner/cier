@@ -18,8 +18,9 @@ a positive magnitude applied to the negative tail, matching \link{cier_psychsyn}
 pairing diagnostics so one threshold means the same pair strength either way.
 
 If no two items oppose each other strongly enough, every respondent abstains with a
-warning; so does a respondent with fewer than three complete pairs or zero-variance pair
-values. \code{reference} moves pair discovery to a clean source, as for \link{cier_psychsyn}. The
+warning; so does a respondent with fewer complete pairs than \code{min_pairs} (default three)
+or with zero-variance pair values. \code{reference} moves pair discovery to a clean source,
+as for \link{cier_psychsyn}. The
 realised pair count and the strongest in-tail correlation are reported beside every
 result, so an all-\code{NA} column can be told from a scoring failure.
 }
@@ -33,6 +34,7 @@ Set these through \code{\link[=cier_score]{cier_score()}}'s \code{control}.
 \link{cier_psychsyn}.
 \item \code{top_pairs} -- the relative pair rule applied to the negative tail, off by default
 and unable to decline, as for \link{cier_psychsyn}.
+\item \code{min_pairs} -- the observed-pair floor, default \code{3}, as for \link{cier_psychsyn}.
 }
 }
 

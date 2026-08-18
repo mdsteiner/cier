@@ -138,6 +138,12 @@ and the result does not depend on whether \code{items} declares keying at all. C
 key-reversed data would make a straightliner's row vary across reverse-keyed items,
 which would make straightlining both undetectable and harmless by construction.
 
+So an \code{items} frame may leave \code{reverse_keyed} as \code{NA} -- polarity not known, which is what
+an archived instrument shipped without an authoritative key is -- and contamination runs
+on it unchanged. Only two paths reflect an item, and each asks for the key when it is
+taken: a scale-score \code{anchor}, which asks for the anchored scales' items, and a \code{reverse}
+slip in \code{perturb}, which can land anywhere and so asks for all of them.
+
 \strong{Extent and the administration order.} At \code{extent = "full"} every cell of a selected
 respondent is affected, so the order is inert. Under \code{extent = "sustained"} an onset is
 drawn uniformly over that respondent's presented positions \strong{up to their last scored

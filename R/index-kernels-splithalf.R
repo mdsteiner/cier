@@ -51,8 +51,10 @@ warn_two_scale_consistency <- function(blocks, call = rlang::caller_env()) {
 # split-half consistency score. The shared scoring tail of even-odd, PR, and every RPR
 # iteration: per respondent, the across-scale Pearson correlation of first- vs second-half
 # means over pairwise-complete blocks, Spearman-Brown corrected (2r/(1+r), clamped at -1)
-# and negated (high = careless); NA when fewer than two blocks pair or either side has zero
-# variance.
+# and negated (high = careless). Returns list(value, cause): NA when fewer than two blocks
+# pair (cause 1) or either side has zero variance (cause 2). The code is carried out of the
+# kernel rather than spelled here because RPR compares a respondent's cause across every
+# construction; the sentence a reader sees is the scorer's.
 #
 # Vectorised masked-sum Pearson: one set of rowSums scores every respondent at once. Two
 # details reproduce stats::cor() exactly:
@@ -86,12 +88,16 @@ split_half_pearson_neg <- function(first_means, second_means) {
   num <- sab - sa * sbv / k
   den <- sqrt(pmax(saa - sa * sa / k, 0) * pmax(sbb - sbv * sbv / k, 0))
   r <- num / den
-  r[k < 2L | constant | !is.finite(r)] <- NA_real_
+  # A zero denominator IS the zero-variance case, so the non-finite leftovers join it rather
+  # than becoming a third cause a reader could not act on differently.
+  few <- k < 2L
+  flat <- !few & (constant | !is.finite(r))
+  r[few | flat] <- NA_real_
   r <- clamp_correlation(r)
   corrected <- (2 * r) / (1 + r)
   clamp <- !is.na(r) & (is.na(corrected) | corrected < -1)
   corrected[clamp] <- -1
-  -corrected
+  list(value = -corrected, cause = ifelse(few, 1L, ifelse(flat, 2L, 0L)))
 }
 
 # Cross-check the declared range against observed responses for the columns in `in_scope` (a
@@ -214,7 +220,8 @@ masked_col_mean <- function(sub) {
 # Per-respondent split-half consistency over the scale blocks, all respondents in one pass.
 # `splits` is the precomputed per-block list from compute_block_splits(). Each scored block's
 # half-means come from masked_col_mean(); split_half_pearson_neg() reduces the two mean
-# matrices to the score. Shared by even-odd and PR, reused by kernel_rpr() per iteration.
+# matrices to list(value, cause). Shared by even-odd and PR, reused by kernel_rpr() per
+# iteration.
 kernel_split_half <- function(responses, blocks, splits) {
   n <- nrow(responses)
   n_blocks <- length(blocks)
@@ -310,6 +317,7 @@ kernel_rpr <- function(responses, blocks, n_resamples, seed) {
     })
     scorable <- which(!vapply(blk, is.null, logical(1L)))
     per_iter <- matrix(NA_real_, nrow = n_resamples, ncol = n)
+    cause <- NULL
     for (b in seq_len(n_resamples)) {
       first_means  <- matrix(NA_real_, n, n_blocks)
       second_means <- matrix(NA_real_, n, n_blocks)
@@ -328,11 +336,22 @@ kernel_rpr <- function(responses, blocks, n_resamples, seed) {
         first_means[, k]  <- f_mean
         second_means[, k] <- s_mean
       }
-      per_iter[b, ] <- split_half_pearson_neg(first_means, second_means)
+      out <- split_half_pearson_neg(first_means, second_means)
+      per_iter[b, ] <- out$value
+      # Carried forward only while the constructions agree, and code 3 -- they did not --
+      # once they part. A respondent scored by any construction has a value, so their code
+      # is never read; one scored by none abstains for the cause every construction gave, or
+      # for none of them in particular. The mark is sticky: no construction ever returns 3.
+      cause <- if (is.null(cause)) out$cause else ifelse(cause == out$cause, cause, 3L)
     }
     # Per-respondent mean over iterations; an all-NA column yields NaN -> NA.
     means <- matrixStats::colMeans2(per_iter, na.rm = TRUE)
     means[is.nan(means)] <- NA_real_
-    means
+    # The constructions that produced a finite corrected value. cier averages over them, so a
+    # respondent whose count is below n_resamples is averaged over fewer splits than the
+    # index is defined on -- invisible in the score, and the number a caller needs to decide
+    # whether to accept it.
+    list(value = means, cause = cause,
+         n_finite = as.integer(colSums(!is.na(per_iter))))
   })
 }

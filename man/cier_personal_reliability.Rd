@@ -26,8 +26,17 @@ which is what makes the ranking stable.
 
 A respondent abstains when fewer than two scale blocks are scorable, or when their
 half-mean vectors have no across-scale variance; under RPR, only when every iteration
-abstains. With exactly two scorable blocks the correlation is \code{+1} or \code{-1} by
-construction, returned with a typed warning.
+abstains. Which of the two it was is on \verb{$reason}, per respondent. With exactly two
+scorable blocks the correlation is \code{+1} or \code{-1} by construction, returned with a typed
+warning.
+
+\strong{RPR averages over the splits that came out defined, and reports how many those were.}
+A respondent whose halves are undefined under some splits -- a scale where their answers
+fall entirely on one side of it, say -- is still scored, on the remaining ones.
+\verb{$diagnostics$n_finite} is each respondent's count out of \verb{$diagnostics$n_constructions},
+and nothing in the score itself says a value rests on four splits rather than 25. At the
+three-scale minimum roughly a quarter of respondents can be below the full count, so
+check it before comparing scores across data sets, and \code{NA} the rows you will not accept.
 
 \strong{Survey resolution only.} The half-mean vectors are correlated \emph{across} a person's
 scales, so inside one scale there is nothing to correlate. \code{\link[=cier_score]{cier_score()}}'s

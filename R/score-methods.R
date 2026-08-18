@@ -9,7 +9,10 @@
 #     $reason       one string, or a length-n character vector, naming why this index
 #                   could not answer. Used for the cells where `value` is NA; the
 #                   dispatcher fills the rest with its own generic phrase, so a scorer
-#                   only names a cause it actually knows.
+#                   only names a cause it actually knows. A PER-RESPONDENT reason must
+#                   group: same cause, same string, and no counts inside it, because
+#                   abstention is reported as a rate per cause (abstain_reasons). A
+#                   whole-column reason is one string and may name its numbers.
 #     $certified    logical length-n -- the respondent the index returned its BEST
 #                   POSSIBLE value for because the row carried nothing to be aberrant
 #                   about, which is not an abstention and is invisible in one.
@@ -35,6 +38,31 @@
 #
 # NO SCORER RESOLVES A CUTOFF, and none returns a flag. A score and a threshold are
 # separate decisions; apply_flag() is the only producer of flags.
+#
+# A SCORER IS NEVER REACHED ON A DESIGN ITS INDEX IS WITHDRAWN ON. A mixed response lattice
+# and an undeclared item polarity are decided by the prepared object, per scoring unit, so a
+# scorer that reflects reverse-keyed items or pools raw values across them may assume the
+# block it is handed carries neither. Its own validator still raises on a malformed frame,
+# which is a mistake to correct rather than a design to report.
+
+# Render a kernel's per-respondent abstention CODES as the sentences a reader sees. `codes`
+# is 0 for a scored respondent and indexes `sentences` otherwise. Coded in the kernel and
+# spelled here so the arithmetic stays free of prose and the sentences stay in one place --
+# which is also what keeps them identical for two respondents who abstained alike.
+abstain_reasons <- function(codes, sentences) {
+  # A code with no sentence would index past the vector, give NA, and be absorbed by
+  # score_reasons()'s generic phrase -- silently restoring the unnamed abstention this
+  # helper exists to retire. So it fails instead: a kernel that gains a cause and a scorer
+  # that does not gain its sentence is a build-time mistake.
+  if (max(codes, 0L) > length(sentences)) {
+    cier_abort(
+      "cier_error_state",
+      c("An abstention code has no sentence (internal contract).",
+        "i" = "Every cause a kernel codes needs one sentence in the scorer that renders it.")
+    )
+  }
+  c(NA_character_, sentences)[codes + 1L]
+}
 
 # Normalise a scorer's return into the four-field record above.
 as_score_result <- function(out) {
@@ -187,6 +215,9 @@ score_lazr <- function(d) {
   # scored, never on the instrument's: a Laz.R value read against the wrong length is read
   # against the wrong floor, and the floor moves fastest exactly where scales are short.
   list(value = res$value,
+       reason = abstain_reasons(
+         res$cause, "fewer than two answered adjacent pairs to read a transition from"
+       ),
        diagnostics = list(concentration = res$concentration,
                           anchors_used = res$anchors_used,
                           reference = lazr_reference(d$items, d$k)))
@@ -335,9 +366,12 @@ resolve_autocorrelation_lags <- function(min_lag, max_lag, n_items, call) {
 #' variability the scale allows, or below zero -- where it would flag nobody whatever the
 #' respondents did. cier abstains there rather than reporting that zero as a finding.
 #'
-#' On a battery mixing response widths the row mean sits between the blocks, so every
-#' respondent picks up the level gap as variability -- score homogeneous subsets
-#' separately there.
+#' **On a battery mixing response widths this index is withdrawn**, because the row mean
+#' then sits between the blocks and every respondent picks up the level gap as variability:
+#' a respondent choosing the same relative position on every item -- the straightliner the
+#' index exists to catch -- scores 0 on a homogeneous battery and well above it on a mixed
+#' one. Score each same-format block on its own, or use `by = "scale"` where your scales
+#' are each of one width.
 #'
 #' @section What this catches:
 #' In the lower tail, straightlining and midpoint responding, which compress the response
@@ -395,6 +429,11 @@ score_irv <- function(d) {
 #' this index out and logs the refusal rather than substituting a survey-level score for a
 #' within-scale one.
 #'
+#' **A battery mixing response widths withdraws this index**, because the across-scale
+#' correlation of half-means is then dominated by the level difference between a wide block
+#' and a narrow one rather than by within-person consistency. Score each same-format block
+#' on its own.
+#'
 #' @section What this catches:
 #' Random, alternating, and opposite-pattern responding whose within-scale halves diverge.
 #'
@@ -430,7 +469,20 @@ score_even_odd <- function(d) {
   keyed <- apply_split_half_keying(d$responses, items, call = d$call)
   blocks <- scale_block_indices(items)
   warn_two_scale_consistency(blocks, call = d$call)
-  kernel_even_odd(keyed, blocks)
+  out <- kernel_even_odd(keyed, blocks)
+  list(value = out$value, reason = split_half_reasons(out$cause))
+}
+
+# The per-respondent abstention sentences even-odd, PR and RPR share, in the order the two
+# kernels code them. One vocabulary because the three are one statistic under three splits,
+# so a study tabulating abstentions across them counts the same causes. The third can only
+# come from RPR, whose constructions may disagree about why a respondent has no score.
+split_half_reasons <- function(cause) {
+  abstain_reasons(cause, c(
+    "fewer than two scale blocks give this respondent a pair of half-means",
+    "this respondent's scale half-means do not vary",
+    "no split-half construction could be scored for this respondent"
+  ))
 }
 
 
@@ -456,8 +508,17 @@ score_even_odd <- function(d) {
 #'
 #' A respondent abstains when fewer than two scale blocks are scorable, or when their
 #' half-mean vectors have no across-scale variance; under RPR, only when every iteration
-#' abstains. With exactly two scorable blocks the correlation is `+1` or `-1` by
-#' construction, returned with a typed warning.
+#' abstains. Which of the two it was is on `$reason`, per respondent. With exactly two
+#' scorable blocks the correlation is `+1` or `-1` by construction, returned with a typed
+#' warning.
+#'
+#' **RPR averages over the splits that came out defined, and reports how many those were.**
+#' A respondent whose halves are undefined under some splits -- a scale where their answers
+#' fall entirely on one side of it, say -- is still scored, on the remaining ones.
+#' `$diagnostics$n_finite` is each respondent's count out of `$diagnostics$n_constructions`,
+#' and nothing in the score itself says a value rests on four splits rather than 25. At the
+#' three-scale minimum roughly a quarter of respondents can be below the full count, so
+#' check it before comparing scores across data sets, and `NA` the rows you will not accept.
 #'
 #' **Survey resolution only.** The half-mean vectors are correlated *across* a person's
 #' scales, so inside one scale there is nothing to correlate. [cier_score()]'s
@@ -506,11 +567,16 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
   keyed <- apply_split_half_keying(d$responses, items, call = d$call)
   blocks <- scale_block_indices(items)
   warn_two_scale_consistency(blocks, call = d$call)
-  if (resample) {
-    kernel_rpr(keyed, blocks, n_resamples, seed)
-  } else {
-    kernel_personal_reliability(keyed, blocks)
+  if (!resample) {
+    out <- kernel_personal_reliability(keyed, blocks)
+    return(list(value = out$value, reason = split_half_reasons(out$cause)))
   }
+  out <- kernel_rpr(keyed, blocks, n_resamples, seed)
+  list(value = out$value, reason = split_half_reasons(out$cause),
+       # The score is the mean over the constructions that came out finite, so a respondent
+       # below `n_constructions` was averaged over fewer splits than the index is defined on.
+       # Nothing in the value says so, and RPR is what the caller would abstain on.
+       diagnostics = list(n_constructions = n_resamples, n_finite = out$n_finite))
 }
 
 
@@ -535,9 +601,9 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #' an answer.** Items loading around `0.60` on their factor correlate at about `0.36`, so
 #' a perfectly well-behaved scale can contain no qualifying pair at all -- and the refusal
 #' gets *more* likely as your sample grows, because sampling noise stops pushing marginal
-#' pairs over the threshold. A respondent with fewer than three complete pairs, or with
-#' zero-variance pair values, abstains for a different reason, and the two are reported
-#' apart.
+#' pairs over the threshold. A respondent with fewer complete pairs than `min_pairs`
+#' (default three), or with zero-variance pair values, abstains for a different reason, and
+#' the two are reported apart.
 #'
 #' **Why the index does not simply lower `critical_r` until pairs appear.** Lowering it
 #' does not buy signal, it buys *pairs*: pairs at `0.40` share at most 16% of their
@@ -564,7 +630,9 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #' Without them an all-`NA` column cannot be told from a scoring failure. The *strongest*
 #' correlation is the one reported because it is defined even when no pair qualifies --
 #' which is the case the diagnostic exists for. `pair_rule` records which of the two rules
-#' below produced the score.
+#' below produced the score, and `n_pairs_observed` how many of the pair set each
+#' respondent answered both halves of -- a score over four pairs and a score over forty
+#' are the same number on the record and are not the same evidence.
 #'
 #' @section Control arguments:
 #' Set these through [cier_score()]'s `control`.
@@ -584,6 +652,14 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #'   the pairs of the unit being scored, so under `by = "scale"` a short scale and a long
 #'   one get different counts -- give a whole number instead when the columns of one call
 #'   are what you want held equal.
+#' * `min_pairs` -- how many pairs a respondent must have answered **both** halves of for
+#'   their correlation to be reported. Default `3`, the point at which a correlation stops
+#'   being arithmetic on two points, and the lowest value accepted. Raising it is a real
+#'   decision rather than a formality: under random responding a three-pair correlation has
+#'   sd 0.707 and falls below -0.5 about a third of the time, against a fifth of the time at
+#'   five pairs, so the respondents with the fewest observed pairs crowd the suspicious tail
+#'   whatever their effort was. `$diagnostics$n_pairs_observed` carries each respondent's
+#'   own count, so you can see how far above the floor a score sits.
 #'
 #' @section What this catches:
 #' Random, and partial or changepoint responding.
@@ -607,8 +683,9 @@ score_personal_reliability <- function(d, resample = TRUE, n_resamples = 25L,
 #'   [cier_psychsyn_critval()] for the pairing diagnostics
 NULL
 
-score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL) {
-  score_pairing(d, critical_r, reference, "syn", top_pairs)
+score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL,
+                           min_pairs = 3L) {
+  score_pairing(d, critical_r, reference, "syn", top_pairs, min_pairs)
 }
 
 
@@ -628,8 +705,9 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = N
 #' pairing diagnostics so one threshold means the same pair strength either way.
 #'
 #' If no two items oppose each other strongly enough, every respondent abstains with a
-#' warning; so does a respondent with fewer than three complete pairs or zero-variance pair
-#' values. `reference` moves pair discovery to a clean source, as for [cier_psychsyn]. The
+#' warning; so does a respondent with fewer complete pairs than `min_pairs` (default three)
+#' or with zero-variance pair values. `reference` moves pair discovery to a clean source,
+#' as for [cier_psychsyn]. The
 #' realised pair count and the strongest in-tail correlation are reported beside every
 #' result, so an all-`NA` column can be told from a scoring failure.
 #'
@@ -641,6 +719,7 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = N
 #'   [cier_psychsyn].
 #' * `top_pairs` -- the relative pair rule applied to the negative tail, off by default
 #'   and unable to decline, as for [cier_psychsyn].
+#' * `min_pairs` -- the observed-pair floor, default `3`, as for [cier_psychsyn].
 #'
 #' @section What this catches:
 #' Random, and partial or changepoint responding.
@@ -668,8 +747,9 @@ score_psychsyn <- function(d, critical_r = 0.60, reference = NULL, top_pairs = N
 #'   [cier_psychsyn_critval()] for the pairing diagnostics
 NULL
 
-score_psychant <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL) {
-  score_pairing(d, critical_r, reference, "ant", top_pairs)
+score_psychant <- function(d, critical_r = 0.60, reference = NULL, top_pairs = NULL,
+                           min_pairs = 3L) {
+  score_pairing(d, critical_r, reference, "ant", top_pairs, min_pairs)
 }
 
 # THE PAIRING FAMILY'S CONTRACT, and what a maintainer must not break from elsewhere.
@@ -680,42 +760,59 @@ score_psychant <- function(d, critical_r = 0.60, reference = NULL, top_pairs = N
 # off by default for the same reason -- it cannot decline. WHICH rule produced a score is
 # therefore recorded on the diagnostics rather than inferred from the arguments.
 #
-# THE MINIMUM-PAIRS FLOOR COUNTS SELECTED PAIRS, not candidates: a correlation needs three
-# points, and counting the pool would let a two-pair selection through. Its one- and
-# two-pair case carries its own reason, distinct from the zero-pair one, because a caller
-# reading "no score for this respondent" would go looking at their respondents.
+# THE MINIMUM-PAIRS FLOOR COUNTS SELECTED PAIRS, not candidates, and counting the pool
+# would let a selection below the floor through. `min_pairs` sets it and CANNOT go below
+# three, where a correlation stops being arithmetic on two points; raising it is a real
+# decision about who crowds the suspicious tail rather than a formality (see ?cier_psychsyn).
+# It is applied TWICE against different quantities, and both are needed: the pair SET is
+# checked once for the whole column, since a set below the floor can score nobody, and each
+# respondent's OWN observed pairs are checked in the kernel. Each case carries its own
+# reason, distinct from the zero-pair one and from each other.
 #
 # BOTH DIAGNOSTICS TRAVEL UNCONDITIONALLY (`n_pairs`, `strongest_r`), because without them
 # an all-NA pairing column is indistinguishable from a scoring failure. The STRONGEST
 # in-tail correlation is the one reported rather than the minimum or the median over the
 # qualifying pairs, which are undefined in exactly the zero-pair case it exists for. See
 # ?cier_psychsyn for what a user is told about all of this.
-score_pairing <- function(d, critical_r, reference, pairing, top_pairs = NULL) {
+score_pairing <- function(d, critical_r, reference, pairing, top_pairs = NULL,
+                          min_pairs = 3L) {
   check_open_unit(critical_r, "critical_r", call = d$call)
+  check_count(min_pairs, "min_pairs", min = 3L, call = d$call)
   top_pairs <- resolve_top_pairs(top_pairs, d$call)
   cor_mat <- resolve_pairing_cor(d$responses, reference, d$call)
   strongest <- strongest_pairing_cor(cor_mat, identical(pairing, "ant"))
   set <- resolve_pair_set(cor_mat, critical_r, pairing, top_pairs)
   n_pairs <- nrow(set$pairs)
-  value <- kernel_psychsyn(d$responses, critical_r, pairing, pairs = set$pairs)
+  out <- kernel_psychsyn(d$responses, critical_r, pairing, pairs = set$pairs,
+                         min_pairs = min_pairs)
   reason <- if (n_pairs == 0L) {
     if (identical(set$rule, "absolute")) {
       warn_no_pairs(pairing, critical_r, strongest, call = d$call)
     } else {
       "no item pair has a defined correlation, so none can be selected"
     }
-  } else if (n_pairs < 3L) {
+  } else if (n_pairs < min_pairs) {
     detail <- if (identical(set$rule, "absolute")) {
       if (n_pairs == 1L) "pair clears critical_r" else "pairs clear critical_r"
     } else {
       sprintf("candidate pair%s to select from", if (n_pairs == 1L) "" else "s")
     }
-    sprintf("only %d %s; a within-person correlation needs three", n_pairs, detail)
+    sprintf("only %d %s; a within-person correlation needs %d here (`min_pairs`)",
+            n_pairs, detail, min_pairs)
+  } else {
+    abstain_reasons(out$cause, c(
+      "fewer observed item pairs than `min_pairs`",
+      "one side of this respondent's pairs does not vary"
+    ))
   }
-  list(value = value, reason = reason,
+  list(value = out$value, reason = reason,
+       # `n_pairs` is the pair SET; `n_pairs_observed` is how many of it each respondent
+       # answered both halves of, which is the quantity the floor is applied to and the only
+       # way to see how far above the floor a score actually sits.
        diagnostics = list(n_pairs = n_pairs, critical_r = critical_r,
                           strongest_r = strongest, pair_rule = set$rule,
-                          n_candidate_pairs = set$n_candidate))
+                          n_candidate_pairs = set$n_candidate,
+                          min_pairs = min_pairs, n_pairs_observed = out$n_pairs))
 }
 
 
@@ -921,7 +1018,15 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 #' keying balance.
 #'
 #' A respondent answering fewer than three items, or whose answered responses have zero
-#' variance, abstains. When all item means are equal every respondent abstains.
+#' variance, abstains, with which of the two on `$reason`. When all item means are equal
+#' every respondent abstains.
+#'
+#' **A battery mixing response widths withdraws this index.** The item-mean vector and the
+#' respondent's own row both step up at the wider block, which displaces the whole
+#' distribution -- measured at about +0.5 on a 5/9 battery. Detection survives that, but the
+#' conventional `< 0` rule and every comparison of levels across data sets do not, because
+#' the number is no longer the registered statistic. Score each same-format block on its
+#' own, or use `by = "scale"` where your scales are each of one width.
 #'
 #' @section What this catches:
 #' Random and partial / changepoint responding, and idiosyncratic patterns (diagonal,
@@ -946,8 +1051,12 @@ warn_partial_rows <- function(value, responses, call = rlang::caller_env()) {
 NULL
 
 score_person_total <- function(d) {
-  # The kernel returns NA below three answered items and on zero variance.
-  kernel_person_total(d$responses)
+  out <- kernel_person_total(d$responses)
+  list(value = out$value,
+       reason = abstain_reasons(out$cause, c(
+         "fewer than three answered items",
+         "no variance in this respondent's answers or in the matching item means"
+       )))
 }
 
 
@@ -1169,7 +1278,7 @@ score_ht <- function(d, null_reps = 0L, seed = NULL) {
   keyed <- apply_split_half_keying(d$responses, items, call = d$call,
                                    forward_range = FALSE)
   res <- kernel_ht(keyed, call = d$call)
-  list(value = res$value, reason = ht_abstain_reason(res$abstain),
+  list(value = res$value, reason = ht_reason(res),
        # Ht flags LOW scalability, and a constant vector is unscalable rather than
        # maximally scalable, so its null excludes perfect vectors where Gnormed's allows
        # them. The two are not interchangeable nulls.
@@ -1178,6 +1287,19 @@ score_ht <- function(d, null_reps = 0L, seed = NULL) {
            res, null_reps, seed, perfect = "excluded", score = ht_scores
          )
        ))
+}
+
+# One sentence for the whole column where the block itself could not be built, and one per
+# respondent where it could: the two are alternatives, since a column nobody was scored in
+# has no per-respondent causes to distinguish.
+ht_reason <- function(res) {
+  if (!is.null(res$abstain)) {
+    return(ht_abstain_reason(res$abstain))
+  }
+  abstain_reasons(res$cause, c(
+    "this respondent left an item unanswered (person scalability is scored complete-case)",
+    "no variance in this respondent's keyed answers"
+  ))
 }
 
 ht_abstain_reason <- function(abstain) {

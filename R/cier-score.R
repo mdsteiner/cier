@@ -29,6 +29,24 @@
 # real scales run from two items to forty-odd, and most indices carry an item floor -- so
 # print() and summary() render it per method with a scale count, not as holes in a table.
 #
+# A CAUSE IS REPORTED AS A RATE, so a per-respondent reason has to GROUP. Two respondents
+# who abstained for the same cause carry the same string, byte for byte, and the sentences
+# name no counts -- `table()` over a `$reason` column is the abstention-by-cause report, and
+# a count spliced into the string would turn every respondent into their own cause. A cause
+# that holds for the WHOLE column is one string and is free to name its numbers. The generic
+# phrase score_reasons() falls back on is the backstop for a cause a scorer did not name,
+# never a substitute for naming one.
+#
+# THE OBSTACLES THE DATA DECIDES ARE THE PREPARED OBJECT'S VERDICT, NOT THIS LAYER'S, and
+# they are read back through design_structural_reason() at survey resolution and
+# unit_structural_reason() per scale. Two of them are properties of the INSTRUMENT rather
+# than of an item block -- a response lattice mixing category counts, and a key with an
+# undeclared item in it -- so a scale unit re-decides them on its own items and an index the
+# survey withdraws comes back inside a block that is free of the obstacle. That is what
+# `$recovered` counts, and it is why neither is an abort: an undeclared polarity and a mixed
+# battery are things a data set IS, so the index is withdrawn with a reason the way a lost
+# administration order withdraws the sequence family.
+#
 # CERTIFICATION IS A SECOND, DISTINCT DIAGNOSTIC and is NOT an abstention. An index that
 # answers on a row carrying nothing for it to read has answered -- usually with its best
 # possible value, which reads as positive evidence of care. An abstention would have said
@@ -126,10 +144,26 @@ validate_new_cier_scores <- function(value, reason, certified, methods) {
 #' others, only those respondents abstain.
 #'
 #' **A method that cannot be scored returns `NA` with a reason, and the rest of the call
-#' still runs.** A payload you did not supply, a battery Gnormed's single-category backend
-#' refuses, an instrument with one scale, a lost administration order: each is recorded as
-#' an abstention with its cause, never as an error and never as a `0`. A malformed `items`
-#' frame is different -- that is a mistake to correct, so the method raises.
+#' still runs.** A payload you did not supply, a battery that mixes response formats, an
+#' instrument with one scale, an item whose polarity you declared unknown
+#' (`reverse_keyed = NA`), a lost administration order: each is recorded as an abstention
+#' with its cause, never as an error and never as a `0`. A malformed `items` frame is
+#' different -- that is a mistake to correct, so the method raises.
+#'
+#' **A battery mixing response formats withdraws the five methods that pool raw values
+#' across items** -- [cier_irv], [cier_even_odd], [cier_personal_reliability],
+#' [cier_person_total] and [cier_gnormed]. Gnormed's backend cannot run at all; the other
+#' four would return a number, and the number would not be the statistic they are
+#' registered as, because the level and spread gap between a wide block and a narrow one
+#' enters every within-person correlation and spread. Score each same-format block in its
+#' own call, or use `by = "scale"` where your scales are each of one format.
+#'
+#' **Four methods reflect reverse-keyed items, so an undeclared polarity withdraws them**
+#' -- [cier_even_odd], [cier_personal_reliability], [cier_gnormed] and [cier_ht]. An
+#' `NA` in `items$reverse_keyed` says the polarity of that item is not known, which is what
+#' an archived instrument with no authoritative key is; declaring it `FALSE` instead would
+#' write a keying claim into the score that nobody can stand behind. The other ten methods
+#' are unaffected, and `by = "scale"` still scores the scales whose own items are declared.
 #'
 #' @section Scoring within scales:
 #' `by = "scale"` takes each statistic over one item scale at a time instead of over the
@@ -161,12 +195,12 @@ validate_new_cier_scores <- function(value, reason, certified, methods) {
 #' column.
 #'
 #' **What the scale unit buys back.** A battery that mixes response formats over the whole
-#' instrument usually does not mix them inside one scale, and a covariance that is
-#' ill-conditioned over forty items is not over five. So the response lattice,
-#' [cier_gnormed]'s refusal and [cier_mahalanobis]'s floor are all recomputed on the
-#' scale's own items rather than inherited from the survey. `$recovered` records what that
-#' actually returned, which on a mixed battery of short scales is usually less than it
-#' sounds.
+#' instrument usually does not mix them inside one scale, a key with a hole in one scale is
+#' still whole in the next, and a covariance that is ill-conditioned over forty items is not
+#' over five. So the response lattice, the declared polarity and [cier_mahalanobis]'s floor
+#' are all recomputed on the scale's own items rather than inherited from the survey.
+#' `$recovered` records what that actually returned, which on a mixed battery of short
+#' scales is usually less than it sounds.
 #'
 #' A method's own condition -- a singular covariance, a partial row, no qualifying pairs
 #' -- is raised **once per call** rather than once per scale, so forty scales do not mean
@@ -689,24 +723,11 @@ score_skip_reason <- function(data, method, payloads, unit = NULL, spec = NULL) 
   if (is.null(unit) || is.na(unit$scale)) {
     return(design_structural_reason(data, method))
   }
-  score_unit_structural_reason(data, unit, spec %||% cier_method_spec(method))
-}
-
-# The structural obstacles a SCALE unit can hit, decided on that unit's own items. Two of
-# the survey unit's three cannot arise here: `order_lost` and `single_scale` belong to the
-# sequence family and the split-half pair, and both are refused before anything is scored.
-# What is left is the backend limit, and inheriting the survey's verdict on it would be a
-# refusal nothing supports -- a battery mixing a 5-point block with a 9-point one does not
-# mix them INSIDE either block, so the scale unit is single-lattice where the survey is
-# not, and that is where Gnormed comes back.
-score_unit_structural_reason <- function(data, unit, spec) {
-  if (!identical(spec$lattice, "refuses")) {
-    return(NA_character_)
-  }
-  items <- data$items[unit$columns, , drop = FALSE]
-  categories <- design_categories(items, identical(data$design$items, "ok"),
-                                  length(unit$columns))
-  if (isTRUE(categories$mixed)) single_ncat_reason() else NA_character_
+  # The scale unit's own verdict, taken from the feasibility report's derivation rather than
+  # restated here: it is what decides which cells the report offers for this unit, so a
+  # second spelling would let the cells and the scores disagree about what ran.
+  unit_structural_reason(spec %||% cier_method_spec(method), data$items, unit$columns,
+                         identical(data$design$items, "ok"))
 }
 
 # ---- running them ------------------------------------------------------------
@@ -748,7 +769,8 @@ method_scorer <- function(method) {
 # instrument the split-half family cannot correlate across, and the lost administration
 # order -- all knowable before anything runs, and all read from the same accessor print()
 # reads, so the printed verdict and the recorded abstention cannot disagree. The one half
-# a scale unit re-decides for itself is the backend limit (score_unit_structural_reason).
+# a scale unit re-decides for itself are the two an item BLOCK can be free of -- a mixed
+# response lattice and a key with a hole in it (unit_structural_reason).
 #
 # METHOD-MAJOR, unit within method: a reader scanning a scale-level record is asking what
 # one index made of the instrument's scales, not what forty indices made of one scale.

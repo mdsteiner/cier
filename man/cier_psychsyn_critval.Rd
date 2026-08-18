@@ -7,7 +7,8 @@
 cier_psychsyn_critval(
   responses,
   critical_r = c(0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3),
-  antonym = FALSE
+  antonym = FALSE,
+  min_pairs = 3L
 )
 }
 \arguments{
@@ -19,6 +20,11 @@ Defaults to a grid from \code{0.70} down to \code{0.30}.}
 
 \item{antonym}{Single logical. \code{FALSE} (default) sweeps the synonym (positive)
 tail; \code{TRUE} sweeps the antonym (negative) tail.}
+
+\item{min_pairs}{The observed-pair floor a respondent must clear to be counted as
+scored, as in \link{cier_psychsyn}. Default \code{3}. \strong{Set it to whatever you will score
+with}: coverage is the quantity this table exists to report, and reading it at a
+different floor from the one you screen at answers a question you did not ask.}
 }
 \value{
 A data frame, one row per \code{critical_r}: \code{critical_r}, \code{n_pairs},

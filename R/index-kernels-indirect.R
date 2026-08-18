@@ -126,9 +126,9 @@ kernel_mahalanobis <- function(responses) {
 #
 # Vectorised masked-sum Pearson: present items mask out missing cells, the item mean m
 # carries only over answered cells, one pass of masked sums covers the whole battery. Items
-# answered by nobody give a 0/0 = NaN mean forced to 0, contributing nothing. Returns a
-# bare numeric vector, NA where a respondent answered fewer than three items or either side
-# has zero variance (a straightliner, or a flat item-mean profile).
+# answered by nobody give a 0/0 = NaN mean forced to 0, contributing nothing. Returns
+# list(value, cause): NA where a respondent answered fewer than three items (cause 1) or
+# either side has zero variance -- a straightliner, or a flat item-mean profile (cause 2).
 #
 # Zero-variance robustness: a constant row's deviation sum-of-squares is 0 in exact
 # arithmetic, but floating cancellation lands it a few ulp either side -- tiny-negative
@@ -155,8 +155,12 @@ kernel_person_total <- function(responses) {
     matrixStats::rowMins(responses, na.rm = TRUE) ==
       matrixStats::rowMaxs(responses, na.rm = TRUE)
   )
-  value[k < 3L | constant | !is.finite(value)] <- NA_real_
-  as.numeric(clamp_correlation(value))
+  # A zero denominator IS the zero-variance case, so the non-finite leftovers join it.
+  few <- k < 3L
+  flat <- !few & (constant | !is.finite(value))
+  value[few | flat] <- NA_real_
+  list(value = as.numeric(clamp_correlation(value)),
+       cause = ifelse(few, 1L, ifelse(flat, 2L, 0L)))
 }
 
 # ---- Psychometric synonyms / antonyms ---------------------------------------
@@ -236,14 +240,20 @@ matched_pair_count <- function(n_candidate) {
 # within-respondent Pearson correlation across the qualifying pairs between stacked
 # first-item values (A) and second-item values (B), dropping pairs where either side is
 # missing. Computed as a masked-sum Pearson accumulated over pair chunks, without keeping
-# all qualifying pairs resident at once. Returns a bare numeric vector, NA where a
-# respondent has fewer than three complete pairs or a pair side has zero variance. The two
-# variance terms are clamped at 0 so floating noise cannot send sqrt() to NaN; a constant
-# pair side is additionally detected exactly (masked min == max) and forced to NA.
-# suppressWarnings() guards the no-complete-pair all-NA reduction. `pairing` is the
+# all qualifying pairs resident at once. Returns list(value, n_pairs, cause): NA where a
+# respondent has fewer than `min_pairs` complete pairs (cause 1) or a pair side has zero
+# variance (cause 2), and `n_pairs` is the pairs each respondent actually answered both
+# halves of. The two variance terms are clamped at 0 so floating noise cannot send sqrt() to
+# NaN; a constant pair side is additionally detected exactly (masked min == max) and forced
+# to NA. suppressWarnings() guards the no-complete-pair all-NA reduction. `pairing` is the
 # discovery tail ("syn" / "ant"); pairing and scoring both use raw responses.
+#
+# `min_pairs` is a floor on the OBSERVED pairs, and three is where a correlation stops being
+# arithmetic on two points. Raising it is a real decision: under pure random responding a
+# three-pair correlation has sd 0.707 and P(r < -0.5) = .32, against .19 at five, so the
+# under-observed respondents crowd the suspicious tail whatever their effort was.
 kernel_psychsyn <- function(responses, critical_r, pairing, cor_mat = NULL,
-                            pairs = NULL, chunk_cells = 5e6) {
+                            pairs = NULL, chunk_cells = 5e6, min_pairs = 3L) {
   # `pairs` optionally injects the precomputed find_item_pairs() set so a wrapper that
   # already discovered it, or a threshold sweep, does not re-run the lower-triangle scan.
   if (is.null(pairs)) {
@@ -251,7 +261,8 @@ kernel_psychsyn <- function(responses, critical_r, pairing, cor_mat = NULL,
   }
   n <- nrow(responses)
   if (nrow(pairs) == 0L) {
-    return(rep(NA_real_, n))
+    return(list(value = rep(NA_real_, n), n_pairs = integer(n),
+                cause = rep(1L, n)))
   }
 
   k <- integer(n)
@@ -307,6 +318,9 @@ kernel_psychsyn <- function(responses, critical_r, pairing, cor_mat = NULL,
   num <- sab - sa * sb / k
   den <- sqrt(pmax(saa - sa * sa / k, 0) * pmax(sbb - sb * sb / k, 0))
   value <- num / den
-  value[k <= 2L | constant | !is.finite(value)] <- NA_real_
-  as.numeric(clamp_correlation(value))
+  few <- k < min_pairs
+  flat <- !few & (constant | !is.finite(value))
+  value[few | flat] <- NA_real_
+  list(value = as.numeric(clamp_correlation(value)), n_pairs = k,
+       cause = ifelse(few, 1L, ifelse(flat, 2L, 0L)))
 }

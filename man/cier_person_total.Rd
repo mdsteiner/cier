@@ -32,7 +32,15 @@ responses as given a straightliner's row is constant, so they abstain instead, a
 keying balance.
 
 A respondent answering fewer than three items, or whose answered responses have zero
-variance, abstains. When all item means are equal every respondent abstains.
+variance, abstains, with which of the two on \verb{$reason}. When all item means are equal
+every respondent abstains.
+
+\strong{A battery mixing response widths withdraws this index.} The item-mean vector and the
+respondent's own row both step up at the wider block, which displaces the whole
+distribution -- measured at about +0.5 on a 5/9 battery. Detection survives that, but the
+conventional \verb{< 0} rule and every comparison of levels across data sets do not, because
+the number is no longer the registered statistic. Score each same-format block on its
+own, or use \code{by = "scale"} where your scales are each of one width.
 }
 \section{What this catches}{
 

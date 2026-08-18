@@ -10,7 +10,7 @@
         cier_person_total: 59 / 60 scored (98.3%)
         cier_gnormed: 60 / 60 scored (100.0%)  [1 certified]
       Abstentions:
-        cier_person_total: 1 -- no score for this respondent
+        cier_person_total: 1 -- no variance in this respondent's answers or in the matching item means
       Certified respondents were SCORED, not skipped, on a row that carried nothing
       for the index to read. Look at what it said about them in `$value`: that answer
       is a property of the index, not evidence about the respondent.
@@ -30,7 +30,7 @@
         cier_person_total [lower, survey, 20 items]  59 / 60 scored  |  min -0.231 | Q1 0.194 | median 0.468 | Q3 0.73 | max 0.856
         cier_gnormed [upper, survey, 20 items]  60 / 60 scored  |  min 0.0203 | Q1 0.0985 | median 0.144 | Q3 0.22 | max 0.521
       Abstentions, by cause:
-        cier_person_total: 1 -- no score for this respondent
+        cier_person_total: 1 -- no variance in this respondent's answers or in the matching item means
       Certified (scored, not skipped, on a row that carried nothing for the index to
       read):
         cier_gnormed: 1
@@ -46,7 +46,7 @@
       1 method on 120 respondents; no cutoff resolved.
         cier_psychsyn: 0 / 120 scored (0.0%)
       Abstentions:
-        cier_psychsyn: 120 -- only 1 pair clears critical_r; a within-person correlation needs three
+        cier_psychsyn: 120 -- only 1 pair clears critical_r; a within-person correlation needs 3 here (`min_pairs`)
       Pair evidence, per method:
         cier_psychsyn: 1 pair of 946 candidates (critical_r 0.6); strongest in-tail r
           0.642
@@ -66,7 +66,7 @@
       Abstentions:
         cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance is underdetermined: 40 respondents for 43 items, where the distances need at least 45
         cier_ht: 1 scale, 40 respondent-cells -- fewer than three items (2); person scalability is a ratio over item pairs and two items leave one
-        cier_ht: 2 scales, 2 respondent-cells -- no score for this respondent
+        cier_ht: 2 scales, 2 respondent-cells -- no variance in this respondent's keyed answers
       Mahalanobis range: over 8 columns the usable range runs 0.907x
         (cier_mahalanobis@s43) to 19.5x (cier_mahalanobis@s02), against one ceiling
         of 38 -- (n-1)^2/n does not move with the item count, only the expectation
@@ -111,7 +111,7 @@
       Abstentions, by cause:
         cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance is underdetermined: 40 respondents for 43 items, where the distances need at least 45
         cier_ht: 1 scale, 40 respondent-cells -- fewer than three items (2); person scalability is a ratio over item pairs and two items leave one
-        cier_ht: 2 scales, 2 respondent-cells -- no score for this respondent
+        cier_ht: 2 scales, 2 respondent-cells -- no variance in this respondent's keyed answers
       Mahalanobis range, per column:
         cier_mahalanobis@s02: n/J = 40/2 = 20; max observed D^2 5.02 against a ceiling of 38 and an expectation of 1.95 -- a usable range of 19.5x.
         cier_mahalanobis@s03: n/J = 40/3 = 13.3; max observed D^2 6.77 against a ceiling of 38 and an expectation of 2.92 -- a usable range of 13x.

@@ -316,7 +316,7 @@ test_that("no correlation-valued index ever scores outside its registered bound"
   expect_identical(clamp_correlation(c(Inf, -Inf)), c(1, -1))
   for (kernel in list(kernel_person_total, function(x) kernel_psychsyn(x, 0.1, "syn"))) {
     flat <- matrix(3, 6L, 8L)
-    expect_true(all(is.na(suppressWarnings(kernel(flat)))))
+    expect_true(all(is.na(suppressWarnings(kernel(flat))$value)))
   }
 })
 

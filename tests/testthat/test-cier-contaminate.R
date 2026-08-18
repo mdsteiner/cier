@@ -834,3 +834,54 @@ test_that("an anchor naming no scale says so, rather than blaming the data", {
     class = "cier_error_anchor"
   )
 })
+
+# ---- an undeclared item polarity ---------------------------------------------
+
+test_that("contamination runs on an undeclared polarity, and is identical to a declared one", {
+  # `reverse_keyed = NA` is what an archived instrument with no authoritative key declares.
+  # No mechanism reads polarity, so refusing the whole verb for it would refuse a run for a
+  # fact the run never reads -- and the proof is that the result is byte-identical to the
+  # same call on an all-forward key.
+  items <- contam_items()
+  items$reverse_keyed <- rep(c(TRUE, FALSE, NA), length.out = nrow(items))
+  forward <- contam_items()
+  forward$reverse_keyed <- FALSE
+  x <- contam_matrix()
+  unknown <- cier_contaminate(x, items, prevalence = 0.2, extent = "sustained", seed = 5)
+  declared <- cier_contaminate(x, forward, prevalence = 0.2, extent = "sustained", seed = 5)
+  expect_identical(unknown$responses, declared$responses)
+  for (field in c("applied", "changed", "onset", "applied_by")) {
+    expect_identical(contamination_truth(unknown)[[field]],
+                     contamination_truth(declared)[[field]], info = field)
+  }
+})
+
+test_that("the two paths that reflect an item ask for the key, and only they do", {
+  items <- contam_items()
+  items$reverse_keyed <- rep(c(TRUE, FALSE, NA), length.out = nrow(items))
+  items$min <- 1L
+  x <- contam_matrix()
+  # A scale-score anchor keys the scales it names.
+  expect_error(
+    quietly(x, items, prevalence = 0.2, anchor = "C", seed = 5),
+    class = "cier_error_keying_unknown"
+  )
+  # A `reverse` slip reflects whatever item it lands on, so it asks for the whole key.
+  expect_error(
+    quietly(x, items, prevalence = 0.2, seed = 5,
+            perturb = cier_perturb(slip = list(prevalence = 0.3, rate = 0.1,
+                                               kind = "reverse"))),
+    class = "cier_error_keying_unknown"
+  )
+  # `noise` is the slip that reads no keying, and it runs.
+  expect_no_error(
+    quietly(x, items, prevalence = 0.2, seed = 5,
+            perturb = cier_perturb(slip = list(prevalence = 0.3, rate = 0.1,
+                                               kind = "noise")))
+  )
+  # And an anchor over scales whose own items ARE declared is not blocked by a hole in a
+  # scale it never reads.
+  clean_scale <- items
+  clean_scale$reverse_keyed[clean_scale$scale == "A"] <- FALSE
+  expect_no_error(quietly(x, clean_scale, prevalence = 0.2, anchor = "A", seed = 5))
+})

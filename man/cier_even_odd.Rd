@@ -26,6 +26,11 @@ typed warning; three or more multi-item scales are recommended.
 inside one scale there is nothing to correlate. \code{\link[=cier_score]{cier_score()}}'s \code{by = "scale"} leaves
 this index out and logs the refusal rather than substituting a survey-level score for a
 within-scale one.
+
+\strong{A battery mixing response widths withdraws this index}, because the across-scale
+correlation of half-means is then dominated by the level difference between a wide block
+and a narrow one rather than by within-person consistency. Score each same-format block
+on its own.
 }
 \section{What this catches}{
 

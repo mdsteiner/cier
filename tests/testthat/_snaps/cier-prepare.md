@@ -4,14 +4,26 @@
       print(cier_prepare(responses, mixed_items()))
     Output
       -- cier_data -------------------------------------------------------------------
-      Indices this data can support: 11 of 14, over 120 respondents x 44 items.
+      Indices this data can support: 7 of 14, over 120 respondents x 44 items.
+        cier_irv                   no -- mixed response-category counts (the score
+                                         pools raw values across items of unequal
+                                         width)
+        cier_even_odd              no -- mixed response-category counts (the score
+                                         pools raw values across items of unequal
+                                         width)
+        cier_personal_reliability  no -- mixed response-category counts (the score
+                                         pools raw values across items of unequal
+                                         width)
+        cier_person_total          no -- mixed response-category counts (the score
+                                         pools raw values across items of unequal
+                                         width)
         cier_gnormed               no -- mixed response-category counts (Gnormed
                                          scores a single Ncat)
         cier_total_time            no -- needs completion times (seconds = NULL)
         cier_page_time             no -- needs page times (page_seconds = NULL)
       
-      Cutoff rules over the whole instrument (index x selector): 81 cells over 11 indices.
-        21 eligible, 9 ruled out, 51 undecided.
+      Cutoff rules over the whole instrument (index x selector): 55 cells over 7 indices.
+        14 eligible, 9 ruled out, 32 undecided.
         cier_mahalanobis: no cell is well defined -- a 44 x 44 covariance estimated
           from 120 respondents is ill-conditioned (R-DIM wants n >= 220), so the
           distances are inflated by sampling error in the inverse rather than by
@@ -24,10 +36,14 @@
           sample attains the level you ask of it, and that sample rides on the
           cier_cutoff() spec rather than on the data.
       
-      Per scale (160 more cells, over 6 indices x 4 scales): 52 eligible, 0 ruled
-        out, 108 undecided. Scored with `cier_score(by = "scale")`, each rule is
+      Per scale (177 more cells, over 7 indices x 4 scales): 58 eligible, 0 ruled
+        out, 119 undecided. Scored with `cier_score(by = "scale")`, each rule is
         answered on the scale's own item count and the scale's own scores rather than
         the survey's.
+        Recovered here: cier_irv, cier_person_total and cier_gnormed. Not computable
+          over the whole instrument, but what withdrew them there is a property of
+          the instrument rather than of a block, so `cier_score(by = "scale")`
+          reaches them inside a scale that is free of it.
         cier_mahalanobis is refused by R-DIM over the whole instrument and clears it
           on 4 of the 4 item scales, each judged on its own item count. That is what
           `cier_score(by = "scale")` recovers.
@@ -63,14 +79,14 @@
       Mixed response formats, by index:
         cier_mahalanobis: unaffected -- the score does not change with a per-item
           change of range.
-        cier_irv, cier_even_odd, cier_personal_reliability, cier_psychsyn,
-          cier_psychant, cier_person_total, cier_ht and cier_autocorrelation: pools
-          raw response values across items, so the 9-option items carry more weight
-          than the 5-option ones.
+        cier_psychsyn, cier_psychant, cier_ht and cier_autocorrelation: pools raw
+          response values across items, so the 9-option items carry more weight than
+          the 5-option ones.
         cier_longstring and cier_lazr: reads response codes as symbols from one
           pooled alphabet, so a 5 on a 5-option item and a 5 on a 9-option item are
           the same symbol.
-        cier_gnormed: cannot be scored on a mixed battery at all.
+        cier_irv, cier_even_odd, cier_personal_reliability, cier_person_total and
+          cier_gnormed: cannot be scored on a mixed battery at all.
         Score each same-format block in its own call to keep every index on the
           format it was validated for.
       

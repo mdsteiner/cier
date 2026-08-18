@@ -254,6 +254,14 @@ check_perturb <- function(perturb, arg = "perturb", call = rlang::caller_env()) 
   )
 }
 
+# Whether a spec carries the one family that reads item polarity: a `reverse` slip reflects
+# the item it lands on, where every other family is defined on the raw categories or on the
+# item's own midpoint. Asked before the run, so an instrument whose key nobody exported is
+# refused only for the transformation that actually needs one.
+perturb_reflects_items <- function(spec) {
+  identical(spec$slip$kind, "reverse")
+}
+
 # A burst run is defined over the presented sequence, so a call laying that sequence out more
 # than one way has more than one answer and no reason to prefer either. One perturbed clean
 # copy per call is what makes crossed arms a paired contrast; resolving the runs against an

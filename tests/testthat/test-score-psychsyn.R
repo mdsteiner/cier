@@ -579,3 +579,43 @@ test_that("a named external reference measuring different items is a typed error
 test_that("a bad payload or critical_r is a typed input error", {
   expect_pairing_payload_rejected("cier_psychsyn", syn_matrix(n = 10L))
 })
+
+# ---- the observed-pair floor -------------------------------------------------
+
+test_that("the per-respondent observed-pair count is reported beside the score", {
+  # `n_pairs` is the pair SET the whole sample discovered; `n_pairs_observed` is how many
+  # of it each respondent answered both halves of. Without the second, a correlation over
+  # four pairs and one over forty are the same number on the record.
+  x <- syn_matrix()
+  x[1L, c(1L, 2L, 4L)] <- NA_real_
+  out <- score_of("cier_psychsyn", x, control = list(critical_r = 0.6))
+  full <- out$diagnostics$n_pairs
+  expect_gt(full, 3L)
+  expect_length(out$diagnostics$n_pairs_observed, nrow(x))
+  expect_lt(out$diagnostics$n_pairs_observed[[1L]], full)
+  expect_true(all(out$diagnostics$n_pairs_observed[-1L] == full))
+})
+
+test_that("min_pairs raises the floor, defaults to three, and refuses to go below it", {
+  # Under random responding a three-pair correlation has sd 0.707 and lands below -0.5
+  # about a third of the time, so the under-observed respondents crowd the suspicious tail
+  # whatever their effort was. The knob is how a protocol buys that out; the default keeps
+  # the published rule.
+  x <- syn_matrix(per = 6L)
+  x[1L, seq(2L, 18L, by = 2L)] <- NA_real_             # halves most of this row's pairs
+  default <- score_of("cier_psychsyn", x, control = list(critical_r = 0.6))
+  expect_identical(default$diagnostics$min_pairs, 3L)
+  observed <- default$diagnostics$n_pairs_observed[[1L]]
+  expect_gte(observed, 3L)
+  expect_false(is.na(default$value[[1L]]))
+  raised <- score_of("cier_psychsyn", x,
+                     control = list(critical_r = 0.6, min_pairs = observed + 1L))
+  expect_true(is.na(raised$value[[1L]]))
+  expect_match(raised$reason[[1L]], "fewer observed item pairs than")
+  # Everyone else is untouched: the floor withdraws respondents, never the column.
+  expect_identical(raised$value[-1L], default$value[-1L])
+  expect_error(
+    score_of("cier_psychsyn", x, control = list(min_pairs = 2L)),
+    class = "cier_error_input"
+  )
+})

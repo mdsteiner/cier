@@ -80,7 +80,7 @@ page can say:
   quoted from a paper. Interleaving 0.974 means almost nothing about a design until you
   know that 0.798 is what randomising these particular scale lengths would give.
 
-### Two verdicts you will meet on real data
+### Three verdicts you will meet on real data
 
 `bfi_careless` is the easy case: fixed order, a full scale key, one response width. Real
 exports usually fail one of those, and each failure has its own verdict.
@@ -98,6 +98,22 @@ which items are reverse-keyed. The two consistency indices need the scale map on
 that, since they correlate a person's half-scores across their scales; the two person-fit
 indices need the declared response range. Without that metadata they are not scored ---
 rather than scored on a matrix that means something else.
+
+**Metadata you have, a key you do not.** An archived instrument often ships with scale
+labels and response ranges but no authoritative record of which items were reverse-keyed.
+Say so with `NA`, item by item --- never `FALSE`, which claims a key nobody has:
+
+```{r no-polarity}
+part_keyed <- items
+part_keyed$reverse_keyed[c(2L, 5L)] <- NA
+d_part <- cier_prepare(resp, part_keyed)
+d_part$indices[d_part$indices$cause == "keying_unknown", c("index", "reason")]
+```
+
+The same four indices withdraw, and nothing else does: the ten that read the responses as
+collected are scored exactly as they would have been. If your *scales* are keyed and only
+one of them is not, `cier_score(by = "scale")` still scores the scales whose own items are
+declared.
 
 **A randomised order that nobody exported.** If your platform shuffled the items and the
 sequence was not saved, say so with `order = "lost"`. This is the verdict that matters

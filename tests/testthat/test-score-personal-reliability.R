@@ -533,3 +533,32 @@ test_that("a malformed items frame or payload is a typed input error", {
 test_that("a single-scale instrument abstains with a reason, it does not raise", {
   expect_single_scale_abstains("cier_personal_reliability")
 })
+
+# ---- how many constructions actually came out ------------------------------
+
+test_that("RPR reports how many of its constructions produced a finite value", {
+  # RPR averages over the splits that came out defined, with `na.rm = TRUE`, so a
+  # respondent scored on four splits and one scored on all 25 are the same number on the
+  # record. The count is the only thing that tells them apart, and a caller who wants to
+  # abstain below the full set has nothing else to read.
+  it <- blocked_items(3L, 4L, reverse_keyed = FALSE)
+  x <- rand_matrix(40L, 12L, 4L)
+  x[2L, c(2L, 3L, 4L)] <- NA_real_    # leaves this row's first scale splittable only sometimes
+  out <- suppressWarnings(score_of("cier_personal_reliability", x, it,
+                                   control = list(n_resamples = 25L, seed = 1)))
+  expect_identical(out$diagnostics$n_constructions, 25L)
+  expect_length(out$diagnostics$n_finite, nrow(x))
+  expect_true(all(out$diagnostics$n_finite >= 0L & out$diagnostics$n_finite <= 25L))
+  # A scored respondent had at least one construction; an abstaining one had none. That is
+  # the identity `na.rm = TRUE` makes, said out loud.
+  expect_identical(out$diagnostics$n_finite > 0L, !is.na(out$value))
+  # The count follows the requested number of constructions rather than being pinned to 25.
+  fewer <- suppressWarnings(score_of("cier_personal_reliability", x, it,
+                                     control = list(n_resamples = 5L, seed = 1)))
+  expect_identical(fewer$diagnostics$n_constructions, 5L)
+  expect_true(all(fewer$diagnostics$n_finite <= 5L))
+  # PR is one deterministic split, so the count would only restate `is.na($value)`.
+  pr <- suppressWarnings(score_of("cier_personal_reliability", x, it,
+                                  control = list(resample = FALSE)))
+  expect_null(pr$diagnostics$n_finite)
+})

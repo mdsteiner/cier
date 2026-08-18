@@ -13,6 +13,14 @@
 # `items` frame is read for `scale` / `ncat` / `min` / `max` in one pass, and splitting
 # the reflection away from that pass would leave two places to disagree about what a
 # reverse item is. Both go through apply_split_half_keying(), so they cannot differ.
+#
+# NOT KNOWABLE AND WRONG ARE DIFFERENT, and only one of them is a mistake. An `NA` in
+# `reverse_keyed` DECLARES an item's polarity unknown, which an archived instrument shipped
+# without an authoritative key genuinely is; the alternative -- calling it forward-keyed --
+# writes a claim into every keyed score that nobody can stand behind. So that state is
+# answered here with its own sentence, ahead of the validator that would read the `NA` as a
+# malformed column, and the four indices that key are withdrawn with a reason rather than
+# aborting. Everything else that leaves `$keyed` NULL stays a mistake to correct.
 
 # The keyed matrix: reverse-keyed items reflected onto the trait direction with
 # (min + max) - x. Built through the same step the indices that key apply themselves, so a
@@ -31,6 +39,14 @@ prepare_keyed <- function(responses, items, frame) {
   if (!identical(frame$status, "ok")) {
     return(list(matrix = NULL,
                 reason = sprintf("The `items` frame cannot be read: %s.", frame$reason)))
+  }
+  # Polarity DECLARED UNKNOWN is answered before the validator, which reads an `NA` as a
+  # malformed column and would report the state as a mistake. It is neither: it is the only
+  # way an instrument with no authoritative key can say so, and the four indices that key
+  # are withdrawn with this same sentence rather than aborting.
+  unknown <- design_keying(items, TRUE, ncol(responses))$n_unknown
+  if (isTRUE(unknown > 0L)) {
+    return(list(matrix = NULL, reason = keying_unknown_reason(unknown)))
   }
   out <- tryCatch({
     spec <- check_items_ht(items, ncol(responses), "items", rlang::current_env())

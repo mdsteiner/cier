@@ -121,9 +121,12 @@ design_scores_from_record <- function(scores, n, call) {
 #' Brühlmann et al., 2020).
 #'
 #' `$keyed` is `NULL`, with the reason on `$design$keyed_reason`, when the keying is not
-#' knowable: no `items`, a frame that cannot be read, a reverse-keyed item with no usable
-#' `max`, or a response outside its declared range. The index that needs the keying still
-#' raises its own error when it runs.
+#' knowable: no `items`, a frame that cannot be read, an item whose polarity you declared
+#' unknown (`reverse_keyed = NA`), a reverse-keyed item with no usable `max`, or a response
+#' outside its declared range. An undeclared polarity is a design property, so the four
+#' indices that key are reported as not computable with `keying_unknown` as the cause and
+#' [cier_score()] abstains for them; the rest are mistakes to correct, and the index that
+#' needs the keying raises its own error when it runs.
 #'
 #' **Prepare the responses as collected, and never impute first.** Filling in a missing
 #' response manufactures or erases the very patterns every index here reads: mean or median
@@ -233,24 +236,33 @@ design_scores_from_record <- function(scores, n, call) {
 #' reach.
 #'
 #' **`$indices`: computable or not, with a reason.** One row per index. `computable` is
-#' `FALSE` for five kinds of obstacle, told apart by `cause`, because they are fixed
+#' `FALSE` for six kinds of obstacle, told apart by `cause`, because they are fixed
 #' differently:
 #'
 #' - `"payload"` -- data the index needs was not supplied (`items`, `seconds`,
 #'   `page_seconds`). Supply it and the index runs.
-#' - `"backend_limit"` -- otherwise-valid data a backend cannot score, which today is
-#'   [cier_gnormed] on a mixed lattice.
+#' - `"backend_limit"` -- a battery mixing response-category counts, which withdraws the
+#'   five indices that pool raw values across items ([cier_irv], [cier_even_odd],
+#'   [cier_personal_reliability], [cier_person_total] and [cier_gnormed]). Score each
+#'   same-format block on its own, or per scale where your scales are each of one format.
 #' - `"order_lost"` -- a sequence index on a battery whose presentation order was lost.
 #'   Nothing fixes this after the fact; it is a property of how the survey was run.
 #' - `"single_scale"` -- an instrument that administers one undifferentiated pool, which
 #'   the split-half pair cannot correlate across. A design property, not a mistake.
+#' - `"keying_unknown"` -- an `NA` in `items$reverse_keyed`, which declares that item's
+#'   polarity unknown. It withdraws the four indices that reflect reverse-keyed items
+#'   ([cier_even_odd], [cier_personal_reliability], [cier_gnormed] and [cier_ht]). Also a
+#'   design property: an archived instrument may ship without an authoritative key, and
+#'   declaring it `FALSE` instead would assert a key nobody has.
 #' - `"metadata"` -- an `items` frame that cannot serve this index (wrong number of rows,
 #'   no readable `scale` column for the split-half pair). A malformed metadata frame is a
 #'   mistake to correct rather than an index to leave out, so the index raises its own
 #'   typed error when it runs. This is where you find out first.
 #'
-#' The first four abstain with their reason and the rest of the panel is still scored; the
-#' last is the one that raises.
+#' The first five abstain with their reason and the rest of the panel is still scored; the
+#' last is the one that raises. `backend_limit` and `keying_unknown` are properties of the
+#' instrument rather than of an item block, so `$cells` still carries the per-scale cells
+#' of an index whose scales are individually free of them.
 #'
 #' `note` carries what is worth knowing about an index that *is* computable -- its
 #' mixed-lattice exposure, or a two-scale design whose consistency correlation can only be
@@ -526,6 +538,15 @@ design_lattice_line <- function(dg) {
 }
 
 design_keying_line <- function(dg) {
+  # A hole in the key is the one state that must not read as an absent column: an absent
+  # column IS "every item is forward-keyed", and a hole is the caller declining to say so.
+  if (isTRUE(dg$n_unknown_keyed > 0L)) {
+    return(design_wrap(sprintf(
+      paste("Keying: %d forward, %d reverse-keyed, %d not declared (`reverse_keyed` is",
+            "NA), so no `$keyed` matrix was built."),
+      dg$n_forward_keyed, dg$n_reverse_keyed, dg$n_unknown_keyed
+    )))
+  }
   if (is.na(dg$keying_declared)) {
     return(character(0L))
   }
@@ -543,11 +564,13 @@ design_keying_line <- function(dg) {
 }
 
 # The keyed matrix is the one derived thing that can be missing on an otherwise readable
-# design, and the indices that read it raise rather than abstain -- so the reason is said
-# here, where it can still be acted on. Silent where `items` itself is the obstacle: the
-# line above has already said so.
+# design, and every obstacle but one is a mistake to correct -- so the reason is said here,
+# where it can still be acted on. Silent where `items` itself is the obstacle and where the
+# polarity was declared unknown: the line above has already said both, and the second is a
+# statement about the instrument rather than something to fix.
 design_keyed_line <- function(dg) {
-  if (is.na(dg$keyed_reason) || !identical(dg$items, "ok")) {
+  if (is.na(dg$keyed_reason) || !identical(dg$items, "ok") ||
+        isTRUE(dg$n_unknown_keyed > 0L)) {
     return(character(0L))
   }
   design_wrap(sprintf("Keyed matrix: not built. %s", dg$keyed_reason))
@@ -923,7 +946,27 @@ design_scale_cell_lines <- function(x, cells) {
       sum(scaled$eligible, na.rm = TRUE), sum(!scaled$eligible, na.rm = TRUE),
       sum(is.na(scaled$eligible))
     ), indent = 0L, exdent = 2L),
-    body, design_dim_recovery_lines(cells))
+    body, design_unit_recovery_lines(x, cells), design_dim_recovery_lines(cells))
+}
+
+# The indices with cells HERE that the section above reported as not computable. A mixed
+# response lattice and an undeclared item polarity are properties of the instrument rather
+# than of a block, so an index the survey unit withdraws can still be scored inside a scale
+# that has neither -- and a reader counting the index total in this line against the one
+# above would otherwise be counting two different sets.
+design_unit_recovery_lines <- function(x, cells) {
+  back <- intersect(unique(cells$index[!is.na(cells$scale)]),
+                    x$indices$index[!x$indices$computable])
+  if (length(back) == 0L) {
+    return(character(0L))
+  }
+  design_wrap(sprintf(
+    paste("Recovered here: %s. Not computable over the whole instrument, but what",
+          "withdrew them there is a property of the instrument rather than of a block,",
+          "so `cier_score(by = \"scale\")` reaches them inside a scale that is free",
+          "of it."),
+    commas(back)
+  ))
 }
 
 # What the per-scale unit recovers from R-DIM, with the count that makes it honest. An

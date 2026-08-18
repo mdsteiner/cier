@@ -649,3 +649,82 @@ test_that("print and summary render a scale record per method, not per column", 
   expect_snapshot(print(scores))
   expect_snapshot(summary(scores))
 })
+
+# ---- withdrawals that are properties of the instrument -----------------------
+
+test_that("an undeclared item polarity withdraws the four keying indices, never aborts", {
+  # `reverse_keyed = NA` is how an instrument with no authoritative key declares itself,
+  # and the alternative -- calling every item forward-keyed -- writes a claim into the score
+  # that nobody can stand behind. So the four indices that reflect reverse-keyed items
+  # abstain with that as the reason, and the rest of the panel is scored as usual.
+  items <- sc_items()
+  items$reverse_keyed[[3L]] <- NA
+  out <- quiet_score(sc_matrix(), items, seed = 1)
+  keying <- c("cier_even_odd", "cier_personal_reliability", "cier_gnormed", "cier_ht")
+  for (method in keying) {
+    expect_true(all(is.na(out$value[, method])), info = method)
+    expect_match(out$reason[[1L, method]], "item polarity not declared", info = method)
+  }
+  # Nothing else moved: the ten that do not key score exactly as they do on a full key.
+  # Both calls are seeded, so the comparison holds when one of the ten later draws.
+  full <- quiet_score(sc_matrix(), sc_items(), seed = 1)
+  rest <- setdiff(colnames(out$value), keying)
+  expect_identical(out$value[, rest], full$value[, rest])
+})
+
+test_that("the keyed and mixed-lattice withdrawals reach every layer alike", {
+  items <- sc_items()
+  items$reverse_keyed[[3L]] <- NA
+  prepared <- cier_prepare(sc_matrix(), items)
+  keying <- c("cier_even_odd", "cier_personal_reliability", "cier_gnormed", "cier_ht")
+  rows <- prepared$indices[match(keying, prepared$indices$index), , drop = FALSE]
+  expect_false(any(rows$computable))
+  expect_identical(unique(rows$cause), "keying_unknown")
+  # And the report does not offer a survey-level cut on a column nobody will score.
+  expect_false(any(is.na(prepared$cells$scale) & prepared$cells$index %in% keying))
+})
+
+test_that("a scale unit re-decides an undeclared polarity instead of inheriting it", {
+  # A key with a hole in one scale is still whole in the next, so the two scale-resolution
+  # keying indices come back on the scales that carry no hole -- and the report says so with
+  # the same cells the scorer fills.
+  lengths <- c(a = 6L, b = 6L, c = 6L)
+  x <- withr::with_seed(11L, matrix(sample.int(5L, 60L * 18L, TRUE), 60L, 18L))
+  items <- data.frame(scale = rep(names(lengths), times = lengths),
+                      reverse_keyed = rep(FALSE, 18L), max = 5L)
+  items$reverse_keyed[[15L]] <- NA                       # inside scale c
+  out <- quiet_score(x, items, by = "scale", methods = c("cier_gnormed", "cier_ht"))
+  expect_false(anyNA(out$value[, "cier_gnormed@a"]))
+  expect_false(anyNA(out$value[, "cier_gnormed@b"]))
+  expect_true(all(is.na(out$value[, "cier_gnormed@c"])))
+  expect_match(out$reason[[1L, "cier_ht@c"]], "item polarity not declared")
+  expect_identical(out$recovered$n_scored, c(2L, 2L))
+  cells <- cier_prepare(x, items)$cells
+  expect_setequal(unique(cells$scale[cells$index == "cier_gnormed"]), c("a", "b"))
+})
+
+test_that("a mixed response lattice withdraws five indices at survey level only", {
+  # Measured on the review's own shape: three six-item units at 5 / 5 / 9 options. The five
+  # indices that pool raw values across items would each return a number here, and the
+  # number is not the statistic they are registered as -- so no number is returned.
+  lengths <- c(a = 6L, b = 6L, c = 6L)
+  maxima <- rep(c(5L, 5L, 9L), times = lengths)
+  x <- withr::with_seed(9L, vapply(maxima, function(m) sample.int(m, 80L, TRUE),
+                                   integer(80L)))
+  items <- data.frame(scale = rep(names(lengths), times = lengths),
+                      reverse_keyed = FALSE, max = maxima)
+  refusing <- c("cier_irv", "cier_even_odd", "cier_personal_reliability",
+                "cier_person_total", "cier_gnormed")
+  survey <- quiet_score(x, items, methods = refusing)
+  for (method in refusing) {
+    expect_true(all(is.na(survey$value[, method])), info = method)
+    expect_match(survey$reason[[1L, method]], "mixed response-category counts",
+                 info = method)
+  }
+  # Inside a common-width scale nothing is withdrawn: the two scale-resolution members
+  # score every unit, and the survey-only pair is refused for its own reason, not this one.
+  fine <- quiet_score(x, items, by = "scale",
+                      methods = c("cier_irv", "cier_person_total", "cier_gnormed"))
+  expect_false(anyNA(fine$value))
+  expect_identical(nrow(fine$refusals), 0L)
+})

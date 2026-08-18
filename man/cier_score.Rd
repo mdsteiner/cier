@@ -107,10 +107,26 @@ order known to be wrong. Where the order was recorded for some respondents and n
 others, only those respondents abstain.
 
 \strong{A method that cannot be scored returns \code{NA} with a reason, and the rest of the call
-still runs.} A payload you did not supply, a battery Gnormed's single-category backend
-refuses, an instrument with one scale, a lost administration order: each is recorded as
-an abstention with its cause, never as an error and never as a \code{0}. A malformed \code{items}
-frame is different -- that is a mistake to correct, so the method raises.
+still runs.} A payload you did not supply, a battery that mixes response formats, an
+instrument with one scale, an item whose polarity you declared unknown
+(\code{reverse_keyed = NA}), a lost administration order: each is recorded as an abstention
+with its cause, never as an error and never as a \code{0}. A malformed \code{items} frame is
+different -- that is a mistake to correct, so the method raises.
+
+\strong{A battery mixing response formats withdraws the five methods that pool raw values
+across items} -- \link{cier_irv}, \link{cier_even_odd}, \link{cier_personal_reliability},
+\link{cier_person_total} and \link{cier_gnormed}. Gnormed's backend cannot run at all; the other
+four would return a number, and the number would not be the statistic they are
+registered as, because the level and spread gap between a wide block and a narrow one
+enters every within-person correlation and spread. Score each same-format block in its
+own call, or use \code{by = "scale"} where your scales are each of one format.
+
+\strong{Four methods reflect reverse-keyed items, so an undeclared polarity withdraws them}
+-- \link{cier_even_odd}, \link{cier_personal_reliability}, \link{cier_gnormed} and \link{cier_ht}. An
+\code{NA} in \code{items$reverse_keyed} says the polarity of that item is not known, which is what
+an archived instrument with no authoritative key is; declaring it \code{FALSE} instead would
+write a keying claim into the score that nobody can stand behind. The other ten methods
+are unaffected, and \code{by = "scale"} still scores the scales whose own items are declared.
 }
 \section{Scoring within scales}{
 
@@ -143,12 +159,12 @@ are often two or three items long. Each abstention carries its reason per scale,
 column.
 
 \strong{What the scale unit buys back.} A battery that mixes response formats over the whole
-instrument usually does not mix them inside one scale, and a covariance that is
-ill-conditioned over forty items is not over five. So the response lattice,
-\link{cier_gnormed}'s refusal and \link{cier_mahalanobis}'s floor are all recomputed on the
-scale's own items rather than inherited from the survey. \verb{$recovered} records what that
-actually returned, which on a mixed battery of short scales is usually less than it
-sounds.
+instrument usually does not mix them inside one scale, a key with a hole in one scale is
+still whole in the next, and a covariance that is ill-conditioned over forty items is not
+over five. So the response lattice, the declared polarity and \link{cier_mahalanobis}'s floor
+are all recomputed on the scale's own items rather than inherited from the survey.
+\verb{$recovered} records what that actually returned, which on a mixed battery of short
+scales is usually less than it sounds.
 
 A method's own condition -- a singular covariance, a partial row, no qualifying pairs
 -- is raised \strong{once per call} rather than once per scale, so forty scales do not mean

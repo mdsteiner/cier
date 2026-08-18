@@ -202,8 +202,11 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
   # The two diagnostics are computed AFTER the anchor ceiling below wherever there is a
   # transition to score, so a stray non-item column still aborts before anything large is
   # allocated; on the two paths that abstain outright there is no ceiling to trip.
+  # Both wholesale paths reach the same per-respondent cause: with one item, or with no
+  # answered adjacent pair anywhere, nobody has a transition to read.
   abstain <- function() {
-    c(list(value = rep(NA_real_, n)), lazr_row_concentration(responses, cell_budget))
+    c(list(value = rep(NA_real_, n), cause = rep(1L, n)),
+      lazr_row_concentration(responses, cell_budget))
   }
   if (p < 2L) {
     return(abstain())
@@ -263,8 +266,10 @@ kernel_lazr <- function(responses, cell_budget = cier_row_chunk_cells(),
       colSums(matrix(contrib, nrow = s, ncol = local_n))
   }
   value <- per_row_num / n_trans
-  value[n_trans < 2L] <- NA_real_                  # also rewrites 0/0 = NaN
+  few <- n_trans < 2L
+  value[few] <- NA_real_                           # also rewrites 0/0 = NaN
   # unname(): n_trans = rowSums(valid) carries the input row names into value, and a
   # kernel returns a bare positional vector -- the record names its own rows.
-  c(list(value = unname(value)), lazr_row_concentration(responses, cell_budget))
+  c(list(value = unname(value), cause = unname(ifelse(few, 1L, 0L))),
+    lazr_row_concentration(responses, cell_budget))
 }

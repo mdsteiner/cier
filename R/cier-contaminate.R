@@ -192,6 +192,12 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' key-reversed data would make a straightliner's row vary across reverse-keyed items,
 #' which would make straightlining both undetectable and harmless by construction.
 #'
+#' So an `items` frame may leave `reverse_keyed` as `NA` -- polarity not known, which is what
+#' an archived instrument shipped without an authoritative key is -- and contamination runs
+#' on it unchanged. Only two paths reflect an item, and each asks for the key when it is
+#' taken: a scale-score `anchor`, which asks for the anchored scales' items, and a `reverse`
+#' slip in `perturb`, which can land anywhere and so asks for all of them.
+#'
 #' **Extent and the administration order.** At `extent = "full"` every cell of a selected
 #' respondent is affected, so the order is inert. Under `extent = "sustained"` an onset is
 #' drawn uniformly over that respondent's presented positions **up to their last scored
@@ -451,7 +457,8 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
     # slip are things a careful respondent did, so they belong to the baseline a detector is
     # scored against rather than to the contamination. The anchoring score is taken on the
     # copy as supplied, so selection cannot be contaminated by the shift it selects for.
-    perturbed <- contaminate_perturb(clean, perturb, it, positions, seed, replicate)
+    perturbed <- contaminate_perturb(clean, perturb, it, positions, seed, replicate,
+                                     call)
     base <- perturbed$responses
     z <- contaminate_anchor(anchor, clean, it, n, link, call)
     spine <- contaminate_spine(n, pool, target, contaminate_t_max(positions, n), len,
@@ -481,9 +488,21 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
 # its own substream, so a call with no `perturb` and a call with one share a bit-identical
 # careless set, onset set and draw digest at the same seed -- which is what makes an
 # unperturbed run and a perturbed one a paired contrast rather than two runs at one seed.
-contaminate_perturb <- function(clean, perturb, it, positions, seed, replicate) {
+contaminate_perturb <- function(clean, perturb, it, positions, seed, replicate,
+                                call = rlang::caller_env()) {
   if (is.null(perturb)) {
     return(list(responses = clean, records = NULL))
+  }
+  # A `reverse` slip reflects the item it lands on, and a slip can land anywhere, so this
+  # one family needs the whole key. Every other family is defined on the raw categories and
+  # runs on an instrument whose polarity nobody exported.
+  if (perturb_reflects_items(perturb)) {
+    assert_keying_declared(
+      it$reverse_keyed, "A `reverse` slip",
+      "Declare those items' polarity, or use {.code kind = \"noise\"}, which moves one
+       category in a drawn direction and reads no keying.",
+      call = call
+    )
   }
   perturb_apply(clean, perturb, it$min, it$max, it$reverse_keyed, positions[[1L]],
                 seed, replicate)

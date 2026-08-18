@@ -21,9 +21,9 @@ number applied verbatim. \strong{Expect it to refuse on a broad inventory, and r
 an answer.} Items loading around \code{0.60} on their factor correlate at about \code{0.36}, so
 a perfectly well-behaved scale can contain no qualifying pair at all -- and the refusal
 gets \emph{more} likely as your sample grows, because sampling noise stops pushing marginal
-pairs over the threshold. A respondent with fewer than three complete pairs, or with
-zero-variance pair values, abstains for a different reason, and the two are reported
-apart.
+pairs over the threshold. A respondent with fewer complete pairs than \code{min_pairs}
+(default three), or with zero-variance pair values, abstains for a different reason, and
+the two are reported apart.
 
 \strong{Why the index does not simply lower \code{critical_r} until pairs appear.} Lowering it
 does not buy signal, it buys \emph{pairs}: pairs at \code{0.40} share at most 16\% of their
@@ -50,7 +50,9 @@ the threshold.
 Without them an all-\code{NA} column cannot be told from a scoring failure. The \emph{strongest}
 correlation is the one reported because it is defined even when no pair qualifies --
 which is the case the diagnostic exists for. \code{pair_rule} records which of the two rules
-below produced the score.
+below produced the score, and \code{n_pairs_observed} how many of the pair set each
+respondent answered both halves of -- a score over four pairs and a score over forty
+are the same number on the record and are not the same evidence.
 }
 \section{Control arguments}{
 
@@ -72,6 +74,14 @@ comparator beside the \code{critical_r} result, never in place of it. \code{"mat
 the pairs of the unit being scored, so under \code{by = "scale"} a short scale and a long
 one get different counts -- give a whole number instead when the columns of one call
 are what you want held equal.
+\item \code{min_pairs} -- how many pairs a respondent must have answered \strong{both} halves of for
+their correlation to be reported. Default \code{3}, the point at which a correlation stops
+being arithmetic on two points, and the lowest value accepted. Raising it is a real
+decision rather than a formality: under random responding a three-pair correlation has
+sd 0.707 and falls below -0.5 about a third of the time, against a fifth of the time at
+five pairs, so the respondents with the fewest observed pairs crowd the suspicious tail
+whatever their effort was. \verb{$diagnostics$n_pairs_observed} carries each respondent's
+own count, so you can see how far above the floor a score sits.
 }
 }
 

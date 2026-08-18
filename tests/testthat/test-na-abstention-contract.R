@@ -256,6 +256,45 @@ test_that("a constant row scores NA on every consistency-family index", {
   expect_true(seen_straightlining)
 })
 
+test_that("two respondents who abstained for different causes carry different reasons", {
+  # THE PAIRING INVARIANT IS NOT ENOUGH ON ITS OWN. Every NA carrying A reason still lets
+  # every NA carry the SAME reason, and abstention is reported BY cause -- so a straightliner
+  # (zero within-person variance) and a two-item row (nothing to correlate over) must be
+  # told apart on `$reason` alone, without going back to the matrix.
+  resp <- abst_responses_flat(n = 120L, flat_row = 7L)
+  resp[9L, -(1:2)] <- NA_real_                    # answered two items and stopped
+  items <- abst_items()
+  for (id in c("cier_even_odd", "cier_personal_reliability", "cier_person_total",
+               "cier_ht")) {
+    out <- run_quiet(function() {
+      score_of(id, resp, items, control = if (id == "cier_personal_reliability") {
+        list(seed = 1)
+      } else {
+        list()
+      })
+    })
+    expect_true(is.na(out$value[[7L]]) && is.na(out$value[[9L]]), info = id)
+    expect_false(identical(out$reason[[7L]], out$reason[[9L]]), info = id)
+    # And neither is the dispatcher's generic backstop, which names no cause at all.
+    expect_false(any(out$reason[c(7L, 9L)] == "no score for this respondent"), info = id)
+  }
+})
+
+test_that("a per-respondent reason groups, so abstention counts by cause", {
+  # The report a screening protocol needs is `table()` over a `$reason` column, which only
+  # works if one cause is one string: a count spliced into the sentence would make every
+  # respondent their own cause. Two straightliners must therefore be indistinguishable on
+  # `$reason`, and a differently-sized shortfall must not split its own cause either.
+  resp <- abst_responses_flat(n = 120L, flat_row = 7L)
+  resp[8L, ] <- 4                                  # a second straightliner, another value
+  resp[9L, -(1:2)] <- NA_real_                     # two answered items
+  resp[10L, -(1:1)] <- NA_real_                    # one answered item
+  out <- run_quiet(function() score_of("cier_person_total", resp, abst_items()))
+  expect_identical(out$reason[[7L]], out$reason[[8L]])
+  expect_identical(out$reason[[9L]], out$reason[[10L]])
+  expect_false(any(grepl("[0-9]", out$reason[7:10])))
+})
+
 # ---- 6. the doctrine, swept the whole way to a verdict -----------------------
 #
 # Sections 1-5 read the score record. The substitution the doctrine forbids can be made

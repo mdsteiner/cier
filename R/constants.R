@@ -104,8 +104,9 @@ cier_eligibility_statuses <- function() {
 #   "alphabet"  the score reads responses as SYMBOLS from one pooled alphabet, so the same
 #               code on a 5-point and a 9-point item is the same symbol -- different
 #               positions on the two scales.
-#   "refuses"   the index needs one category count across items and cannot be scored on a
-#               mixed battery at all.
+#   "refuses"   the index is withdrawn on a mixed battery: either its backend needs one
+#               category count, or the number it would return is not the statistic it is
+#               registered as. It comes back inside a scale of one width.
 cier_lattice_exposures <- function() {
   c("none", "weighted", "alphabet", "refuses")
 }
@@ -126,18 +127,22 @@ cier_score_resolutions <- function() {
 }
 
 # Why cier_prepare() reports an index as not computable on a design. "ok" is computable;
-# the other five are the kinds of obstacle, and they differ in what happens if you score
+# the other six are the kinds of obstacle, and they differ in what happens if you score
 # the index anyway. "payload" is data the index needs that was not supplied.
-# "backend_limit" is otherwise-valid data a backend cannot score (Gnormed's single-Ncat
-# contract), reported with the backend's own reason. "order_lost" is a sequence index on a
+# "backend_limit" is otherwise-valid data a mixed response lattice withdraws the index on,
+# reported with the index's own reason. "order_lost" is a sequence index on a
 # battery whose presentation order was randomised and never recorded: there is no sequence
 # to score. "single_scale" is an instrument that really does administer one
-# undifferentiated pool, which the split-half pair cannot correlate across. Those four
-# abstain with their reason and the rest of the panel is still scored. "metadata" is
-# different: an `items` frame that cannot serve the index is a mistake to correct rather
-# than an index to leave out, so the index's own typed error surfaces instead.
+# undifferentiated pool, which the split-half pair cannot correlate across.
+# "keying_unknown" is an `items` frame declaring an item's polarity unknown
+# (`reverse_keyed = NA`), which the four indices that reflect reverse-keyed items cannot
+# work around. Those five abstain with their reason and the rest of the panel is still
+# scored. "metadata" is different: an `items` frame that cannot serve the index is a
+# mistake to correct rather than an index to leave out, so the index's own typed error
+# surfaces instead.
 cier_design_causes <- function() {
-  c("ok", "payload", "backend_limit", "order_lost", "single_scale", "metadata")
+  c("ok", "payload", "backend_limit", "order_lost", "single_scale", "keying_unknown",
+    "metadata")
 }
 
 # What is known about the order the items were administered in. "recorded" is an integer

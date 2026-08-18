@@ -15,6 +15,14 @@
 # n = 121 wants n >= 500 and refuses every Mahalanobis cell, where each five-item facet of
 # the same instrument wants 25 and clears. The cutoff record is keyed the same way, so a
 # cell and the cut it predicts stay in one grain.
+#
+# THE COMPUTABILITY VERDICT IS NOT INHERITED EITHER, for the same reason. Two of the causes
+# are properties of the INSTRUMENT rather than of an item block -- a response lattice mixing
+# category counts (`backend_limit`) and a key with an undeclared item in it
+# (`keying_unknown`) -- so a scale unit re-decides them on its own items, and an index this
+# report withdraws over the whole instrument still has cells on the scales that are free of
+# the obstacle. unit_structural_reason() is that one derivation and the scoring verb reads
+# the same one, so the report cannot withhold a cell the scorer will fill.
 
 # ---- the items frame ---------------------------------------------------------
 
@@ -127,21 +135,30 @@ design_categories <- function(items, usable, k) {
        mixed = length(unique(categories)) > 1L)
 }
 
+# An `NA` in `reverse_keyed` is polarity DECLARED UNKNOWN, which is a design property and
+# not a malformed column -- so the items either side of it are still counted and the hole is
+# reported as its own count, which is what withdraws the keying indices. A column that is not
+# logical at all is a malformed frame: nothing is counted, and the index raises when it runs.
 design_keying <- function(items, usable, k) {
-  unknown <- list(n_reverse = NA_integer_, n_forward = NA_integer_, declared = NA)
+  unreadable <- list(n_reverse = NA_integer_, n_forward = NA_integer_, declared = NA,
+                     n_unknown = NA_integer_)
   if (!usable) {
-    return(unknown)
+    return(unreadable)
   }
   reverse <- design_item_column(items, "reverse_keyed", k)
   # An absent column is not an unknown: every validator reads it as all-forward, and the
   # keyed matrix is built that way.
   if (is.null(reverse)) {
-    return(list(n_reverse = 0L, n_forward = k, declared = FALSE))
+    return(list(n_reverse = 0L, n_forward = k, declared = FALSE, n_unknown = 0L))
   }
-  if (!is.logical(reverse) || anyNA(reverse)) {
-    return(unknown)
+  if (!is.logical(reverse)) {
+    return(unreadable)
   }
-  list(n_reverse = sum(reverse), n_forward = sum(!reverse), declared = TRUE)
+  # `declared` keeps its three states, and a hole is NOT the FALSE one: FALSE is an absent
+  # column, which every validator reads as all-forward, and reporting a hole that way would
+  # print the exact claim an undeclared polarity refuses to make.
+  list(n_reverse = sum(reverse, na.rm = TRUE), n_forward = sum(!reverse, na.rm = TRUE),
+       declared = if (anyNA(reverse)) NA else TRUE, n_unknown = sum(is.na(reverse)))
 }
 
 # How many scale labels there are, and how many carry the two items a split half needs.
@@ -193,6 +210,32 @@ order_lost_reason <- function() {
   "administration order randomised and not recorded (order = \"lost\")"
 }
 
+# The reason the four keying indices cannot be scored where an item's polarity was never
+# declared. Written once because three layers say it: it is the keyed matrix's own reason,
+# cier_prepare() reports it as a computability verdict, and the score path withdraws the
+# index with it. `reverse_keyed = NA` is how an archived instrument with no authoritative key
+# says so, and the alternative -- declaring it all-forward -- writes a keying claim nobody
+# can stand behind into the score.
+keying_unknown_reason <- function(n_unknown) {
+  sprintf("item polarity not declared on %d item%s (`reverse_keyed` is NA)",
+          n_unknown, if (isTRUE(n_unknown == 1L)) "" else "s")
+}
+
+# The reason a mixed response lattice withdraws an index, in that index's own terms. Gnormed
+# is a backend that cannot run at all: its closed form scores one category count. The other
+# four would run and return a number that is not the statistic they are registered as -- they
+# pool raw response values across items, so the level and spread difference between a wide
+# block and a narrow one enters every within-person correlation and every within-person
+# spread, and the score then measures the battery's layout as much as the respondent.
+# Written once because two layers say it: cier_prepare() predicts it from `items`, and the
+# scoring verb records it per scoring unit.
+mixed_lattice_reason <- function(method) {
+  if (identical(method, "cier_gnormed")) {
+    return(single_ncat_reason())
+  }
+  "mixed response-category counts (the score pools raw values across items of unequal width)"
+}
+
 # The whole design record: what this design IS, before any index is asked what it makes of
 # it. One flat list, because every field is a scalar or a short vector a reader wants to
 # see side by side. `order` is the resolved administration order and `keyed_reason` the data
@@ -223,6 +266,7 @@ design_record <- function(responses, items, frame, scales, order, keyed_reason) 
     mixed_lattice = categories$mixed, observed_lattice = observed,
     n_scales = counts$n_scales, n_scorable_scales = counts$n_scorable,
     n_reverse_keyed = keying$n_reverse, n_forward_keyed = keying$n_forward,
+    n_unknown_keyed = keying$n_unknown,
     keying_declared = keying$declared, keyed_reason = keyed_reason,
     order_mode = order$mode, order_per = order_per(order),
     order_length = order$length, order_provenance = order$provenance,
@@ -265,8 +309,9 @@ design_payload_reason <- function(method, items, payloads) {
 
 # Why an index cannot be scored on this design, in the order the obstacles actually bite.
 # A payload that was not supplied comes first because it is the only one the caller can fix
-# without touching the data; then a metadata frame the index cannot read; then a backend
-# that could read it and still cannot score it. Each returns the reason in the words the
+# without touching the data; then a metadata frame the index cannot read; then the four
+# properties of the design itself -- an undeclared polarity, a single scale, a lost
+# administration order, a mixed response lattice. Each returns the reason in the words the
 # layer that owns it would use, never a paraphrase of them.
 design_index_cause <- function(method, spec, design, items, payloads) {
   payload <- design_payload_reason(method, items, payloads)
@@ -275,6 +320,10 @@ design_index_cause <- function(method, spec, design, items, payloads) {
   }
   if (identical(spec$payload, "items") && identical(design$items, "unusable")) {
     return(list(cause = "metadata", reason = design$items_reason))
+  }
+  keying <- design_keying_cause(method, design)
+  if (!is.null(keying)) {
+    return(keying)
   }
   if (method %in% cier_methods_requiring_scales() &&
         !isTRUE(design$n_scales >= 2L)) {
@@ -287,10 +336,59 @@ design_index_cause <- function(method, spec, design, items, payloads) {
   if (isTRUE(spec$order_sensitive) && identical(design$order_mode, "lost")) {
     return(list(cause = "order_lost", reason = order_lost_reason()))
   }
-  if (identical(spec$lattice, "refuses") && isTRUE(design$mixed_lattice)) {
-    return(list(cause = "backend_limit", reason = single_ncat_reason()))
+  design_lattice_cause(method, spec, design) %||% list(cause = "ok", reason = NA_character_)
+}
+
+# A battery mixing response-category counts withdraws the five indices that pool raw values
+# across items. Last of the causes, and the only one alongside the keying that a scale unit
+# can be free of. NULL where the lattice is homogeneous, is not declared, or is one this
+# index is not exposed to.
+design_lattice_cause <- function(method, spec, design) {
+  if (!identical(spec$lattice, "refuses") || !isTRUE(design$mixed_lattice)) {
+    return(NULL)
   }
-  list(cause = "ok", reason = NA_character_)
+  list(cause = "backend_limit", reason = mixed_lattice_reason(method))
+}
+
+# Ahead of everything the item BLOCK decides: the four indices reading `items` all reflect
+# reverse-keyed items first, so an undeclared polarity withdraws them whatever else the block
+# looks like, and the four then carry one verdict between them rather than four. NULL where
+# the key is whole, or where the index never reads one.
+design_keying_cause <- function(method, design) {
+  if (!method %in% cier_methods_requiring_items() ||
+        !isTRUE(design$n_unknown_keyed > 0L)) {
+    return(NULL)
+  }
+  list(cause = "keying_unknown",
+       reason = keying_unknown_reason(design$n_unknown_keyed))
+}
+
+# Whether a SCALE unit's own items withdraw a method, and why, or NA where they do not.
+# Two of the four survey-level withdrawals are properties of the INSTRUMENT rather than of a
+# block, and are re-decided here: a battery mixing a 5-point block with a 9-point one does
+# not mix them INSIDE either block, and a key with a hole in one scale is still whole in the
+# next. The other two cannot arise -- `order_lost` and `single_scale` belong to the sequence
+# family and the split-half pair, both survey-resolution, so neither reaches a scale unit.
+#
+# ONE DERIVATION, READ BY BOTH LAYERS: the scoring verb asks it per unit and the cell table
+# asks it per scale, so the report cannot withhold a cell the scorer will fill or promise one
+# it will not.
+unit_structural_reason <- function(spec, items, columns, usable) {
+  keys <- spec$method %in% cier_methods_requiring_items()
+  refuses <- identical(spec$lattice, "refuses")
+  if (!keys && !refuses) {
+    return(NA_character_)
+  }
+  k <- length(columns)
+  block <- items[columns, , drop = FALSE]
+  unknown <- if (keys) design_keying(block, usable, k)$n_unknown
+  if (isTRUE(unknown > 0L)) {
+    return(keying_unknown_reason(unknown))
+  }
+  if (!refuses || !isTRUE(design_categories(block, usable, k)$mixed)) {
+    return(NA_character_)
+  }
+  mixed_lattice_reason(spec$method)
 }
 
 # The split-half pair correlates ACROSS scales, and the two ways it can fail to are
@@ -406,21 +504,48 @@ design_indices <- function(design, items, payloads) {
 # them are fine: on a finely-grained programme the survey rule wants n >= 470 at n = 121,
 # where each five-item facet wants 25. R-SUPPORT and R-SCALE follow for the same reason --
 # they read the unit's own score vector, and a scale's scores are not the survey's.
-design_unit_frame <- function(indices, scales, k) {
+#
+# AND THE SURVEY VERDICT IS NOT INHERITED EITHER, for the same reason it is not one grain.
+# A mixed lattice and a key with a hole in it are properties of the instrument, so an index
+# the survey unit withdraws can still be scored inside a block that has neither -- which is
+# what `cier_score(by = "scale")` does. Withholding its cells would describe cuts nobody
+# could make on scores the next call returns.
+design_unit_frame <- function(indices, scales, k, items = NULL, design = NULL) {
   computable <- indices$index[indices$computable]
   survey <- data.frame(index = computable, scale = NA_character_, k = k,
                        stringsAsFactors = FALSE)
   specs <- cier_method_specs()
-  fine <- intersect(computable, specs$method[specs$resolution == "scale"])
+  recoverable <- indices$index[indices$cause %in% c("backend_limit", "keying_unknown")]
+  fine <- intersect(union(computable, recoverable),
+                    specs$method[specs$resolution == "scale"])
   if (is.null(scales) || length(scales) == 0L || length(fine) == 0L) {
     return(survey)
   }
-  rbind(survey, data.frame(
-    index = rep(fine, each = length(scales)),
-    scale = rep(names(scales), times = length(fine)),
-    k = rep(unname(lengths(scales)), times = length(fine)),
-    stringsAsFactors = FALSE
-  ))
+  usable <- identical(design$items, "ok")
+  # The per-scale question is skipped only where the SURVEY has definitively answered it for
+  # every block: a lattice known to be homogeneous is homogeneous inside each block of it,
+  # and a key known to have no hole has none inside one. An UNKNOWN survey verdict is not
+  # that answer -- a lattice one invalid `max` makes unreadable over the instrument can
+  # still be readable, and mixed, inside a scale -- so it falls through and is asked. On a
+  # 40-scale battery skipping it saves 27 ms for an answer that could not have differed.
+  free <- length(recoverable) == 0L && isFALSE(design$mixed_lattice) &&
+    isTRUE(design$n_unknown_keyed == 0L)
+  rows <- lapply(fine, function(method) {
+    keep <- if (free) {
+      rep(TRUE, length(scales))
+    } else {
+      spec <- specs[match(method, specs$method), , drop = FALSE]
+      vapply(scales, function(cols) {
+        is.na(unit_structural_reason(spec, items, cols, usable))
+      }, logical(1L))
+    }
+    if (!any(keep)) {
+      return(NULL)
+    }
+    data.frame(index = method, scale = names(scales)[keep],
+               k = unname(lengths(scales)[keep]), stringsAsFactors = FALSE)
+  })
+  do.call(rbind, c(list(survey), rows))
 }
 
 # Every rule's verdict for every (index, unit) pair. All four rules are evaluated whether
@@ -428,8 +553,9 @@ design_unit_frame <- function(indices, scales, k) {
 # the verdicts a cell reads are the ones the cut would have consulted. Scores are looked up
 # under the same key a score column names itself with, so a scale's scores cannot be read
 # against another scale's cell.
-design_verdicts <- function(indices, scores, n, k, scales = NULL) {
-  units <- design_unit_frame(indices, scales, k)
+design_verdicts <- function(indices, scores, n, k, scales = NULL, items = NULL,
+                            design = NULL) {
+  units <- design_unit_frame(indices, scales, k, items, design)
   verdicts <- lapply(seq_len(nrow(units)), function(i) {
     eligibility_verdicts(
       cier_eligibility_rules(),
@@ -464,15 +590,18 @@ design_score_columns <- function(indices, decided) {
 # prepared object rather than re-derived, so the printed verdict and the abstention the
 # score path produces are one derivation and cannot drift.
 #
-# Only the three causes the DATA decides. A metadata frame the index cannot read is an
+# Only the four causes the DATA decides. A metadata frame the index cannot read is an
 # error the index itself must raise, since leaving an index out is the wrong answer to a
-# mistake in the metadata. An absent payload is not here either: it is a property of the
+# mistake in the metadata -- an undeclared polarity is on this side of that line rather than
+# the other, because `reverse_keyed = NA` is the frame stating a fact about the instrument
+# and not getting one wrong. An absent payload is not here either: it is a property of the
 # call rather than of the data, and the caller who prepared without a payload may still
 # supply one when they score (see score_skip_reason).
 design_structural_reason <- function(x, method) {
   row <- x$indices[x$indices$index == method, , drop = FALSE]
   if (nrow(row) == 0L ||
-        !row$cause %in% c("backend_limit", "order_lost", "single_scale")) {
+        !row$cause %in% c("backend_limit", "order_lost", "single_scale",
+                          "keying_unknown")) {
     return(NA_character_)
   }
   row$reason
@@ -584,7 +713,7 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
   if (!decide_cells) {
     return(new_cier_data(parts, indices, design_cells_empty(), budgets))
   }
-  decided <- design_verdicts(indices, scores, design$n, design$k, scales)
+  decided <- design_verdicts(indices, scores, design$n, design$k, scales, items, design)
   new_cier_data(parts, design_score_columns(indices, decided), design_cells(decided),
                 budgets)
 }
@@ -594,7 +723,8 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
 # a partial battery resolves the part it ran. The data half and the computability table are
 # untouched -- neither depends on a score.
 design_resolve <- function(x, scores) {
-  decided <- design_verdicts(x$indices, scores, x$design$n, x$design$k, x$scales)
+  decided <- design_verdicts(x$indices, scores, x$design$n, x$design$k, x$scales,
+                             x$items, x$design)
   x$indices <- design_score_columns(x$indices, decided)
   x$cells <- design_cells(decided)
   x

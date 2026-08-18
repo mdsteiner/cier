@@ -186,6 +186,16 @@ test_that("the diagnostics are reported where the SCORE abstains but answers exi
   expect_identical(res$anchors_used[[1L]], 2L)
 })
 
+test_that("a respondent with no transition to read says so, rather than nothing", {
+  # The one per-respondent cause this index has. It reached the reader as the dispatcher's
+  # generic phrase until the kernel carried it, and "no score for this respondent" sends
+  # someone looking at the whole row when two answered adjacent items are all that is short.
+  m <- rbind(c(1, 2, 3, 4, 5), c(2, 5, NA, NA, NA))
+  out <- score_of("cier_lazr", m, items = NULL)
+  expect_true(is.na(out$reason[[1L]]))
+  expect_match(out$reason[[2L]], "fewer than two answered adjacent pairs")
+})
+
 test_that("both diagnostics survive the chunk boundary and stay row-aligned", {
   # Values 1..5, so cell_budget = 25 is the smallest budget that does not trip the
   # transition ceiling (5 not > floor(sqrt(25))), and it chunks the concentration

@@ -33,9 +33,12 @@ at its own paper's default width routinely lands \emph{outside} it -- above the 
 variability the scale allows, or below zero -- where it would flag nobody whatever the
 respondents did. cier abstains there rather than reporting that zero as a finding.
 
-On a battery mixing response widths the row mean sits between the blocks, so every
-respondent picks up the level gap as variability -- score homogeneous subsets
-separately there.
+\strong{On a battery mixing response widths this index is withdrawn}, because the row mean
+then sits between the blocks and every respondent picks up the level gap as variability:
+a respondent choosing the same relative position on every item -- the straightliner the
+index exists to catch -- scores 0 on a homogeneous battery and well above it on a mixed
+one. Score each same-format block on its own, or use \code{by = "scale"} where your scales
+are each of one width.
 }
 \section{What this catches}{
 

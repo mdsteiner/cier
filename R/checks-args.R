@@ -90,13 +90,25 @@ check_flag <- function(x, arg, call = rlang::caller_env()) {
 }
 
 # A positive whole number (>= 1, no NA), for the resampling iteration count
-# (`n_resamples`). Integerish tolerance rejects a non-whole 2.5.
-check_count <- function(x, arg, call = rlang::caller_env()) {
-  if (!isTRUE(checkmate::check_count(x, positive = TRUE))) {
+# (`n_resamples`). Integerish tolerance rejects a non-whole 2.5. `min` raises the floor
+# where one below it is not a quantity the caller can mean: `min_pairs` needs three,
+# because a within-person correlation over two points is +/-1 by construction.
+check_count <- function(x, arg, min = 1L, call = rlang::caller_env()) {
+  if (!isTRUE(checkmate::check_count(x, positive = TRUE)) || x < min) {
+    # `expected` only where a floor was actually asked for: on the default it would report a
+    # bound the message never mentions.
+    data <- list(arg = arg, observed = x)
+    if (min > 1L) {
+      data$expected <- min
+    }
     cier_abort(
       "cier_error_input",
-      "{.arg {arg}} must be a single positive whole number.",
-      data = list(arg = arg, observed = x), call = call
+      if (min > 1L) {
+        "{.arg {arg}} must be a single whole number of at least {min}."
+      } else {
+        "{.arg {arg}} must be a single positive whole number."
+      },
+      data = data, call = call
     )
   }
   invisible(x)

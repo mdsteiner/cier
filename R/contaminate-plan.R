@@ -180,6 +180,13 @@ contaminate_scale_score <- function(anchor, unperturbed, items, call) {
   cols <- sort(unique(unlist(scales[anchor], use.names = FALSE)))
   keyed <- unperturbed[, cols, drop = FALSE]
   flip <- items$reverse_keyed[cols]
+  # Asked of the ANCHORED columns only: a hole elsewhere in the key cannot move this mean.
+  assert_keying_declared(
+    flip, "A scale-score anchor",
+    "Declare those items' polarity, or pass the anchoring score itself as one number
+     per respondent.",
+    at = cols, call = call
+  )
   if (any(flip)) {
     reflect <- matrix(items$min[cols] + items$max[cols], nrow(keyed), length(cols),
                       byrow = TRUE)

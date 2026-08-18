@@ -221,32 +221,48 @@
   #   any nonsingular linear map of the columns, and a per-item change of range is a
   #   diagonal one (measured on complete data: max|diff| 7.1e-14 under a random per-item
   #   rescale). The three payload indices read no responses at all.
-  # - IRV is the worst case, and it is not only the extra weight the wide items carry
-  #   (measured on a {5,9} battery: per-item SD 1.54 against 2.86, a factor of 1.86). The
-  #   row mean sits BETWEEN the two blocks, so every respondent picks up the level gap as
-  #   variability: a respondent choosing the same relative POSITION on every item scores
-  #   IRV 0 on a homogeneous battery -- the 2.2nd percentile, comfortably inside a 5 %
-  #   lower-tail budget -- and 1.52 on the mixed one, the 14.8th percentile, outside it.
-  #   The straightliner the index exists to catch is the respondent it stops catching.
   # - Longstring and Laz.R are "alphabet": both compare raw codes across items with no
   #   lattice map, so a run or a transition can span a range boundary whenever the codes
   #   coincide -- a coincidence of codes, not of scale positions. Laz.R additionally pools
   #   the anchor alphabet over the whole matrix, so its transition matrix is (max lattice)
   #   wide for every item.
-  # - The rest pool raw values inside a within-person correlation or sum.
+  # - Psychsyn, psychant and Ht are "weighted": they pool raw values inside a within-person
+  #   correlation, and a wider item contributes larger deviations to it.
+  #
+  # FIVE REFUSE, AND ONLY ONE OF THEM IS A BACKEND THAT CANNOT RUN. Gnormed's closed form
+  # scores a single Ncat, so on a mixed battery there is no arithmetic to do. IRV,
+  # person-total, even-odd and RPR would all return a number, and the number is not the
+  # statistic they are registered as -- so returning one is the worse answer of the two.
+  # Measured on three 6-item units at 5/5/9 options against all-5, n = 800 with 120
+  # uniform-random careless rows:
+  #   IRV             the row mean sits BETWEEN the blocks, so every respondent picks up
+  #                   the level gap as variability. One-sided AUC .828 against .922, and a
+  #                   respondent choosing the same relative POSITION on every item -- the
+  #                   straightliner the index exists to catch -- moves from the 2.2nd
+  #                   percentile to the 14.8th, out of a 5 % lower-tail budget.
+  #   RPR             the across-unit correlation of half-means is dominated by the level
+  #                   difference between the wide and narrow blocks rather than by
+  #                   within-person consistency: AUC .778 against .900, and recall at a 5 %
+  #                   review budget 10.8 % against 24.2 % -- a 55 % loss.
+  #   person-total    the item-mean vector and the respondent's own row both step up at the
+  #                   wider block, displacing the whole distribution by ~0.49 (clean mean
+  #                   +0.531 against +0.041). Detection survives; the conventional r < 0
+  #                   rule and every cross-data-set level comparison do not.
+  # Even-odd is RPR's deterministic split and inherits its cause. All five come back inside
+  # a scale of one width, which is where a mixed battery is scoreable at all.
   #
   # A statement about each kernel's arithmetic, not about how large the distortion is on
   # any one battery: it is the per-index answer to "does my mixed battery matter here?",
   # which cier_prepare() reports before anything is scored.
   lattice = c(
     "alphabet",
-    "weighted",
-    "weighted",
-    "weighted",
+    "refuses",
+    "refuses",
+    "refuses",
     "weighted",
     "weighted",
     "none",
-    "weighted",
+    "refuses",
     "refuses",
     "weighted",
     "weighted",
@@ -366,13 +382,15 @@ validate_cier_method_spec_design <- function(x) {
         length(setdiff(x$lattice, cier_lattice_exposures())) > 0L) {
     cier_abort("cier_error_state", "Unknown method mixed-lattice exposure.")
   }
-  # An index that refuses a mixed battery must be one cier_prepare() can actually see refuse:
-  # the refusal is a backend limit raised from `items`, so only an index reading `items`
-  # can carry it. Without this, "refuses" on a matrix-only index would report an obstacle
-  # nothing enforces.
-  if (any(x$lattice == "refuses" & x$payload != "items")) {
+  # An index that refuses a mixed battery must actually READ the response values: the timing
+  # family scores a clock, so a lattice verdict there would report an obstacle about a matrix
+  # it never touches. Any other index CAN carry the refusal, whether or not `items` is one of
+  # its payloads -- `items` is what declares the lattice, a caller may pass it to an index
+  # that does not require it, and where it is absent the lattice is unknown and nothing is
+  # reported rather than something being reported unenforced.
+  if (any(x$lattice == "refuses" & x$payload %in% c("seconds", "page_seconds"))) {
     cier_abort("cier_error_state",
-               "Only an index reading item metadata can refuse a mixed lattice.")
+               "Only an index reading the responses can refuse a mixed lattice.")
   }
   invisible(x)
 }

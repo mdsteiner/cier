@@ -3,6 +3,14 @@
 # on a malformed frame (heterogeneous-span case also carries `cier_error_backend_limit`);
 # return a normalized list/column on success. Scalar/argument validators are in
 # R/checks-args.R; payload coercers in R/checks-data.R.
+#
+# ONE EXCEPTION TO "VALIDATE AT THE DOOR", and it is a statement about the data rather than
+# a mistake in it: `reverse_keyed = NA` declares an item's polarity unknown. A caller that
+# reads the key on every path asks for it whole; a caller that reads it on SOME paths takes
+# it as declared (`allow_unknown = TRUE`) and asserts with assert_keying_declared() where it
+# reflects an item. Validating it at the door instead refuses a whole verb for a fact the
+# call never reads -- which is what contamination did to every archived instrument that
+# ships without an authoritative key.
 
 # `scale`: required, character-coercible, every item labelled, >= min_scales distinct
 # labels (the split-half indices correlate across scales).
@@ -36,13 +44,19 @@ check_items_scale <- function(items, min_scales, arg, call) {
   scale
 }
 
-# `reverse_keyed`: optional logical, length n_items, no NA; defaults all-FALSE.
-check_items_reverse <- function(items, n_items, arg, call) {
+# `reverse_keyed`: optional logical, length n_items; defaults all-FALSE. An `NA` declares
+# that item's polarity UNKNOWN, which archived instruments with no authoritative key
+# genuinely are -- a design property rather than a malformed frame, and the only way to
+# state it without asserting the key is all-forward. A hole in the key still cannot reflect
+# an item, so a caller that must reflect one asks for the key whole (the default);
+# `allow_unknown = TRUE` hands the hole back to a caller that reads the key on some paths
+# only, which then asserts with assert_keying_declared() where it reads it.
+check_items_reverse <- function(items, n_items, arg, call, allow_unknown = FALSE) {
   rk <- items$reverse_keyed
   if (is.null(rk)) {
     return(rep(FALSE, n_items))
   }
-  if (!is.logical(rk) || anyNA(rk)) {
+  if (!is.logical(rk) || (anyNA(rk) && !allow_unknown)) {
     cier_abort(
       "cier_error_input",
       "{.field reverse_keyed} must be a logical value (no {.val NA}) per item.",
@@ -50,6 +64,28 @@ check_items_reverse <- function(items, n_items, arg, call) {
     )
   }
   rk
+}
+
+# The key, asserted at the point that actually reflects an item rather than at the door.
+# `what` names that point in plain prose (it is interpolated as a VALUE, so cli markup in
+# it would print literally) and `hint` says what to do instead, because the whole point of
+# the lazy check is that the same frame is usable everywhere else. `at` maps a caller
+# asking about a SUBSET of the key back onto the item numbers a reader can act on.
+assert_keying_declared <- function(reverse_keyed, what, hint,
+                                   at = seq_along(reverse_keyed), arg = "items",
+                                   call = rlang::caller_env()) {
+  undeclared <- at[is.na(reverse_keyed)]
+  if (length(undeclared) == 0L) {
+    return(invisible(NULL))
+  }
+  cier_abort(
+    c("cier_error_keying_unknown", "cier_error_input"),
+    c("{what} reflects reverse-keyed items, so it needs a declared polarity.",
+      "x" = "{.field reverse_keyed} is {.val NA} on \\
+             {cli::qty(length(undeclared))}item{?s} {.val {undeclared}}.",
+      "i" = hint),
+    data = list(arg = arg, observed = undeclared), call = call
+  )
 }
 
 # One-time typed message when an `items` frame omits reverse_keyed entirely (all items
@@ -249,6 +285,11 @@ check_items_ht <- function(items, n_items, arg = "items",
 # carried here for the two things that legitimately need it and are not mechanisms: a `reverse`
 # slip, which reflects the item it lands on, and a scale-score anchor, which is not the score
 # anyone reports unless it is keyed. Returns list(min, max, scales, reverse_keyed).
+#
+# So the key is taken as declared and NOT asserted here: an undeclared polarity is inert on
+# every other path, and refusing to contaminate an instrument whose key nobody exported would
+# refuse it for a fact the run never reads. The two paths that do read it assert for
+# themselves (assert_keying_declared).
 check_items_contaminate <- function(items, n_items, arg = "items",
                                     call = rlang::caller_env()) {
   check_items_frame(items, n_items, arg, call)
@@ -256,7 +297,8 @@ check_items_contaminate <- function(items, n_items, arg = "items",
   maximum <- check_items_max_personfit(items, minimum, arg, call)
   list(min = minimum, max = maximum,
        scales = prepare_scale_map(items, TRUE, n_items),
-       reverse_keyed = check_items_reverse(items, n_items, arg, call))
+       reverse_keyed = check_items_reverse(items, n_items, arg, call,
+                                           allow_unknown = TRUE))
 }
 
 # `max` for the person-fit (Gnormed) bridge: required on EVERY item (finite whole,

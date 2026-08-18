@@ -518,10 +518,12 @@ ht_scores <- function(z, m = max(z)) {
 }
 
 # Per-respondent polytomous person-scalability Ht on the complete-case block, scored by
-# ht_scores. `responses` is already reverse-keyed by the wrapper. Returns list(value, z,
-# ncat, abstain): `value` is the full-length score vector (NA per missing-cell respondent; NA
-# per complete straightliner, a zero-variance row being structurally unscalable; all NA on
-# wholesale abstention -- fewer than two items, complete respondents, or varying respondents).
+# ht_scores. `responses` is already reverse-keyed by the wrapper. Returns list(value, cause,
+# z, ncat, abstain): `value` is the full-length score vector (NA per missing-cell respondent;
+# NA per complete straightliner, a zero-variance row being structurally unscalable; all NA on
+# wholesale abstention -- fewer than two items, complete respondents, or varying respondents),
+# and `cause` the per-respondent abstention code beside it (1 an unanswered item, 2 no
+# variance), NULL where the abstention was wholesale and one sentence covers the column.
 # `z` is the validated globally zero-based complete block (codes 0..m, NULL on wholesale
 # abstention) and `ncat` = m + 1, both handed to the opt-in Monte-Carlo null cutoff;
 # `abstain` names the wholesale-abstention cause and count. Ht is a covariance ratio bounded
@@ -530,24 +532,25 @@ kernel_ht <- function(responses, call = rlang::caller_env()) {
   n <- nrow(responses)
   value <- rep(NA_real_, n)
   assert_integer_responses(responses, "Ht", call)
+  wholesale <- function(kind, count) {
+    list(value = value, cause = NULL, z = NULL, ncat = NA_integer_,
+         abstain = list(kind = kind, n = count))
+  }
   # Person scalability needs >= 2 items: with a single column the per-row variance below is
   # NA, turning the guard into `if (NA)` (an untyped error) rather than a clean abstention.
   if (ncol(responses) < 2L) {
-    return(list(value = value, z = NULL, ncat = NA_integer_,
-                abstain = list(kind = "few_items", n = ncol(responses))))
+    return(wholesale("few_items", ncol(responses)))
   }
   complete <- stats::complete.cases(responses)
   if (sum(complete) < 2L) {
-    return(list(value = value, z = NULL, ncat = NA_integer_,
-                abstain = list(kind = "few_complete", n = sum(complete))))
+    return(wholesale("few_complete", sum(complete)))
   }
   z <- responses[complete, , drop = FALSE]
   # rowVars (Bessel n - 1, like stats::var) in one C-vectorised pass instead of a per-row
   # var() dispatch; a row is constant iff its variance is 0.
   row_var <- matrixStats::rowVars(z)
   if (sum(row_var > 0) < 2L) {
-    return(list(value = value, z = NULL, ncat = NA_integer_,
-                abstain = list(kind = "few_varying", n = sum(row_var > 0))))
+    return(wholesale("few_varying", sum(row_var > 0)))
   }
   # Global zero-base to codes 0..m. The covariance ratio is translation-invariant, so this
   # does not change the score; it keeps the closed form on small integers, so the
@@ -562,9 +565,13 @@ kernel_ht <- function(responses, call = rlang::caller_env()) {
   # to NA.
   v[row_var == 0] <- NA_real_
   value[complete] <- v
+  # An incomplete row never reached the block, so its cause is the unanswered item rather
+  # than a variance nobody measured.
+  cause <- rep(1L, n)
+  cause[complete] <- ifelse(is.na(v), 2L, 0L)
   # A single global ncat = m + 1 is correct even for heterogeneous category counts (an item
   # never reaching the global max has zero frequency at those levels).
-  list(value = value, z = z, ncat = m + 1L, abstain = NULL)
+  list(value = value, cause = cause, z = z, ncat = m + 1L, abstain = NULL)
 }
 
 # Emit the typed warning naming why the Ht Monte-Carlo null could not be resolved: too few

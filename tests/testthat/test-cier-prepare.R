@@ -464,15 +464,19 @@ test_that("a bare matrix takes the payloads that need no metadata", {
 test_that("mixed_lattice is per index, never a blanket abstention", {
   prepared <- cier_prepare(mixed_responses(), mixed_items())
   exposure <- stats::setNames(prepared$indices$lattice, prepared$indices$index)
-  # The four verdicts the study needs kept apart. Only Gnormed refuses.
+  # The four verdicts kept apart, and a refusal is one index's answer rather than the
+  # design's: nine of the fourteen still have a form on a mixed battery.
   expect_identical(exposure[["cier_longstring"]], "alphabet")
-  expect_identical(exposure[["cier_irv"]], "weighted")
   expect_identical(exposure[["cier_lazr"]], "alphabet")
   expect_identical(exposure[["cier_mahalanobis"]], "none")
-  expect_identical(exposure[["cier_gnormed"]], "refuses")
-  expect_identical(sum(prepared$indices$lattice == "refuses"), 1L)
-  # Every index but Gnormed is still computable, and the ones it bites carry a note saying
-  # how. A note is not a refusal.
+  expect_identical(exposure[["cier_psychsyn"]], "weighted")
+  expect_setequal(
+    prepared$indices$index[prepared$indices$lattice == "refuses"],
+    c("cier_irv", "cier_even_odd", "cier_personal_reliability",
+      "cier_person_total", "cier_gnormed")
+  )
+  # Every index that does not refuse is still computable, and the ones the lattice bites
+  # carry a note saying how. A note is not a refusal.
   still <- prepared$indices[prepared$indices$lattice != "refuses", , drop = FALSE]
   expect_true(all(still$computable | still$cause == "payload"))
   bitten <- prepared$indices[prepared$indices$lattice %in% c("weighted", "alphabet"), ]
@@ -654,6 +658,15 @@ test_that("both keying lines reach the reader as prose", {
   expect_true(any(grepl("Keyed matrix: not built. Reverse-keyed items need an integer max",
                         out, fixed = TRUE)))
   expect_false(any(grepl("\\", paste(out, collapse = ""), fixed = TRUE)))
+  # An undeclared polarity is the third state and must not read as the second: an absent
+  # column IS "every item is forward-keyed", and this is the caller declining to say so.
+  hole <- prep_items()
+  hole$reverse_keyed[c(2L, 5L)] <- NA
+  out <- capture.output(print(cier_prepare(responses, hole)))
+  expect_true(any(grepl("Keying: 27 forward, 15 reverse-keyed, 2 not declared", out,
+                        fixed = TRUE)))
+  expect_false(any(grepl("read as forward-keyed", out, fixed = TRUE)))
+  expect_false(any(grepl("Keyed matrix:", out, fixed = TRUE)))
 })
 
 test_that("print leads with a lost presentation order", {
@@ -755,4 +768,72 @@ test_that("the timing payload survives preparation and reaches the scorer", {
     cier_score(cier_prepare(x, items), seed = 1L)
   ))
   expect_false(any(c("cier_total_time", "cier_page_time") %in% colnames(bare$value)))
+})
+
+# ---- an undeclared item polarity ---------------------------------------------
+
+test_that("an undeclared polarity withholds the keyed matrix and names it as the cause", {
+  # `reverse_keyed = NA` is a statement about the instrument, not a mistake in the frame:
+  # an archived instrument may ship without an authoritative key, and calling every item
+  # forward-keyed instead would write a claim into every keyed score. So the four indices
+  # that reflect reverse-keyed items are withdrawn with their own cause, and the report
+  # says the same thing the scorer will.
+  items <- prep_items()
+  items$reverse_keyed[c(2L, 5L)] <- NA
+  prepared <- cier_prepare(prep_responses(1:60), items)
+  expect_null(prepared$keyed)
+  expect_match(prepared$design$keyed_reason, "item polarity not declared on 2 items")
+  expect_identical(prepared$design$n_unknown_keyed, 2L)
+  keying <- c("cier_even_odd", "cier_personal_reliability", "cier_gnormed", "cier_ht")
+  rows <- prepared$indices[match(keying, prepared$indices$index), , drop = FALSE]
+  expect_false(any(rows$computable))
+  expect_identical(unique(rows$cause), "keying_unknown")
+  # Everything that does not key is untouched, and a fully declared frame is unaffected.
+  rest <- prepared$indices[!prepared$indices$index %in% keying, , drop = FALSE]
+  expect_true(all(rest$computable | rest$cause == "payload"))
+  full <- cier_prepare(prep_responses(1:60), prep_items())
+  expect_identical(full$design$n_unknown_keyed, 0L)
+  expect_true(all(full$indices$computable[full$indices$index %in% keying]))
+})
+
+test_that("a reverse_keyed column that is not logical stays a mistake, not a design", {
+  # The distinction the cause rests on. An NA DECLARES the polarity unknown; a character
+  # column declares nothing and is a frame to fix, so the index must still raise on it
+  # rather than be quietly left out with a reason that reads like a design property.
+  items <- prep_items()
+  items$reverse_keyed <- ifelse(items$reverse_keyed, "yes", "no")
+  prepared <- cier_prepare(prep_responses(1:60), items)
+  expect_true(is.na(prepared$design$n_unknown_keyed))
+  expect_false(any(prepared$indices$cause == "keying_unknown"))
+  expect_error(
+    suppressWarnings(cier_score(prepared, methods = "cier_ht")),
+    class = "cier_error_input"
+  )
+})
+
+test_that("an unknown survey lattice still withholds the scale cells the scorer withdraws", {
+  # The case a "no obstacle at survey level" shortcut gets wrong. One item declaring an
+  # inadmissible `max` leaves the lattice UNREADABLE over the whole instrument, so no index
+  # is withdrawn there -- while scale `b` is perfectly readable and genuinely mixed. The
+  # cells must be decided on the block, or the report offers a cut on a column the scoring
+  # verb returns empty.
+  lengths <- c(a = 6L, b = 6L)
+  maxs <- c(rep(5L, 6L), rep(c(5L, 9L), each = 3L))
+  maxs[[1L]] <- 1L
+  responses <- withr::with_seed(3L, vapply(pmax(maxs, 2L),
+                                           function(m) sample.int(m, 60L, TRUE),
+                                           integer(60L)))
+  items <- data.frame(scale = rep(names(lengths), times = lengths),
+                      reverse_keyed = FALSE, min = 1L, max = maxs)
+  prepared <- cier_prepare(responses, items)
+  expect_true(is.na(prepared$design$mixed_lattice))
+  expect_true(prepared$indices$computable[prepared$indices$index == "cier_irv"])
+  cells <- prepared$cells[prepared$cells$index == "cier_irv" & !is.na(prepared$cells$scale), ]
+  expect_identical(unique(cells$scale), "a")
+  # And that is exactly what the scoring verb does with the same two blocks.
+  scored <- suppressWarnings(suppressMessages(
+    cier_score(prepared, by = "scale", methods = "cier_irv")
+  ))
+  expect_false(anyNA(scored$value[, "cier_irv@a"]))
+  expect_true(all(is.na(scored$value[, "cier_irv@b"])))
 })
