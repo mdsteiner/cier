@@ -102,17 +102,27 @@ test_that("the perturbation masks are truth and are not carelessness", {
                                                              kind = "noise")))
   truth <- out$truth
   rec <- truth$perturb$slip
-  # The cell masks are computed against the PERTURBED baseline, so a slipped cell is in
-  # `changed` only where the mechanism also ran on it and moved it again.
   expect_true(any(rec$changed))
-  expect_true(all(truth$changed[rec$changed & !truth$applied] == FALSE))
   expect_identical(dim(rec$applied), dim(clean))
-  # A slip-prone respondent is not careless by construction of the two draws, but may be
-  # selected as one; what must never happen is a slipped cell entering the careless masks
-  # through the perturbation itself.
+  # THE FIREWALL, on the rows where it can be seen: a respondent nobody selected as careless
+  # whose responses the slip moved. The transformation ran there and moved values, and
+  # NEITHER careless mask may claim a cell of it -- routing the family through the mechanism
+  # dispatcher would put every one of those cells into `applied`, and every sensitivity
+  # figure computed from the masks would count a transformation nobody called careless.
+  # Asserted on the slipped cells themselves rather than on the cells outside `applied`,
+  # where `changed` is FALSE by construction and the guard could not fail.
+  quiet <- !truth$careless
+  expect_true(any(rec$changed[quiet, ]))
+  expect_false(any(truth$applied[quiet, ]))
+  expect_false(any(truth$changed[quiet, ]))
+  # And the slip is in the BASELINE rather than in the damage: the clean copy carries it, so
+  # the cell is not a difference for anything downstream to read as contamination.
+  expect_identical(truth$clean[quiet, ], out$responses[quiet, ])
+  expect_false(identical(truth$clean[quiet, ], clean[quiet, ]))
+  # A slip-prone respondent may also be selected as careless, and the same holds on the
+  # cells the mechanism did not reach there.
   untouched <- !truth$applied
   expect_identical(truth$clean[untouched], out$responses[untouched])
-  expect_false(identical(truth$clean, clean))
 })
 
 # ---- the value rules --------------------------------------------------------

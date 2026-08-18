@@ -57,12 +57,23 @@
 # union bound rather than the level it states, which is the one thing that selector is for.
 #
 # `abstains` is the selector's OWN abstention vocabulary -- the `status` its resolver
-# reports when it returns no cutoff. Every row carries
-# `threshold_outside_attainable_range`: the range veto is applied to every resolved cutoff
-# in one place (spec_resolve), so any selector can be seen to make that abstention.
+# reports when it returns no cutoff. Every row ends with the same two, because both vetoes
+# are applied to every resolved cutoff in one place (spec_resolve), so any selector can be
+# seen to make either abstention: `threshold_outside_attainable_range` where the cut landed
+# where the statistic cannot go, and `no_finite_values` where it landed on a column nobody
+# was scored on. The second matters most to the rules that read no scores -- a published
+# threshold on an all-`NA` column resolves happily and would otherwise report a burden of
+# zero, which reads as "cleared everybody" rather than "assessed nobody".
 
 # Spelled once because every row carries it; see the header.
 .cier_range_status <- "threshold_outside_attainable_range"
+
+# Every row carries this too: the evaluated-nobody veto is applied to every resolved cutoff
+# in one place (spec_resolve), so any selector can be seen to make that abstention.
+.cier_unscored_status <- "no_finite_values"
+
+# The two every row ends with, joined once.
+.cier_universal_statuses <- paste0(.cier_range_status, ";", .cier_unscored_status)
 
 .cier_cutoff_specs <- data.frame(
   method = c(
@@ -335,24 +346,24 @@
   # R-SCALE's `zero_scale` is already each carrier's own guard, and R-CALIB resolves a
   # cutoff rather than abstaining.
   abstains = c(
-    paste0("too_few_scores;constant_scores;", .cier_range_status),
-    .cier_range_status,
-    .cier_range_status,
+    paste0("too_few_scores;constant_scores;", .cier_universal_statuses),
+    .cier_universal_statuses,
+    .cier_universal_statuses,
     # The first four are the owning index's generator failing (it names them itself);
     # `no_null` is the selector's own -- a null it was handed with no finite score in it.
     paste0("too_few_items;too_few_complete;too_few_varying;degenerate_null;no_null;",
-           .cier_range_status),
+           .cier_universal_statuses),
     paste0("too_few_scores;constant_scores;too_few_grid_points;",
-           "insufficient_support_resolution;", .cier_range_status),
+           "insufficient_support_resolution;", .cier_universal_statuses),
     paste0("too_few_scores;constant_scores;too_few_grid_points;no_knee;",
-           "insufficient_support_resolution;", .cier_range_status),
-    paste0("too_few_scores;zero_scale;", .cier_range_status),
-    paste0("too_few_scores;constant_scores;zero_scale;engine_unavailable;",
-           .cier_range_status),
-    paste0("no_calibration;", .cier_range_status),
+           "insufficient_support_resolution;", .cier_universal_statuses),
+    paste0("too_few_scores;zero_scale;", .cier_universal_statuses),
+    paste0("too_few_scores;constant_scores;zero_scale;engine_unavailable;engine_failed;",
+           .cier_universal_statuses),
+    paste0("no_calibration;", .cier_universal_statuses),
     paste0("too_few_scores;constant_scores;too_few_grid_points;no_gap;tied_gap;",
-           "insufficient_support_resolution;", .cier_range_status),
-    .cier_range_status
+           "insufficient_support_resolution;", .cier_universal_statuses),
+    .cier_universal_statuses
   ),
   provenance = c(
     "percentile",

@@ -64,7 +64,7 @@
         cier_mahalanobis: 7 / 8 scales scored, 280 / 320 respondent-cells; 2-20 items scored, 43-43 not
         cier_ht: 7 / 8 scales scored, 278 / 320 respondent-cells; 3-43 items scored, 2-2 not
       Abstentions:
-        cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance matrix is singular
+        cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance is underdetermined: 40 respondents for 43 items, where the distances need at least 45
         cier_ht: 1 scale, 40 respondent-cells -- fewer than three items (2); person scalability is a ratio over item pairs and two items leave one
         cier_ht: 2 scales, 2 respondent-cells -- no score for this respondent
       Mahalanobis range: over 8 columns the usable range runs 0.907x
@@ -109,7 +109,7 @@
       2 of 24 columns scored nobody and have no distribution to quote; their causes
       are below.
       Abstentions, by cause:
-        cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance matrix is singular
+        cier_mahalanobis: 1 scale, 40 respondent-cells -- the covariance is underdetermined: 40 respondents for 43 items, where the distances need at least 45
         cier_ht: 1 scale, 40 respondent-cells -- fewer than three items (2); person scalability is a ratio over item pairs and two items leave one
         cier_ht: 2 scales, 2 respondent-cells -- no score for this respondent
       Mahalanobis range, per column:

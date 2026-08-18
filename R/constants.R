@@ -48,10 +48,12 @@ cier_cutoff_rate_args <- function() {
 # selector's Suggests engine is absent (never an error -- an uninstalled package is a
 # reason not to evaluate anyone, not a reason to stop).
 #
-# `no_finite_values` and `nonpositive_median` belong to no registry row: they are
-# resolve_median_cutoff()'s, and that resolver serves cier_total_time()'s `frac_median`
-# argument directly rather than through the selector registry. A status is listed here
-# because some resolver can raise it, not because some selector declares it.
+# `engine_failed` is the other half of that pair: the engine WAS installed, was handed a
+# score vector the degenerate guards passed, and did not return a number. An engine is
+# third-party code raising its own untyped conditions, so a selector that reaches for one
+# owns the failure as an abstention rather than letting a foreign error abort the call --
+# a battery resolving eleven selectors over forty columns must not stop because one of them
+# hit a corner of one engine's iteration.
 #
 # Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
 # +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
@@ -63,9 +65,9 @@ cier_cutoff_rate_args <- function() {
 # a data-driven fence lands there too (R/attainable-range.R).
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
-    "zero_scale", "no_finite_values", "nonpositive_median", "too_few_items",
+    "zero_scale", "no_finite_values", "too_few_items",
     "too_few_complete", "too_few_varying", "degenerate_null", "no_null",
-    "engine_unavailable", "no_calibration", "no_gap", "tied_gap",
+    "engine_unavailable", "engine_failed", "no_calibration", "no_gap", "tied_gap",
     "insufficient_support_resolution", "threshold_outside_attainable_range")
 }
 
@@ -230,13 +232,10 @@ cier_flag_ties <- function() {
 # Cutoff provenance recorded beside each cutoff: how the cutoff in hand was cut, in the
 # vocabulary print / summary render. One label per selector (cier_cutoff_specs()
 # validates that), except "fixed", which splits by what its level meant -- a fraction of
-# the item count or a literal count, and "median_relative", which is no selector at all:
-# cier_total_time()'s `frac_median` resolves its own cutoff and records it under this
-# label. `NA` = no provenance (score-only mode).
+# the item count or a literal count. `NA` = no provenance (score-only mode).
 cier_index_cutoff_provenance <- function() {
   c("percentile", "fixed_fraction", "fixed_count", "chisq", "mc_null",
-    "median_relative", "chord", "kneedle", "mad", "adjbox", "conformal",
-    "max_gap", "literal")
+    "chord", "kneedle", "mad", "adjbox", "conformal", "max_gap", "literal")
 }
 
 # How several components combine into one verdict. "kappa" flags a respondent at `kappa`

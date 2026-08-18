@@ -48,3 +48,24 @@
       i A flag is a review decision, not a diagnosis, and this says nothing about what removing these respondents would do to an estimate.
       
 
+# summary gives the per-fence counts and the vote distribution
+
+    Code
+      summary(flags)
+    Output
+      -- cier flags (summary) --------------------------------------------------------
+      5 fences on 4 score columns in 2 components, over 60 respondents, cut with
+      "percentile".
+      What each fence cut and did (`$columns`):
+        cier_longstring          upper  cut 16.55      flagged 3, cleared 57, not evaluated 0
+        cier_irv                 upper  cut 1.716      flagged 2, cleared 58, not evaluated 0
+        cier_irv                 lower  cut 0.3015     flagged 3, cleared 57, not evaluated 0
+        cier_mahalanobis         upper  cut 52.77      flagged 3, cleared 57, not evaluated 0
+        cier_lazr                upper  cut 0.7485     flagged 3, cleared 57, not evaluated 0
+      How many components flagged each respondent (`$evidence$n_positive`):
+        0: 52 (86.7%) | 1: 8 (13.3%) | 2: 0 (0.0%)
+      Rule: at least 2 of 2 components (kappa = 2). The denominator is all 2, for every respondent.
+      Flagged 0 of 60 (0.0%); cleared 60; undetermined 0 (0.0%).
+      i A flag is a review decision, not a diagnosis, and this says nothing about what removing these respondents would do to an estimate.
+      
+

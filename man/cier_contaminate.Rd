@@ -45,7 +45,8 @@ typed error, and a mechanism whose parameters are its definition
 none. See \code{\link[=cier_simulate]{cier_simulate()}} for the knobs the others take.}
 
 \item{order}{The administration order the careless run is planted in: \code{NULL} (default,
-the stored column order), one position per item as a vector or an \verb{n x k} matrix, a
+the stored column order), one position per item as a vector, an \verb{n x k} matrix or a
+data frame of position columns, a
 list spec such as \code{list(rule = "blocked")}, or a \code{cier_data} whose order is reused. To
 cross layouts, pass a named list of such arguments -- \code{list(blocked = list(rule = "blocked"), rotate = list(rule = "rotate"))}. A list carrying any of the order settings
 (\code{position}, \code{length}, \code{rule}, \code{per}, \code{blocks}, \code{seed}) is one order rather than a set.
@@ -85,7 +86,10 @@ applies where every arm is at full extent, since the order is inert there. A col
 \emph{nobody} records is a different gap -- it shortens the run for everyone equally, and
 shows up in the realised extent rather than being refused.}
 
-\item{replicate}{Positive whole number (default 1): which replicate this call produces.}
+\item{replicate}{Positive whole number (default 1): which replicate this call produces.
+It keys every draw stream, so a loop that holds \code{seed} fixed and advances \code{replicate}
+draws a new careless set, new onsets and new values each time. It also sets the
+cumulative careless count -- see \emph{One call is one replicate}.}
 
 \item{max_arms}{Positive whole number (default 16): the arm count above which a crossed
 call is refused.}
@@ -190,10 +194,14 @@ imputation writes a maximally consistent respondent. Screen first, then impute w
 survives.
 
 \strong{One call is one replicate.} Loop over \code{replicate} yourself, scoring and summarising
-each replicate before discarding its matrices. \code{replicate} enters the careless count --
+each replicate before discarding its matrices. \code{replicate} does two things, and both
+matter to a Monte-Carlo loop. It keys every draw stream, so holding \code{seed} fixed and
+advancing \code{replicate} gives a genuinely new draw -- new careless respondents, new onsets,
+new values -- rather than the same one again. And it enters the careless count --
 \code{floor(t*n*p) - floor((t-1)*n*p)} rather than a fixed rounding -- so realised prevalence
 converges to \code{prevalence} across replicates instead of rounding the same way every time.
-A call at a given \code{seed} and \code{replicate} reproduces bytewise.
+A call at a given \code{seed} and \code{replicate} reproduces bytewise, in any order, so a
+parallelised or resumed loop cannot drift.
 }
 \section{Mechanisms}{
 
@@ -256,8 +264,9 @@ out <- cier_contaminate(clean, items, prevalence = 0.2,
                         mechanism = "straightline", extent = "sustained", seed = 1)
 out
 
-# The contaminated data flows straight into the workflow.
-scores <- cier_score(out$responses, out$items)
+# The contaminated data flows straight into the workflow. The order travels with the
+# responses, because the planted run is contiguous in the sequence, not in the columns.
+scores <- cier_score(out$responses, out$items, order = out$order)
 
 # Score the answers against the cells that actually changed.
 truth <- out$truth

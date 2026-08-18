@@ -311,10 +311,23 @@ planted <- cier_contaminate(resp, items, prevalence = 0.1,
 planted
 ```
 
-`cier_simulate()` does the same from nothing, generating the clean respondents as well as
-the careless ones. Both are for evaluating a method, not for validating it: simulated
-carelessness is more stylized than the real thing, and an accuracy claim needs labelled
-data.
+`cier_simulate()` generates the clean respondents as well as the careless ones, but its
+truth is a different object: one row per respondent --- who was careless, which pattern,
+where the run began and ended --- and no cell masks. To simulate a sample *and* have
+cell-level truth, generate a clean one and plant in it:
+
+```{r simulate-then-contaminate}
+sim <- cier_simulate(n = 200, items = items, prevalence = 0, seed = 8)
+planted2 <- cier_contaminate(sim$responses, items, prevalence = 0.1,
+                             mechanism = "straightline", seed = 9)
+sum(planted2$truth$changed)
+```
+
+If you simulate a randomised presentation, pass that order to both calls (`order =`): the
+careless run is planted in the sequence, and the indices that read the sequence score it.
+
+Both are for evaluating a method, not for validating it: simulated carelessness is more
+stylized than the real thing, and an accuracy claim needs labelled data.
 
 ## What the whole battery costs on a clean sample
 

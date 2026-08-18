@@ -166,6 +166,27 @@ test_that("a record holding several rules per column needs one named", {
   expect_match(conditionMessage(typo), "no rule called")
 })
 
+test_that("a rule with no row names the cause, not a resolution that never ran", {
+  # Three ways a chosen rule can be missing from a column, and they are different repairs.
+  # "It resolved no cutoff" sends the reader to the scores, where nothing is wrong.
+  admissibility <- function(scores, selector) {
+    cuts <- suppressWarnings(cier_find_cutoff(scores))
+    err <- expect_error(cier_flag(scores, cuts, selector = selector),
+                        class = "cier_error_input")
+    cier_condition_data(err)$reason
+  }
+  # One upper-tail index to carry the rule, beside a two-sided one and a lower-tail one.
+  mixed <- fl_scores(120L, methods = c("cier_longstring", "cier_irv", "cier_ht",
+                                       "cier_lazr"))
+  curve <- admissibility(mixed, "chord")
+  # A two-sided index admits only the rules with a two-sided form, and a one-tailed rule
+  # cannot cut the other tail -- Ht flags the lower one.
+  expect_match(curve, "both tails", all = FALSE)
+  expect_match(curve, "cuts an upper tail", all = FALSE)
+  # And a published fraction of the item count is registered by the index that owns it.
+  expect_match(admissibility(mixed, "fixed"), "only its own index carries", all = FALSE)
+})
+
 # ---- the collapse ------------------------------------------------------------
 
 test_that("correlated indices fuse into one component, per scoring unit", {
@@ -387,6 +408,19 @@ test_that("print renders the locked cli output, with and without a rule", {
   expect_snapshot(print(cier_flag(scores, cuts)))
   expect_snapshot(print(cier_flag(scores, cuts, kappa = 2)))
   expect_snapshot(print(cier_flag(scores, cuts, rule = "joint")))
+})
+
+test_that("summary gives the per-fence counts and the vote distribution", {
+  skip_on_cran()
+  scores <- fl_scores(60L)
+  flags <- cier_flag(scores, fl_cuts(scores), kappa = 2)
+  expect_snapshot(summary(flags))
+  # The two-sided index contributes two fences and one component, and the counts a kappa
+  # is chosen from are over components rather than over fences.
+  expect_identical(nrow(flags$columns), 5L)
+  out <- utils::capture.output(summary(flags))
+  expect_true(any(grepl("cier_irv                 lower", out, fixed = TRUE)))
+  expect_true(any(grepl("0: ", out, fixed = TRUE)))
 })
 
 test_that("flagging is invariant to where a respondent sits", {

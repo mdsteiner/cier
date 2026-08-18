@@ -9,10 +9,19 @@
 # verb's arguments (`seed`, `seconds`, `page_seconds`, `items_per_page`).
 
 score_of <- function(method, responses, items = NULL, control = list(), ...) {
-  out <- cier_score(
-    responses, items, methods = method,
-    control = if (length(control)) stats::setNames(list(control), method) else list(),
-    ...
+  # The items-frame demotion warning is muffled here and nowhere else. This wrapper exists
+  # to exercise ONE index's kernel, and several of those tests deliberately hand in a
+  # malformed frame to prove the index raises a typed error -- where cier_prepare()'s notice
+  # that it demoted the frame is a true statement about a fixture rather than the thing under
+  # test. Muffling it keeps the suite's warning count meaningful; the warning itself is
+  # asserted directly in test-cier-prepare.R, which is the module that owns it.
+  out <- withCallingHandlers(
+    cier_score(
+      responses, items, methods = method,
+      control = if (length(control)) stats::setNames(list(control), method) else list(),
+      ...
+    ),
+    cier_warning_items_unusable = function(w) invokeRestart("muffleWarning")
   )
   list(value = unname(out$value[, 1L]), reason = unname(out$reason[, 1L]),
        certified = unname(out$certified[, 1L]),

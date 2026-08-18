@@ -333,6 +333,36 @@ personfit_null_scores <- function(z, ncat, score, perfect = "allowed", nreps = 1
   pfs
 }
 
+# The reference distribution the `mc_null` selector cuts against, as a scoring-side
+# DIAGNOSTIC rather than a cutoff. `NULL` when the caller asked for none, or when the index
+# abstained wholesale and there is no scored block to fit a null to.
+#
+# WHY THE NULL TRAVELS ON THE SCORE RECORD AND THE CUTOFF DOES NOT. `mc_null` is the one
+# selector whose input is neither the scores nor anything the user holds: it is a sample of
+# the same index scored on simulated careful respondents, and only the owning index can
+# simulate it -- it needs the scored block, the category counts, and the perfect-vector rule,
+# none of which a score record carries and the last of which differs between the two
+# person-fit indices. Handing the cutting verb the response block instead would make it
+# re-derive the keyed matrix each index scores, and a null fitted to a block that is not
+# exactly the block that was scored is a wrong cutoff that looks right. So the index emits
+# the null where it already has all three, and the selector takes the tail quantile. The
+# record still carries no cutoff: a reference distribution is data, and the same one answers
+# at any `alpha` the caller later names, without re-simulating.
+#
+# IT IS OPT-IN because scoring must not pay for a cutting decision. Generating it is one
+# model fit plus one scoring pass over `null_reps` simulated rows -- measured at 17-37 ms,
+# which is 0.2x to 1.6x the cost of scoring the sample itself, so a battery looping over
+# arms would double its person-fit time for a cutoff it may never resolve.
+personfit_null_diagnostic <- function(res, null_reps, seed, perfect, score) {
+  if (null_reps < 1L || is.null(res$z)) {
+    return(NULL)
+  }
+  with_local_seed(seed, function() {
+    personfit_null_scores(res$z, res$ncat, score = score, perfect = perfect,
+                          nreps = null_reps)
+  })
+}
+
 # Compose the null generator and the general mc_null selector into one cutoff value.
 # `tail` is the flag direction and `level` the selector's nominal. Returns NA_real_ (a
 # clean abstention, which the caller names) when the null is too degenerate to score.

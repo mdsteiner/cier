@@ -40,11 +40,15 @@ Any of these -- and the \code{order} column on \code{items} -- may declare the a
 sequence length as an \code{admin_length} attribute. Declare it whenever slots after your
 last recorded position were administered: without it the length is inferred from the
 largest position recorded, which is a lower bound rather than the length.
+A data frame of positions -- one column per item, as a platform exports them -- is
+read as the positions it holds.
 A list either carries \code{position} (with an optional \code{length}, the same declaration) or
 builds an order from \code{rule}: \code{"columns"}, \code{"blocked"}, \code{"rotate"} or
-\code{"permute"}, with \code{per = "sample"} or \code{"respondent"}, an optional \code{blocks} grouping
-permuted inside, and an optional \code{seed}. Declaring anything alongside an \code{order} column
-is a contradiction, and a typed error.}
+\code{"permute"}, with an optional \code{blocks} grouping permuted inside and an optional \code{seed}.
+\code{per = "sample"} or \code{"respondent"} says whether the sample shares one draw or each
+respondent gets their own, and only \code{"permute"} draws -- asking the deterministic rules
+for a per-respondent layout is a typed error rather than one layout for everybody.
+Declaring anything alongside an \code{order} column is a contradiction, and a typed error.}
 
 \item{scores}{Optional scores, which decide the cells the structural rules read the
 scores for (see \emph{Details}). Either a \code{cier_scores} from \code{\link[=cier_score]{cier_score()}} -- which is

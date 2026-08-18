@@ -197,6 +197,26 @@ mahalanobis_max <- function(n) {
   (n - 1)^2 / n
 }
 
+# Why a method that registers a bound produced none here, or NULL where saying so would be
+# noise. One sentence per registered index, because each declines for its own reason and
+# "unavailable" would say nothing actionable.
+#
+# ONLY MAHALANOBIS EARNS A SENTENCE, and the others earn silence for a reason rather than by
+# omission. LongString and IRV withhold their bound exactly when NOBODY WAS SCORED -- no run
+# was observed, or no row answered two items -- and the evaluated-nobody veto already
+# withdraws every cut on such a column with a more specific reason. Reporting a missing
+# range there would add a second line about the same empty column, and this line only works
+# if it stays rare enough to read. Mahalanobis is the case where the column IS scored and
+# the check silently stops running.
+attainable_withheld_reason <- function(method) {
+  switch(
+    method,
+    cier_mahalanobis = paste("the block has missing responses, so the covariance is",
+                             "estimated pairwise and the closed-form ceiling does not hold"),
+    NULL
+  )
+}
+
 # ---- the veto ----------------------------------------------------------------
 
 # Whether the cutoff lies inside the range the statistic can reach. Strictly a question

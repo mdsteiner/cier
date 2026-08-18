@@ -248,10 +248,14 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' survives.
 #'
 #' **One call is one replicate.** Loop over `replicate` yourself, scoring and summarising
-#' each replicate before discarding its matrices. `replicate` enters the careless count --
+#' each replicate before discarding its matrices. `replicate` does two things, and both
+#' matter to a Monte-Carlo loop. It keys every draw stream, so holding `seed` fixed and
+#' advancing `replicate` gives a genuinely new draw -- new careless respondents, new onsets,
+#' new values -- rather than the same one again. And it enters the careless count --
 #' `floor(t*n*p) - floor((t-1)*n*p)` rather than a fixed rounding -- so realised prevalence
 #' converges to `prevalence` across replicates instead of rounding the same way every time.
-#' A call at a given `seed` and `replicate` reproduces bytewise.
+#' A call at a given `seed` and `replicate` reproduces bytewise, in any order, so a
+#' parallelised or resumed loop cannot drift.
 #'
 #' @param responses Clean responses: a numeric matrix or data frame, one row per respondent,
 #'   one column per item. Returned untouched in the truth container as the baseline.
@@ -269,7 +273,8 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' @param extent One or both of `"full"` (every cell of a selected respondent) and
 #'   `"sustained"` (a drawn onset to the end of the presented sequence).
 #' @param order The administration order the careless run is planted in: `NULL` (default,
-#'   the stored column order), one position per item as a vector or an `n x k` matrix, a
+#'   the stored column order), one position per item as a vector, an `n x k` matrix or a
+#'   data frame of position columns, a
 #'   list spec such as `list(rule = "blocked")`, or a `cier_data` whose order is reused. To
 #'   cross layouts, pass a named list of such arguments -- `list(blocked = list(rule =
 #'   "blocked"), rotate = list(rule = "rotate"))`. A list carrying any of the order settings
@@ -305,6 +310,9 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   *nobody* records is a different gap -- it shortens the run for everyone equally, and
 #'   shows up in the realised extent rather than being refused.
 #' @param replicate Positive whole number (default 1): which replicate this call produces.
+#'   It keys every draw stream, so a loop that holds `seed` fixed and advances `replicate`
+#'   draws a new careless set, new onsets and new values each time. It also sets the
+#'   cumulative careless count -- see *One call is one replicate*.
 #' @param max_arms Positive whole number (default 16): the arm count above which a crossed
 #'   call is refused.
 #' @param seed Optional single whole number. Seeds the draws locally; the caller's RNG state
@@ -388,8 +396,9 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'                         mechanism = "straightline", extent = "sustained", seed = 1)
 #' out
 #'
-#' # The contaminated data flows straight into the workflow.
-#' scores <- cier_score(out$responses, out$items)
+#' # The contaminated data flows straight into the workflow. The order travels with the
+#' # responses, because the planted run is contiguous in the sequence, not in the columns.
+#' scores <- cier_score(out$responses, out$items, order = out$order)
 #'
 #' # Score the answers against the cells that actually changed.
 #' truth <- out$truth
@@ -431,7 +440,9 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   grid <- contaminate_grid(mechanism, extent, labels)
   contaminate_check_arms(grid, n, k, max_arms, call)
   target <- contaminate_target_count(n, prevalence, replicate)
-  built <- with_local_seed(seed, function() {
+  # The base stream is keyed by the replicate, so the spine -- who is careless and where
+  # their run starts -- moves between replicates like every substream already did.
+  built <- with_local_seed(replicate_stream_seed(seed, replicate), function() {
     orders <- contaminate_orders(specs, labels, items, clean, seed, replicate, call)
     len <- contaminate_check_lengths(orders, call)
     pool <- contaminate_pool(orders, extent, unrecorded_rows, n, call)

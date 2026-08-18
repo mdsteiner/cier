@@ -153,6 +153,40 @@ test_that("the sequence family scores the presented order, and nothing else does
   }
 })
 
+test_that("`order` on the bare-matrix path reaches the sequence family", {
+  # The bare-matrix path exists so a casual caller never meets cier_prepare(). Without an
+  # `order` argument on it, a caller who HAS the order had no way to hand it over short of
+  # preparing -- and the default is the identity, so the sequence family silently measured
+  # runs in the stored column order instead of abstaining or being right. The scores below
+  # must match the prepared route exactly, method for method.
+  x <- sc_small(n = 30L, p = 12L)
+  items <- sc_small_items()
+  mask <- withr::with_seed(11L,
+                           t(vapply(seq_len(30L), function(i) sample.int(12L),
+                                    integer(12L))))
+  prepared <- quiet_score(cier_prepare(x, items, order = mask), seed = 4L)
+  bare <- quiet_score(x, items, order = mask, seed = 4L)
+  expect_identical(bare$value, prepared$value)
+  expect_identical(bare$reason, prepared$reason)
+  # And it is the order that did it: omitting the argument gives the column-order answer,
+  # which differs on exactly the order-sensitive methods.
+  specs <- cier_method_specs()
+  unordered <- quiet_score(x, items, seed = 4L)
+  for (m in intersect(colnames(bare$value), specs$method)) {
+    same <- identical(unordered$value[, m], bare$value[, m])
+    expect_identical(same, !specs$order_sensitive[specs$method == m], info = m)
+  }
+  # "lost" travels too, so the abstention is reachable without preparing.
+  lost <- quiet_score(x, items, order = "lost", seed = 4L)
+  sensitive <- specs$method[specs$order_sensitive]
+  for (m in intersect(colnames(lost$value), sensitive)) {
+    expect_true(all(is.na(lost$value[, m])), info = m)
+  }
+  # A prepared object already carries one, so a second is the mistake it looks like.
+  expect_error(cier_score(cier_prepare(x, items), order = mask),
+               class = "cier_error_input")
+})
+
 test_that("a lost order withdraws the sequence family alone, with its reason", {
   x <- sc_small()
   items <- sc_small_items()
@@ -329,6 +363,37 @@ test_that("structural degeneracy is visible per scale, with its reason", {
   expect_false(anyNA(df$n_items))
 })
 
+test_that("Mahalanobis's dimension floor is recomputed on the scale's own item count", {
+  # The floor is n >= J + 2, and J is the SCORING UNIT's item count. Inherited from the
+  # survey it would refuse facets that comfortably clear their own floor; taken per scale, the
+  # same n scores the short blocks and abstains on the long one. Both halves are asserted,
+  # because a floor that only ever abstains and a floor that never does look identical on a
+  # record that carries just one shape.
+  n <- 13L
+  wide <- data.frame(scale = rep(c("A", "B"), each = 10L), reverse_keyed = FALSE, max = 5L,
+                     stringsAsFactors = FALSE)
+  narrow <- data.frame(scale = rep(c("A", "B", "C", "D"), each = 5L),
+                       reverse_keyed = FALSE, max = 5L, stringsAsFactors = FALSE)
+  responses <- withr::with_seed(9L, matrix(sample.int(5L, n * 20L, TRUE), n, 20L))
+
+  # 10-item scales at n = 13: n - 1 = 12 > 10, so they clear it.
+  ten <- quiet_score(responses, wide, by = "scale", methods = "cier_mahalanobis")
+  expect_false(anyNA(ten$value))
+
+  # The same n at survey level does NOT clear it (n - 1 = 12 <= 20), so the survey verdict
+  # would have withdrawn every scale had it been inherited.
+  survey <- quiet_score(responses, wide, methods = "cier_mahalanobis")
+  expect_true(all(is.na(survey$value)))
+  expect_match(survey$reason[[1L]], "underdetermined")
+
+  # And the floor genuinely binds per scale where the scale is long enough to trip it:
+  # 5-item facets at n = 6 have n - 1 = 5 <= 5.
+  tight <- quiet_score(withr::with_seed(9L, matrix(sample.int(5L, 6L * 20L, TRUE), 6L, 20L)),
+                       narrow, by = "scale", methods = "cier_mahalanobis")
+  expect_true(all(is.na(tight$value)))
+  expect_match(tight$reason[[1L]], "6 respondents for 5 items")
+})
+
 test_that("Ht abstains below three items instead of a two-item covariance ratio", {
   # At J = 2 every other panel member has already withdrawn, so an Ht value would be the
   # only number on the scale's record -- and it is a ratio over the single item pair, with
@@ -367,34 +432,42 @@ test_that("classical Mahalanobis carries its ceiling and realised n/J on every c
             min(vapply(out$diagnostics, function(d) d$usable_range, numeric(1L))))
 })
 
-test_that("Mahalanobis abstains cleanly below the floor, and saturates exactly at it", {
+test_that("Mahalanobis abstains at and below the dimension floor, and scores above it", {
   # n / J near and below 1 is a real archived shape -- one instrument administers 458
-  # items to a clean pool of 342 -- and the covariance is then singular. That must be an
-  # abstention with a reason, never an error and never a number.
+  # items to a clean pool of 342. That must be an abstention with a reason, never an error
+  # and never a number.
   x <- withr::with_seed(2L, matrix(rnorm(30L * 40L), 30L, 40L))
   out <- suppressWarnings(score_of("cier_mahalanobis", x))
   expect_true(all(is.na(out$value)))
-  expect_identical(out$reason[[1L]], "the covariance matrix is singular")
+  expect_match(out$reason[[1L]], "underdetermined")
   expect_identical(out$diagnostics$max_observed, NA_real_)
 
-  # The boundary, measured rather than assumed. The sample covariance has rank
-  # min(n - 1, J), so n <= J is singular and n = J + 1 is the first invertible size --
-  # and there every respondent sits on the (n-1)^2/n ceiling, to floating-point noise. The
-  # score exists and separates nobody, so no abstention and no eligibility rule catches
-  # it: the MAD is 1e-14 rather than 0, which is not a degenerate scale. What makes it
-  # visible is the reported ceiling, whose usable range is exactly 1x there -- which is
-  # the whole reason the ceiling is reported beside every value.
+  # THE BOUNDARY IS n = J + 1, AND IT IS THE ONE THAT HAD TO BE CAUGHT DELIBERATELY. The
+  # sample covariance has rank min(n - 1, J), so n <= J is singular -- but n = J + 1 is the
+  # first INVERTIBLE size, and there the algebra pins every respondent to the (n-1)^2/n
+  # ceiling. That column is a constant at its own maximum: it separates nobody while reading
+  # as every respondent being maximally aberrant, its MAD is 1e-14 rather than 0 so R-SCALE
+  # passes it, and solve() succeeds so no covariance guard sees it. Reporting the ceiling
+  # beside it (usable_range exactly 1x) makes it *findable* by a reader who checks, which is
+  # not the same as not answering -- so the floor is now n >= J + 2 and the boundary
+  # abstains with the requirement in its reason.
   expect_true(all(is.na(suppressWarnings(
     score_of("cier_mahalanobis", withr::with_seed(3L, matrix(rnorm(100L), 10L, 10L)))$value
   ))))
-  edge <- score_of("cier_mahalanobis",
-                   withr::with_seed(3L, matrix(rnorm(110L), 11L, 10L)))
-  expect_equal(edge$value, rep(10^2 / 11, 11L))
-  expect_equal(edge$diagnostics$max_observed, edge$diagnostics$max_possible)
-  expect_equal(edge$diagnostics$usable_range, 1)
+  edge <- suppressWarnings(
+    score_of("cier_mahalanobis", withr::with_seed(3L, matrix(rnorm(110L), 11L, 10L)))
+  )
+  expect_true(all(is.na(edge$value)))
+  expect_match(edge$reason[[1L]], "11 respondents for 10 items")
+  expect_match(edge$reason[[1L]], "at least 12")
+  # The ceiling arithmetic the saturation follows from is still pinned, since the abstention
+  # is justified by it: (n-1)^2/n is what every respondent WOULD have scored there.
+  expect_equal(mahalanobis_max(11L), 10^2 / 11)
 
+  # J + 2 is the first scoring size, and it separates.
   wider <- score_of("cier_mahalanobis",
                     withr::with_seed(3L, matrix(rnorm(120L), 12L, 10L)))
+  expect_false(anyNA(wider$value))
   expect_gt(stats::sd(wider$value), 0.1)
   expect_gt(wider$diagnostics$usable_range, 1)
 })
@@ -427,8 +500,14 @@ test_that("the items-to-columns alignment check still bites inside a scale", {
   aligned <- quiet_score(x, items, by = "scale", methods = "cier_gnormed")
   expect_false(anyNA(aligned$value))
   items$item[6L] <- "wrong"
-  expect_error(cier_score(x, items, by = "scale", methods = "cier_gnormed"),
-               class = "cier_error_input")
+  # The demotion notice comes first (cier_prepare() cannot read the frame), the typed error
+  # second (the index that needs it says so). Both, in that order, and neither instead of
+  # the other.
+  expect_warning(
+    expect_error(cier_score(x, items, by = "scale", methods = "cier_gnormed"),
+                 class = "cier_error_input"),
+    class = "cier_warning_items_unusable"
+  )
 })
 
 test_that("a control override for a refused method is an error, not a silent drop", {

@@ -181,6 +181,16 @@ validate_new_cier_scores <- function(value, reason, certified, methods) {
 #'   used only when `x` is a bare matrix. See [cier_prepare()] for the columns each
 #'   method reads. Supplying it alongside a prepared `x` is an error: the prepared object
 #'   already carries one, and the keyed matrix was derived from it.
+#' @param order Optional administration order, used only when `x` is a bare matrix, and
+#'   taking the same shapes as [cier_prepare()]'s `order`: a length-*k* vector, an
+#'   *n* x *k* matrix of per-respondent positions, `"fixed"`, `"lost"`, or a list spec for
+#'   a generated one. **Supply it whenever the respondents did not all see the items in
+#'   column order.** Omitting it is not neutral: a bare matrix defaults to the identity, so
+#'   [cier_longstring], [cier_lazr] and [cier_autocorrelation] measure runs in the stored
+#'   column order rather than the order anyone was shown, and they return numbers rather
+#'   than abstaining. Pass `"lost"` where the order was randomised but never recorded, and
+#'   those three abstain with a reason instead. Supplying it alongside a prepared `x` is an
+#'   error, for the same reason `items` is.
 #' @param methods Character vector of method ids, or `NULL` (default) for every method
 #'   whose data is present -- the response matrix alone, plus the methods whose `items`
 #'   or timing payload you supplied. Naming a method whose payload is absent records an
@@ -238,14 +248,18 @@ validate_new_cier_scores <- function(value, reason, certified, methods) {
 #' by_scale <- suppressWarnings(cier_score(bfi_careless[, 1:44], items, by = "scale"))
 #' by_scale
 #' by_scale$refusals      # the methods with no within-scale form
-cier_score <- function(x, items = NULL, methods = NULL, by = c("survey", "scale"),
-                       control = list(), seed = NULL, seconds = NULL,
-                       page_seconds = NULL, items_per_page = NULL) {
+cier_score <- function(x, items = NULL, order = NULL, methods = NULL,
+                       by = c("survey", "scale"), control = list(), seed = NULL,
+                       seconds = NULL, page_seconds = NULL, items_per_page = NULL) {
   call <- rlang::current_env()
   by <- score_check_by(by, call)
   if (!is.null(seed)) check_int(seed, "seed", call = call)
   payloads <- score_check_payloads(seconds, page_seconds, items_per_page, call)
-  data <- score_resolve_data(x, items, payloads, call)
+  data <- score_resolve_data(x, items, order, payloads, call)
+  # A prepared object carries whatever payload it was prepared with, and this call's own
+  # wins where both name one -- so re-supplying is allowed and overriding is explicit, while
+  # a caller who already gave it to cier_prepare() need not give it twice.
+  payloads <- score_inherit_payloads(payloads, data)
   score_check_payload_rows(payloads, data$design$n, call)
   units <- score_units(data, by, call)
   requested <- score_resolve_methods(methods, data, payloads, call)
@@ -387,23 +401,50 @@ warn_if_resolution_refused <- function(refusals, by, call) {
 # The prepared data behind this call. A bare matrix is prepared here, so a casual caller
 # never needs to know cier_prepare() exists; a prepared object is checked against the
 # inputs it was built from, which is the one failure mode it introduces.
-score_resolve_data <- function(x, items, payloads, call) {
+#
+# `order` REACHES THIS PATH BECAUSE OMITTING IT IS SILENT AND WRONG. A bare matrix with no
+# order resolves to the identity, so the sequence family scores the stored column order --
+# runs nobody experienced on a randomised instrument -- and returns numbers rather than an
+# abstention. A caller who has the order but no reason to meet cier_prepare() could only
+# get it in by preparing, which is exactly the step the bare-matrix path exists to spare
+# them. It is the same argument cier_prepare() takes, in the same position.
+# Fill this call's empty payload slots from the ones the prepared object was built with.
+# Slot by slot rather than all-or-nothing: a caller who prepared with `seconds` and now adds
+# `page_seconds` means both, not the second alone.
+score_inherit_payloads <- function(payloads, data) {
+  stored <- data$payloads
+  if (is.null(stored)) {
+    return(payloads)
+  }
+  for (nm in names(payloads)) {
+    if (is.null(payloads[[nm]])) {
+      payloads[[nm]] <- stored[[nm]]
+    }
+  }
+  payloads
+}
+
+score_resolve_data <- function(x, items, order, payloads, call) {
   if (inherits(x, "cier_data")) {
-    if (!is.null(items)) {
+    for (arg in c("items", "order")) {
+      supplied <- if (identical(arg, "items")) items else order
+      if (is.null(supplied)) next
       cier_abort(
         "cier_error_input",
-        c("{.arg items} cannot be supplied alongside a prepared {.arg x}.",
-          "x" = "{.arg x} already carries an {.field items} frame, and its keyed \\
-                 matrix and feasibility report were derived from that one.",
+        c("{.arg {arg}} cannot be supplied alongside a prepared {.arg x}.",
+          "x" = "{.arg x} already carries an {.field items} frame and an \\
+                 {.field order}, and its keyed matrix, presented matrix and \\
+                 feasibility report were all derived from those -- so a second one \\
+                 here would score a different dataset than the one that was checked.",
           "i" = "Prepare the metadata you mean to use: \\
-                 {.code cier_prepare(responses, items)}."),
-        data = list(arg = "items"), call = call
+                 {.code cier_prepare(responses, items, order = )}."),
+        data = list(arg = arg), call = call
       )
     }
     return(check_cier_data(x, arg = "x", call = call))
   }
   responses <- check_responses(x, arg = "x", call = call)
-  build_cier_data(responses, items, payloads, call, decide_cells = FALSE)
+  build_cier_data(responses, items, payloads, call, decide_cells = FALSE, order = order)
 }
 
 # The methods this call scores, in registry order. `NULL` takes every method whose data is
@@ -748,8 +789,19 @@ score_run <- function(selected, units, data, d, control, payloads, by, refusals)
     # `[i] <-` not `[[i]] <-`: assigning NULL through `[[` DELETES the element and shifts
     # every later column's diagnostics onto the wrong name.
     range <- attainable_range(m, score_index_inputs(inputs[[at_unit[[i]]]], spec))
+    # A METHOD THAT COULD HAVE HAD A RANGE AND DID NOT IS RECORDED AS SUCH. Withholding the
+    # bound is right where it is not exact -- classical MD's closed form does not hold under
+    # the pairwise covariance an incomplete block forces -- but the veto then passes every
+    # cut through, and a fence resolving far past any reachable score reports a healthy
+    # status and flags nobody. That silence is the same wrong answer the veto exists to
+    # catch, so the missing check is named rather than left to be noticed.
+    withheld <- if (is.null(range)) attainable_withheld_reason(m)
     diagnostics[i] <- list(c(out$diagnostics,
-                             if (!is.null(range)) list(attainable = range)))
+                             if (!is.null(range)) {
+                               list(attainable = range)
+                             } else if (!is.null(withheld)) {
+                               list(range_withheld = withheld)
+                             }))
   }
   out <- new_cier_scores(value, reason, certified, methods, diagnostics, by, refusals,
                          score_recovered(data, methods, value, by))

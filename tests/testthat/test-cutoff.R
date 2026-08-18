@@ -698,32 +698,6 @@ test_that("a grid that leaves under three points abstains rather than flagging e
   expect_identical(suppressWarnings(resolve_chord_cutoff(v, "unique"))$cutoff, NA_real_)
 })
 
-# ---- median-relative: the fraction is only a fraction on a positive scale ----
-# resolve_median_cutoff() serves cier_total_time()'s `frac_median` and nothing else, and
-# that wrapper forces its values strictly positive -- so the guard below is unreachable
-# through the only caller, and this kernel test is the only place it is exercised. It is
-# kept because the guard is what stops the resolver being reused on a signed score, where
-# a negative median INVERTS the rule.
-
-test_that("median-relative abstains at a non-positive median (the rule inverts)", {
-  # Measured on a negated person-total vector: at a median of -0.43, frac = 0.5 flagged
-  # 254 of 376 and frac = 0.9 flagged 206 -- a smaller fraction cutting a LARGER tail,
-  # because multiplying a negative median by frac moves the cutoff toward zero. A number
-  # that reads like a speed ratio and orders the opposite way is worse than no cutoff.
-  neg <- c(-0.8, -0.6, -0.5, -0.4, -0.3, -0.2, -0.1)
-  expect_gt(sum(neg <= 0.5 * stats::median(neg)),      # what the unguarded rule did
-            sum(neg <= 0.9 * stats::median(neg)))
-  expect_warning(res <- resolve_median_cutoff(neg, 0.5),
-                 class = "cier_warning_insufficient_items")
-  expect_identical(res, NA_real_)
-  # Zero is the same failure with the sign removed: every `frac` gives the same cutoff.
-  expect_warning(zero <- resolve_median_cutoff(c(-1, 0, 0, 0, 1), 0.5),
-                 class = "cier_warning_insufficient_items")
-  expect_identical(zero, NA_real_)
-  # A positive median is untouched -- the completion-time path cannot reach the guard.
-  expect_identical(resolve_median_cutoff(c(100, 200, 300, 400), 0.5), 125)
-})
-
 # ---- the abstention prose reaches the user intact ---------------------------
 
 test_that("no abstention message carries a stray line-continuation backslash", {
@@ -741,12 +715,13 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   # mc_null at the person-fit bridge that owns it.
   specs <- cier_cutoff_specs()
   inline <- c("percentile", "chord", "mc_null")
-  # Two statuses belong to a MODULE rather than to a selector, and every carrier declares
-  # them without spelling either: the eligibility module owns the support refusal across
-  # every R-SUPPORT carrier, and the attainable-range module owns the out-of-range
-  # withdrawal across every selector at all. Both are checked once, below.
+  # Three statuses belong to a MODULE rather than to a selector, and every carrier declares
+  # them without spelling any: the eligibility module owns the support refusal across every
+  # R-SUPPORT carrier, and the two vetoes in spec_resolve() own the out-of-range withdrawal
+  # and the evaluated-nobody withdrawal across every selector at all. All three are checked
+  # once, below.
   module_owned <- c("insufficient_support_resolution",
-                    "threshold_outside_attainable_range")
+                    "threshold_outside_attainable_range", "no_finite_values")
   own_causes <- vapply(strsplit(specs$abstains, ";", fixed = TRUE),
                        function(s) length(setdiff(s[nzchar(s)], module_owned)) > 0L,
                        logical(1L))
@@ -766,6 +741,9 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   )
   expect_false(grepl("\\", out_of_range$hint, fixed = TRUE))
   expect_false(grepl("\\", out_of_range$reason, fixed = TRUE))
+  unscored <- unscored_abstention_cause()
+  expect_false(grepl("\\", unscored$hint, fixed = TRUE))
+  expect_false(grepl("\\", unscored$reason, fixed = TRUE))
   # One diagnostics list carrying every key any cause function reads.
   diagnostics <- list(n_used = 40L, grid = "unique", n_grid = 3L, alpha = 0.05,
                       m_calib = 10L, m_required = 99L)
@@ -782,4 +760,37 @@ test_that("no abstention message carries a stray line-continuation backslash", {
                    label = paste(method, status))
     }
   }
+})
+
+test_that("a rule that evaluated nobody reports no burden, not a burden of zero", {
+  # THE VALUE-BLIND SELECTORS ARE THE ONES THAT NEEDED THIS. A rule reading the scores has
+  # already abstained on an all-NA column in its own vocabulary; a published threshold, a
+  # literal or a chi-square quantile resolves a perfectly good number, is applied to a column
+  # of NA, and would report zero flagged out of zero scored -- arithmetically the same as
+  # "the threshold cleared everybody". It is not hypothetical: on a `lost` administration
+  # order the whole sequence family is NA, which is the study's own registered arm.
+  items <- data.frame(scale = rep(c("A", "B"), each = 6L), reverse_keyed = FALSE, max = 5L)
+  x <- withr::with_seed(3L, matrix(sample.int(5L, 80L * 12L, TRUE), 80L, 12L))
+  scores <- suppressWarnings(suppressMessages(
+    cier_score(cier_prepare(x, items, order = "lost"),
+               methods = c("cier_longstring", "cier_irv"), seed = 1L)
+  ))
+  expect_true(all(is.na(scores$value[, "cier_longstring"])))
+
+  resolved <- suppressWarnings(cier_find_cutoff(scores))
+  empty <- resolved$cutoffs[resolved$cutoffs$column == "cier_longstring", ]
+  expect_gt(nrow(empty), 0L)
+  expect_true(all(is.na(empty$cutoff)))
+  expect_true(all(is.na(empty$n_flagged)))
+  expect_true(all(is.na(empty$n_tied)))
+  expect_false(any(empty$status == "ok"))
+  # `fixed` reads no scores, so it is the one that would otherwise have resolved.
+  fixed_row <- empty[empty$selector == "fixed", ]
+  expect_identical(fixed_row$status, "no_finite_values")
+  expect_match(fixed_row$reason, "no respondent was scored")
+
+  # The scored column beside it is untouched: this withdraws a cut, it does not disable one.
+  scored_col <- resolved$cutoffs[resolved$cutoffs$column == "cier_irv", ]
+  expect_true(any(scored_col$status == "ok"))
+  expect_false(anyNA(scored_col$n_flagged[scored_col$status == "ok"]))
 })

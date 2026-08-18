@@ -60,6 +60,38 @@ test_that("a recorded order need not be a permutation of 1:k", {
   prepared <- cier_prepare(responses, items, order = wide)
   expect_identical(prepared$order$length, 25L)
   expect_identical(ncol(order_presented(prepared$raw, prepared$order)), 25L)
+  # "partial" is about GAPS IN THE MASK and not about L: every scored column here records
+  # its position, so the record is complete and must not read as an incomplete one. The
+  # slots no column claims are their own line in the report.
+  expect_identical(prepared$order$provenance, "recorded")
+  expect_true(all(prepared$order$coverage$by_row == 20L))
+})
+
+test_that("a frame of positions is read as the positions it holds", {
+  # One column per item is how a platform exports a display order, and it is the first
+  # thing a data preparer has. A frame is a list, so without this it was read as a settings
+  # list and refused for naming unknown order settings.
+  responses <- ord_responses()
+  colnames(responses) <- paste0("i", seq_len(20L))
+  items <- ord_items()
+  mask <- matrix(rep(rev(seq_len(20L)), each = 40L), 40L, 20L)
+  frame <- as.data.frame(mask)
+  # A frame is always named, and an export's own variable names identify no response column
+  # -- so a full-width frame binds positionally, as the same numbers in a matrix do.
+  expect_identical(cier_prepare(responses, items, order = frame)$order,
+                   cier_prepare(responses, items, order = mask)$order)
+  # Names that DO identify response columns are matched instead.
+  named <- stats::setNames(frame[, 1:12], paste0("i", seq_len(12L)))
+  expect_identical(cier_prepare(responses, items, order = named)$order$provenance,
+                   "joined")
+  # A column that is not a position is named, since "positions must be whole numbers"
+  # cannot say which of twenty columns carried the identifier.
+  strays <- frame
+  strays$respondent_id <- paste0("r", seq_len(40L))
+  err <- tryCatch(cier_prepare(responses, items, order = strays),
+                  cier_error_input = function(e) e)
+  expect_s3_class(err, "cier_error_input")
+  expect_identical(cier_condition_data(err)$observed, "respondent_id")
 })
 
 test_that("an order that records nothing is a typed error, not a lost one", {
@@ -601,6 +633,25 @@ test_that("a generated order is validated, seeded locally and reported by per", 
                         order = list(rule = "permute", per = "respondent", seed = 1L))
   expect_identical(again$order$position, each$order$position)
   expect_identical(.Random.seed, before)
+})
+
+test_that("a deterministic rule refuses a per-respondent request", {
+  # The expensive silence: a caller who believes each respondent saw their own sequence,
+  # and a layout factor whose arms are all one layout. Only "permute" draws, so only
+  # "permute" has anything for `per` to decide.
+  responses <- ord_responses()
+  items <- ord_items()
+  for (rule in c("columns", "blocked", "rotate")) {
+    err <- tryCatch(cier_prepare(responses, items,
+                                 order = list(rule = rule, per = "respondent")),
+                    cier_error_input = function(e) e)
+    expect_s3_class(err, "cier_error_input")
+    expect_identical(cier_condition_data(err)$observed, rule)
+  }
+  # `per = "sample"` is what those rules do, so it is not refused.
+  expect_s3_class(cier_prepare(responses, items,
+                               order = list(rule = "blocked", per = "sample")),
+                  "cier_data")
 })
 
 test_that("a generated identity order is the fixed state, and draws nothing", {

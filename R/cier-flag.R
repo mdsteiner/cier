@@ -113,15 +113,17 @@ resolve_flag_rows <- function(cutoffs, selector, call) {
     }
     missing <- setdiff(unique(rows$column), rows$column[rows$selector == selector])
     if (length(missing) > 0L) {
+      causes <- flag_missing_causes(cutoffs, selector, missing)
       cier_abort(
         "cier_error_input",
-        c("{.val {selector}} resolved no cutoff on {.val {missing}}.",
+        c("{.val {selector}} carries no cutoff on {.val {missing}}.",
+          "i" = "Cause{?s}: {.val {unique(causes)}}.",
           "i" = "Every score column has to be flagged by the same rule, or the \\
                  components a verdict counts over would not be the ones the record \\
                  describes.",
           "i" = "Cut those columns with a rule they admit, or flag the columns this \\
                  rule covers on their own."),
-        data = list(arg = "selector", observed = missing), call = call
+        data = list(arg = "selector", observed = missing, reason = causes), call = call
       )
     }
     return(rows[rows$selector == selector, , drop = FALSE])
@@ -142,6 +144,41 @@ resolve_flag_rows <- function(cutoffs, selector, call) {
     )
   }
   rows
+}
+
+# Why a chosen rule has no row on a score column. NOT "it resolved no cutoff": a rule that
+# looked at these scores and declined leaves a row carrying its own reason, so a column with
+# no row at all was never cut here -- either the rule is not admissible on that index (a
+# two-sided index admits only the rules with a two-sided form, a one-tailed rule cuts one
+# tail, and three rules read data only their own index has), or it was admissible and this
+# call could not supply its input, which the cutoff record already logged as a refusal.
+# Naming the resolution as the failure sends a reader to the scores, where nothing is wrong.
+flag_missing_causes <- function(cutoffs, selector, missing) {
+  spec_row <- cier_cutoff_spec_row(selector)
+  vapply(missing, function(column) {
+    refusals <- cutoffs$refusals
+    refused <- refusals$reason[refusals$column == column &
+                                 refusals$selector == selector]
+    if (length(refused) > 0L) {
+      return(refused[[1L]])
+    }
+    method <- cutoffs$cutoffs$method[[match(column, cutoffs$cutoffs$column)]]
+    if (is.na(method)) {
+      return("the rule resolved no cutoff there")
+    }
+    row <- cier_method_spec(method)
+    if (identical(row$flag_direction, "both") && !spec_row$two_sided) {
+      "the index is suspicious in both tails and this rule has no two-sided form"
+    } else if (!is.na(spec_row$direction) &&
+                 !identical(spec_row$direction, row$flag_direction)) {
+      sprintf("this rule cuts an %s tail and the index flags the %s one",
+              spec_row$direction, row$flag_direction)
+    } else if (!selector %in% index_cutoff_methods(row)) {
+      "this rule needs data only its own index carries"
+    } else {
+      "the rule resolved no cutoff there"
+    }
+  }, character(1L), USE.NAMES = FALSE)
 }
 
 # ---- flagging ----------------------------------------------------------------
@@ -420,7 +457,9 @@ component_table <- function(votes, columns) {
 #' it, the three-valued `votes` matrix over components, a `components` frame, an `evidence`
 #' frame (per respondent: `n_components`, `n_positive`, `n_unresolved`, `n_resolved`, and
 #' -- once a rule was named -- `verdict` and `status`), and the rule that was applied. Use
-#' [cier_flagged_cases()] for the respondents it flagged.
+#' [cier_flagged_cases()] for the respondents it flagged, `summary()` for what each fence
+#' cut and how many components flagged each respondent, and `as.data.frame()` for the long
+#' form.
 #'
 #' @family orchestration
 #' @seealso [cier_find_cutoff()], which resolves the cutoffs this applies.
@@ -624,6 +663,54 @@ flags_rule_line <- function(x) {
           format_share_pct(x$share))
 }
 
+# One line per fence -- the cut it applied and what that one cut did. At scale resolution
+# it collapses to one line per (method, tail) with the range over that method's scales,
+# because a forty-scale battery is hundreds of fences and a line apiece is not a report.
+flags_fence_lines <- function(x) {
+  cols <- x$columns
+  two_tailed <- length(unique(cols$direction)) > 1L
+  tail_label <- function(rows) if (two_tailed) sprintf("%-6s", rows$direction) else ""
+  if (identical(x$by, "scale")) {
+    keys <- unique(cols[, c("method", "direction")])
+    return(vapply(seq_len(nrow(keys)), function(j) {
+      at <- cols[cols$method == keys$method[[j]] &
+                   cols$direction == keys$direction[[j]], , drop = FALSE]
+      cut <- at[!is.na(at$cutoff), , drop = FALSE]
+      label <- sprintf("%-24s %s", keys$method[[j]], tail_label(keys[j, , drop = FALSE]))
+      # A scale where the rule resolved nothing has no burden, so it is counted out of
+      # the total rather than reported as a zero somebody was cleared by.
+      if (nrow(cut) == 0L) {
+        return(sprintf("%s cut on none of %d scales", label, nrow(at)))
+      }
+      sprintf("%s cut on %d / %d scales   flagged %d to %d per scale", label, nrow(cut),
+              nrow(at), min(cut$n_flagged), max(cut$n_flagged))
+    }, character(1L), USE.NAMES = FALSE))
+  }
+  sprintf("%-24s %s cut %-10s flagged %d, cleared %d, not evaluated %d", cols$column,
+          tail_label(cols), vapply(cols$cutoff, format_cutoff, character(1L)),
+          cols$n_flagged, cols$n_cleared, cols$n_unevaluated)
+}
+
+# How many components flagged each respondent: the distribution a `kappa` is chosen from,
+# which neither the per-fence counts nor a single verdict shows. A respondent's count can
+# only RISE where a component could not be evaluated, so the unresolved mass is said beside
+# it rather than left for the reader to infer from the undetermined verdicts.
+flags_vote_lines <- function(x) {
+  m <- ncol(x$votes)
+  counts <- tabulate(x$evidence$n_positive + 1L, nbins = m + 1L)
+  share <- function(k) format_share_pct(if (x$n == 0L) 0 else k / x$n)
+  body <- sprintf("%d: %d (%s)", seq_len(m + 1L) - 1L, counts,
+                  vapply(counts, share, character(1L)))
+  unresolved <- sum(x$evidence$n_unresolved > 0L)
+  c(design_wrap(paste(body, collapse = " | "), indent = 2L, exdent = 4L),
+    if (unresolved > 0L) {
+      design_wrap(sprintf(paste("%d respondent%s had an unresolved component, so their",
+                                "count is a floor rather than a total."),
+                          unresolved, if (unresolved == 1L) "" else "s"),
+                  indent = 2L, exdent = 4L)
+    })
+}
+
 #' Print a cier flags record
 #'
 #' @param x A `cier_flags` object, as returned by [cier_flag()].
@@ -649,6 +736,48 @@ print.cier_flags <- function(x, ...) {
     if (!empty) {
       cli::cli_text("What each component contributed ({.code $votes}):")
       verbatim_lines(flags_component_lines(x))
+    }
+    cli::cli_alert_info("A flag is a review decision, not a diagnosis, and this says \\
+                        nothing about what removing these respondents would do to an \\
+                        estimate.")
+  })
+  cat(lines, sep = "\n")
+  cat("\n")
+  invisible(x)
+}
+
+#' Summarise a cier flags record
+#'
+#' A fuller view than [print()][print.cier_flags]: what each individual fence cut and
+#' flagged, and how many components flagged each respondent -- the distribution a `kappa`
+#' is chosen from. `print()` gives one line per component and the verdict a named rule
+#' produced.
+#'
+#' @param object A `cier_flags` object, as returned by [cier_flag()].
+#' @param ... Ignored.
+#' @return `object`, invisibly.
+#' @export
+summary.cier_flags <- function(object, ...) {
+  x <- object
+  empty <- ncol(x$flag) == 0L
+  lines <- cli::cli_format_method({
+    cli::cli_rule(left = "cier flags (summary)")
+    if (empty) {
+      cli::cli_text("No score column carries a cutoff, so nothing was flagged. \\
+                     {x$n} respondent{?s} in.")
+    } else {
+      cli::cli_text("{nrow(x$columns)} fence{?s} on {ncol(x$flag)} score column{?s} in \\
+                     {ncol(x$votes)} component{?s}, over {x$n} respondent{?s}, cut with \\
+                     {.val {unique(x$columns$selector)}}.")
+      cli::cli_text("What each fence cut and did ({.code $columns}):")
+      verbatim_lines(paste0("  ", flags_fence_lines(x)))
+      cli::cli_text("How many components flagged each respondent \\
+                     ({.code $evidence$n_positive}):")
+      verbatim_lines(flags_vote_lines(x))
+    }
+    verbatim_lines(flags_rule_line(x))
+    if (!is.null(x$rule)) {
+      verbatim_lines(flags_burden_lines(x))
     }
     cli::cli_alert_info("A flag is a review decision, not a diagnosis, and this says \\
                         nothing about what removing these respondents would do to an \\

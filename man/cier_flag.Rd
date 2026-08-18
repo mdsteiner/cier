@@ -44,7 +44,9 @@ per-fence \code{fences} matrix, a \code{columns} frame describing each fence and
 it, the three-valued \code{votes} matrix over components, a \code{components} frame, an \code{evidence}
 frame (per respondent: \code{n_components}, \code{n_positive}, \code{n_unresolved}, \code{n_resolved}, and
 -- once a rule was named -- \code{verdict} and \code{status}), and the rule that was applied. Use
-\code{\link[=cier_flagged_cases]{cier_flagged_cases()}} for the respondents it flagged.
+\code{\link[=cier_flagged_cases]{cier_flagged_cases()}} for the respondents it flagged, \code{summary()} for what each fence
+cut and how many components flagged each respondent, and \code{as.data.frame()} for the long
+form.
 }
 \description{
 Applies one chosen cutoff rule to each score, and -- when you name a combination rule

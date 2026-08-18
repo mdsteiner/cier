@@ -374,6 +374,58 @@ test_that("the draw digest is shared across arms of a replicate and moves betwee
                          contamination_truth(later)$digest))
 })
 
+test_that("a replicate at one seed draws a new spine, not the same one relabelled", {
+  # THE DIGEST CANNOT TEST THIS AND MUST NOT BE READ AS IF IT COULD. contaminate_digest()
+  # takes the replicate as an INPUT, so it moves between replicates whether or not a single
+  # draw did -- which is how the base stream came to be the one stream the replicate did not
+  # key. The quantities below are the draws themselves.
+  #
+  # What breaks without this: a Monte-Carlo loop holding `seed` and advancing `replicate`
+  # gets the same careless respondents with the same onsets every time, so every
+  # between-replicate variance it reports is a variance of nothing.
+  spine <- function(t) {
+    truth <- contamination_truth(
+      cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                       mechanism = "random", extent = "sustained", seed = 20,
+                       replicate = t)
+    )
+    list(careless = truth$careless, onset = truth$onset, applied = truth$applied)
+  }
+  drawn <- lapply(1:4, spine)
+  for (field in c("careless", "onset", "applied")) {
+    values <- lapply(drawn, `[[`, field)
+    expect_length(unique(values), length(values))
+  }
+  # The count is cumulative and stays on target, so what moved is WHO and WHERE -- not how
+  # many. A reseed that also changed the count would be a different bug wearing this fix.
+  expect_length(unique(vapply(drawn, function(x) sum(x$careless), numeric(1L))), 1L)
+  # And each replicate is still bytewise reproducible on re-call, in any order.
+  expect_identical(spine(3L), drawn[[3L]])
+  expect_identical(spine(1L), drawn[[1L]])
+})
+
+test_that("a replicate at one seed draws a new simulated dataset", {
+  # The same property on the generating verb, where its absence was starkest: every
+  # replicate returned one identical matrix, so a simulation arm's standard errors were
+  # exactly zero.
+  items <- data.frame(scale = rep(c("E", "A"), each = 4L), max = 5L)
+  drawn <- lapply(1:4, function(t) {
+    sim <- cier_simulate(n = 60L, items = items, prevalence = 0.2,
+                         replicate = t, seed = 11L)
+    list(responses = sim$responses, careless = sim$truth$careless)
+  })
+  expect_length(unique(lapply(drawn, `[[`, "responses")), 4L)
+  expect_length(unique(lapply(drawn, `[[`, "careless")), 4L)
+  expect_identical(
+    local({
+      sim <- cier_simulate(n = 60L, items = items, prevalence = 0.2,
+                           replicate = 2L, seed = 11L)
+      list(responses = sim$responses, careless = sim$truth$careless)
+    }),
+    drawn[[2L]]
+  )
+})
+
 test_that("dropping a mechanism from the cross moves no other arm's draws", {
   three <- quietly(
     contam_matrix(), contam_items(), prevalence = 0.3,

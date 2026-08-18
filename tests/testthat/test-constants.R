@@ -15,16 +15,16 @@ test_that("selector input kinds, rate arguments and abstention statuses are pinn
   # `share`, `alpha` and `frac` name three different quantities and are never
   # interchangeable; the vocabulary is what keeps them apart.
   expect_identical(cier_cutoff_rate_args(), c("share", "alpha", "frac"))
-  # `engine_unavailable` is the one status that is a property of the installation rather
-  # than of the scores: a selector whose Suggests engine is missing declines like any
-  # other cause, and never errors.
+  # `engine_unavailable` and `engine_failed` are the two statuses that are properties of
+  # the engine rather than of the scores: a selector whose Suggests engine is missing, or
+  # whose engine ran and returned no number, declines like any other cause and never errors.
   expect_identical(cier_cutoff_statuses(),
                    c("too_few_scores", "constant_scores", "too_few_grid_points",
                      "no_knee", "zero_scale", "no_finite_values",
-                     "nonpositive_median", "too_few_items", "too_few_complete",
+                     "too_few_items", "too_few_complete",
                      "too_few_varying", "degenerate_null", "no_null",
-                     "engine_unavailable", "no_calibration", "no_gap", "tied_gap",
-                     "insufficient_support_resolution",
+                     "engine_unavailable", "engine_failed", "no_calibration", "no_gap",
+                     "tied_gap", "insufficient_support_resolution",
                      "threshold_outside_attainable_range"))
   # Every status here forces `flagged = NA`. Conformal's `alpha_unattainable` resolves a
   # +/-Inf cutoff that flags nobody, so listing it would make the one non-abstaining

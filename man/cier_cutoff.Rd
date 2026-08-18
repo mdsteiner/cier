@@ -52,8 +52,8 @@ pile up on the cut -- a bounded index with a point mass at its extreme can put a
 large tie group on one side or the other. On the bundled \code{bfi_careless} data a 2.5\%
 budget puts the longest-string cut on the scale maximum (44), where 18 perfect
 straightliners sit exactly: \code{"inclusive"} flags all 18, \code{"strict"} flags nobody at
-all. \code{print()} and \code{summary()} report that tie mass beside the cutoff, so the choice
-is never silent.}
+all. \code{print()} and \code{summary()} of the \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} record both report that tie
+mass beside the cut, so the choice is never silent.}
 
 \item{...}{Further hyperparameters for \code{method}. An argument the chosen method does
 not accept is a typed error, never ignored.
@@ -189,8 +189,12 @@ suspicious tail is both.
 \item \code{"chisq"} -- \link{cier_mahalanobis} only, the one index whose score has a real
 reference distribution.
 \item \code{"mc_null"} -- the person-fit indices (\link{cier_gnormed}, \link{cier_ht}), when the
-flag rate should be a finding about the sample rather than a number you set. Costs
-a simulation; pass the index's \code{seed} to make it reproducible.
+flag rate should be a finding about the sample rather than a number you set. It cuts
+against a reference sample only the owning index can simulate, so \strong{it has to be asked
+for at scoring time}: score with
+\code{control = list(cier_gnormed = list(null_reps = 1000))} and the rule becomes available
+on that column; without it, \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} logs a refusal saying so. Pass
+\code{\link[=cier_find_cutoff]{cier_find_cutoff()}}'s \code{seed} too -- the cutoff is a bagged quantile and resamples.
 \item \code{"chord"} -- an upper-tail index whose sorted scores show a visible break between a
 careful bulk and a careless tail, and you would rather the data placed the cut. On
 a strongly bimodal sample the knee can flag a majority; cier warns when it does.
@@ -269,10 +273,6 @@ the abstention -- a sample that arrived and turned out to carry nothing to calib
 Every rule can also decline where the cutoff it resolved lies outside the range the score
 can reach (below).
 
-A median-relative rule ("faster than half the typical respondent") is not among them:
-it is spelled by \link{cier_total_time}'s own \code{frac_median} argument, since completion
-time is the only score in the package it is defined for.
-
 \strong{A curve rule is under-specified without a grid.} \code{"chord"}, \code{"kneedle"} and
 \code{"max_gap"} all read the shape of the sorted scores, and
 \emph{which} scores they read is
@@ -282,7 +282,8 @@ reading a knee off a plot). These are three different curves, and the same rule 
 a different place on each, so two researchers following the same published recommendation
 -- one passing every score, one passing a plotting grid -- can cut materially different
 shares of the same sample. cier therefore records the grid it actually walked on every index
-it cuts this way; you can read it back with \code{print()} or \code{summary()}. The grid means the
+it cuts this way, in \verb{$cutoffs$grid} and \verb{$cutoffs$n_grid}; \code{summary()} reports it beside
+the rule. The grid means the
 same thing for all three, but it bites differently: for the two knees it decides how
 finely the curve they bend is drawn, and for \code{"max_gap"} whether the spacings measured
 are the sample's or the support's.

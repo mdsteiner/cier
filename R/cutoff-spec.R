@@ -335,8 +335,12 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' - `"chisq"` -- [cier_mahalanobis] only, the one index whose score has a real
 #'   reference distribution.
 #' - `"mc_null"` -- the person-fit indices ([cier_gnormed], [cier_ht]), when the
-#'   flag rate should be a finding about the sample rather than a number you set. Costs
-#'   a simulation; pass the index's `seed` to make it reproducible.
+#'   flag rate should be a finding about the sample rather than a number you set. It cuts
+#'   against a reference sample only the owning index can simulate, so **it has to be asked
+#'   for at scoring time**: score with
+#'   `control = list(cier_gnormed = list(null_reps = 1000))` and the rule becomes available
+#'   on that column; without it, [cier_find_cutoff()] logs a refusal saying so. Pass
+#'   [cier_find_cutoff()]'s `seed` too -- the cutoff is a bagged quantile and resamples.
 #' - `"chord"` -- an upper-tail index whose sorted scores show a visible break between a
 #'   careful bulk and a careless tail, and you would rather the data placed the cut. On
 #'   a strongly bimodal sample the knee can flag a majority; cier warns when it does.
@@ -415,10 +419,6 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' Every rule can also decline where the cutoff it resolved lies outside the range the score
 #' can reach (below).
 #'
-#' A median-relative rule ("faster than half the typical respondent") is not among them:
-#' it is spelled by [cier_total_time]'s own `frac_median` argument, since completion
-#' time is the only score in the package it is defined for.
-#'
 #' **A curve rule is under-specified without a grid.** `"chord"`, `"kneedle"` and
 #' `"max_gap"` all read the shape of the sorted scores, and
 #' *which* scores they read is
@@ -428,7 +428,8 @@ cutoff_spec_tie <- function(row, tie, call) {
 #' a different place on each, so two researchers following the same published recommendation
 #' -- one passing every score, one passing a plotting grid -- can cut materially different
 #' shares of the same sample. cier therefore records the grid it actually walked on every index
-#' it cuts this way; you can read it back with `print()` or `summary()`. The grid means the
+#' it cuts this way, in `$cutoffs$grid` and `$cutoffs$n_grid`; `summary()` reports it beside
+#' the rule. The grid means the
 #' same thing for all three, but it bites differently: for the two knees it decides how
 #' finely the curve they bend is drawn, and for `"max_gap"` whether the spacings measured
 #' are the sample's or the support's.
@@ -628,8 +629,8 @@ cutoff_spec_tie <- function(row, tie, call) {
 #'   large tie group on one side or the other. On the bundled `bfi_careless` data a 2.5%
 #'   budget puts the longest-string cut on the scale maximum (44), where 18 perfect
 #'   straightliners sit exactly: `"inclusive"` flags all 18, `"strict"` flags nobody at
-#'   all. `print()` and `summary()` report that tie mass beside the cutoff, so the choice
-#'   is never silent.
+#'   all. `print()` and `summary()` of the [cier_find_cutoff()] record both report that tie
+#'   mass beside the cut, so the choice is never silent.
 #' @param ... Further hyperparameters for `method`. An argument the chosen method does
 #'   not accept is a typed error, never ignored.
 #'
@@ -864,14 +865,17 @@ cutoff_spec_grid_line <- function(x) {
 }
 
 # How a seeded selector's draw is fixed, for print(); NULL when this spec will draw
-# nothing. Only the Monte-Carlo null draws, and it draws from the OWNING INDEX's stream
-# rather than from anything on the spec -- which is why the sentence sends the reader to
-# the index's `seed`. The switch stays because the registry's `seeded` column is what
-# decides whether this is called at all, and a selector added there needs a sentence here.
+# nothing. Only the Monte-Carlo null draws, and it draws TWICE from two different streams:
+# the index simulates the reference sample under `cier_score()`'s seed, and the selector
+# bags a tail quantile of it under `cier_find_cutoff()`'s. Both have to be fixed, so the
+# sentence names both rather than sending the reader to one. The switch stays because the
+# registry's `seeded` column is what decides whether this is called at all, and a selector
+# added there needs a sentence here.
 cutoff_spec_seed_line <- function(x) {
   switch(
     x$method,
-    mc_null = "Draws random numbers: pass the index's `seed` to fix it.",
+    mc_null = paste("Draws random numbers twice: pass `cier_score()`'s `seed` to fix the",
+                    "simulated null and `cier_find_cutoff()`'s to fix the bagged quantile."),
     # switch must stay exhaustive over the selectors the registry marks seeded.
     cier_abort(
       "cier_error_state",

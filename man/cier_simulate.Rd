@@ -130,9 +130,12 @@ relative selection-weight coefficient}, not a logistic odds ratio -- see
 \code{attr(x, "generator")$selection$point_biserial}.}
 
 \item{replicate}{Positive whole number (default 1): which replicate this call produces.
-It enters the careless count as \code{floor(t*n*p) - floor((t-1)*n*p)}, so looping over it
-makes average realised prevalence converge to \code{prevalence} instead of rounding the same
-way every time.}
+It keys every draw stream, so a Monte-Carlo loop holds \code{seed} fixed and advances
+\code{replicate}: each call then draws a new dataset, and a call at a given \code{seed} and
+\code{replicate} still reproduces bytewise in any order, so a parallelised or resumed loop
+cannot drift. It also enters the careless count as
+\code{floor(t*n*p) - floor((t-1)*n*p)}, so looping over it makes average realised prevalence
+converge to \code{prevalence} instead of rounding the same way every time.}
 
 \item{seed}{Optional single whole number. Seeds the generator locally; the
 result reproduces bytewise.}
@@ -150,7 +153,8 @@ and \verb{$truth} -- one row per respondent with \code{careless}, \code{pattern}
 \strong{presented positions}, which are the column indices under the default order; \code{NA}
 on attentive rows), \code{speeded} (carries careless times -- see \code{prop_speeded}),
 and \code{params} (applied pattern knobs, a list-column: drop or serialize before
-\code{write.csv()}). Generator metadata (loadings, thresholds, residual variances,
+\code{write.csv()}). Generator metadata (the engine that drew the responses in
+\verb{$generator}, plus loadings, thresholds, residual variances,
 resolved timing, failure probabilities, how the careless set was selected, the
 replicate, the seed) is attached as the \code{"generator"} attribute.
 }
@@ -160,8 +164,13 @@ attention checks -- in which a known share of respondents answer carelessly
 with a known pattern, extent, and onset. Attentive responses come from a
 graded response model over the scales in \code{items}; careless rows are overwritten
 on their planted span and answer faster there. The returned object feeds
-\code{\link[=cier_score]{cier_score()}} directly:
-\code{cier_score(x$responses, x$items, seconds = x$seconds, page_seconds = x$page_seconds, items_per_page = x$items_per_page)}, scored against \code{x$truth}. The attention checks in
+\code{\link[=cier_score]{cier_score()}} directly, and \strong{\code{order = x$order} belongs in that call whenever you asked
+for an administration order}:
+\code{cier_score(x$responses, x$items, order = x$order, seconds = x$seconds, page_seconds = x$page_seconds, items_per_page = x$items_per_page)}, scored against
+\code{x$truth}. Dropping \code{order} there is silent and wrong rather than merely incomplete: the
+onset was planted over the sequence the respondents saw, so without it
+\link{cier_longstring}, \link{cier_lazr} and \link{cier_autocorrelation} look for those runs in the
+stored column order and find runs nobody experienced. The attention checks in
 \code{x$checks} are yours to score with your own rule -- most instruments carry several and
 combine them their own way, which no single index can express.
 }
@@ -273,9 +282,19 @@ items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
 sim <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026)
 sim
 
-# Score the planted rows against the truth the generator recorded.
-scores <- cier_score(sim$responses, sim$items, seconds = sim$seconds)
+# Score the planted rows against the truth the generator recorded. Hand the order back
+# with the responses: the onset was planted over the sequence each respondent saw, so
+# the sequence indices need that sequence to find it.
+scores <- cier_score(sim$responses, sim$items, order = sim$order,
+                     seconds = sim$seconds)
 tapply(scores$value[, "cier_longstring"], sim$truth$careless, median)
+
+# Randomise the layout per respondent, and the same call still measures real runs.
+rotated <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026,
+                         order = list(rule = "permute", per = "respondent"))
+rotated_scores <- cier_score(rotated$responses, rotated$items,
+                             order = rotated$order, methods = "cier_longstring")
+tapply(rotated_scores$value[, "cier_longstring"], rotated$truth$careless, median)
 }
 \references{
 Bowling, N. A., Huang, J. L., Brower, C. K., & Bragg, C. B. (2023). The

@@ -29,6 +29,39 @@
 # go on doing so, because a metadata mistake is something to correct rather than an index
 # to leave out; this asks only whether the report can READ the frame, so one is still
 # produced for the matrix-only indices when it cannot.
+# An items frame that cannot be read is DEMOTED, and the demotion is said out loud.
+#
+# Silence here was the sharpest remaining trap. A frame with the wrong row count, item ids
+# that do not match the response columns, or a list-ish object is recorded as `unusable` and
+# the call carries on with no scale map, no keying -- and, because the order column is only
+# read off a usable frame, NO ADMINISTRATION ORDER. A sequence-only scoring call then scores
+# the stored column order and returns numbers, which is the failure the order layer exists to
+# prevent, while a call that also names a metadata-reading index aborts loudly. Same mistake,
+# two outcomes, and the quiet one was the wrong answer.
+#
+# A warning rather than an error, because a matrix-only battery is still scoreable and
+# cier_prepare()'s job is to report feasibility rather than to refuse it.
+warn_if_items_unusable <- function(frame, items, call) {
+  if (!identical(frame$status, "unusable")) {
+    return(invisible(NULL))
+  }
+  had_order <- is.data.frame(items) && !is.null(items[["order"]])
+  cier_warn(
+    "cier_warning_items_unusable",
+    c("The {.arg items} frame cannot be read, so it was not used: {frame$reason}.",
+      "x" = "Scored without a scale map and without keying, so the methods needing \\
+             either abstain.",
+      if (had_order) {
+        c("x" = "Its {.field order} column went with it, so the sequence methods measure \\
+                 the stored COLUMN order rather than the order anyone saw. Pass the order \\
+                 as {.arg order} instead, or fix the frame.")
+      },
+      "i" = "Check {.code x$design$items} after preparing."),
+    data = list(reason = frame$reason, had_order = had_order), call = call
+  )
+  invisible(NULL)
+}
+
 design_items_status <- function(items, k, response_names = NULL) {
   if (is.null(items)) {
     return(list(status = "absent", reason = NA_character_))
@@ -532,12 +565,19 @@ build_cier_data <- function(responses, items, payloads, call, scores = list(),
   order <- resolve_order(order, items, usable && !is.null(items[["order"]]), responses,
                          call)
   design_check_page_order(payloads, order, call)
+  warn_if_items_unusable(frame, items, call)
   scales <- prepare_scale_map(items, usable, k)
   keyed <- prepare_keyed(responses, items, frame)
   design <- design_record(responses, items, frame, scales, order, keyed$reason)
   indices <- design_indices(design, items, payloads)
+  # THE PAYLOAD IS KEPT, NOT ONLY READ. It used to reach the feasibility report and stop
+  # there, so a caller who gave `cier_prepare()` their timings saw both timing methods
+  # reported computable and then got a record without them -- the one place a method was
+  # neither scored nor refused, with `$indices$computable` (the field a script branches on)
+  # saying TRUE. Carried here, the scoring verb finds them and the report cannot promise
+  # what the next call will not deliver.
   parts <- list(raw = responses, keyed = keyed$matrix, items = items, scales = scales,
-                order = order,
+                order = order, payloads = payloads,
                 fingerprint = data_fingerprint(responses, items, order),
                 design = design)
   budgets <- design_budgets(design$n)

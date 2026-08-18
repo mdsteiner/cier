@@ -66,3 +66,26 @@ derive_stream_seed <- function(seed, key) {
   x <- xor32(x, x %/% 8192)
   1 + x %% 2147483647
 }
+
+# The BASE stream for one replicate of a generating call, which every draw that takes no
+# substream of its own comes off.
+#
+# A REPLICATE INDEX IS A STREAM KEY, and it has to be this one as well as the others. The
+# generating verbs already key their orders, their transformation families and their
+# mechanisms on the replicate; what was left on the bare seed is the part neither of those
+# covers -- who becomes careless, where their run starts, and the attentive responses
+# underneath. Holding the seed and advancing only the replicate then returned the same
+# respondents with the same onsets every time, so a Monte-Carlo loop written the way the
+# verbs invite -- arms inside the call, replicates outside it -- reported one draw t times
+# and gave every standard error as zero. Keyed here, `replicate` means what it says and the
+# obvious loop is the correct one.
+#
+# It is the same derivation every other member gets, applied to a member that had been
+# missed rather than a new mechanism: replicate 1 is not special-cased back onto the raw
+# seed, because a member whose stream is the base stream is the asymmetry that hid this.
+replicate_stream_seed <- function(seed, replicate) {
+  if (is.null(seed)) {
+    return(NULL)
+  }
+  derive_stream_seed(seed, paste0("replicate:", as.integer(replicate)))
+}

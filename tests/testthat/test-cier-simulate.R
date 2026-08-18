@@ -367,11 +367,17 @@ test_that("the frozen-seed RNG-stream digest is stable", {
   # for the recorded seed. That is sometimes intended (a deliberate generator
   # change) -- re-record the hash and say so in the hand-off; it must never drift
   # silently.
+  #
+  # Re-recorded once, from a911927b19826e9ede79880757a022e3, when `replicate` became a key
+  # on the base draw stream as well as on the substreams that already carried it. No draw
+  # was added, removed or reordered -- the stage-order test above pins that independently --
+  # so the whole digest moved because the stream it starts from is now
+  # replicate_stream_seed(seed, 1) rather than the bare seed.
   s <- cier_simulate(12L, sim_items_df(rep(c("E", "A"), each = 3L)),
                      prevalence = 0.5, prop_partial = 0.5,
                      prop_temporary = 0.25, n_checks = 2L,
                      seed = 20260612L)
-  expect_identical(sim_digest(s), "a911927b19826e9ede79880757a022e3")
+  expect_identical(sim_digest(s), "1f91b5ecacb73287026eb8472537bf05")
 })
 
 # ---- Marginals / trait threading --------------------------------------------
@@ -400,10 +406,15 @@ test_that("the orchestrator composes the kernels in the documented draw order", 
   # content -> times -> checks -- under one seed and demand the public object
   # bytewise. A reordered, split, or duplicated draw in ANY stage diverges; the
   # frozen digest below then catches cross-version drift on top.
+  #
+  # The reference runs under the REPLICATE'S stream, not the bare seed, because that is the
+  # stream the verb starts from: `replicate` keys every draw stream, so replicate 1 is a
+  # derived substream like any other. Using the bare seed here would pin the wrong stream
+  # and say nothing about stage order.
   it6 <- sim_items_df(rep(c("E", "A"), each = 3L))
   s <- cier_simulate(14L, it6, prevalence = 0.5, prop_partial = 0.5,
                      n_checks = 2L, seed = 314L)
-  ref <- withr::with_seed(314L, {
+  ref <- withr::with_seed(replicate_stream_seed(314L, 1L), {
     it <- check_items_simulate(it6, 6L)
     att <- sim_attentive_with_metadata(14L, it6)
     truth <- sim_build_plan(14L, 6L, 0.5, sim_default_patterns(),
@@ -738,7 +749,9 @@ test_that("generator is validated and defaults to the no-engine route", {
   expect_error(cier_simulate(20L, it10, generator = "lavaan"),
                class = "cier_error_input")
   s <- cier_simulate(20L, it10, seed = 56L)
-  expect_null(attr(s, "generator")$generator)              # the GRM route names no engine
+  # Both routes name themselves, so provenance is readable without inferring the engine
+  # from which metadata fields happen to be absent.
+  expect_identical(attr(s, "generator")$generator, "grm")
 })
 
 test_that("under a layout the fast cells follow the presented run, not the columns", {

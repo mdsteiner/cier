@@ -22,13 +22,19 @@
 # is the registry's `two_sided` column, and what splits a review budget between the tails
 # is the caller that knows there are two.
 #
-# TWO VETOES WRAP EVERY CUT, both applied AFTER a resolver that resolved, because a
+# THREE VETOES WRAP EVERY CUT, all applied AFTER a resolver that resolved, because a
 # selector's own abstention is the more specific advice and there is nothing to veto until
 # a number exists. support_vetoed_resolver() withdraws a shape rule on a support too coarse
 # to carry it; range_vetoed_resolver() withdraws any cut that landed where the statistic
-# cannot go (R/attainable-range.R). The second is the one the abstention doctrine could not
-# reach on its own: those flags were FALSE rather than NA, so a rule nobody could have
-# tripped read as a rule that cleared everybody.
+# cannot go (R/attainable-range.R); unscored_vetoed_resolver() withdraws any cut over a
+# column on which no respondent was scored.
+#
+# THE LAST TWO ARE THE ONES THE ABSTENTION DOCTRINE COULD NOT REACH ON ITS OWN, and they
+# fail the same way: the flags were already NA, but the reported BURDEN was 0, so a rule
+# nobody could have tripped read as a rule that cleared everybody. They are composed in
+# spec_resolve() rather than inside any selector, so a selector added later inherits both --
+# which is also why their statuses belong to the module and are spelled by no selector's
+# cause function (unscored_abstention_cause, attainable_abstention_cause).
 #
 # PAYLOAD CONTRACT -- every cier_warning_insufficient_items raised anywhere in the package
 # (here, the person-fit null resolvers, warn_no_pairs) must carry `reason`: a short lower-
@@ -122,47 +128,6 @@ resolve_percentile_cutoff <- function(values, direction, share, call) {
     )
   }
   cutoff
-}
-
-# Median-relative cutoff: flag respondents below `frac` of the sample median (Leiner
-# 2019 Relative Speed Index; Greszki et al. 2015). Drops non-finite values, then two
-# guards abstain.
-resolve_median_cutoff <- function(value, frac, call = rlang::caller_env()) {
-  finite <- value[is.finite(value)]
-  if (length(finite) == 0L) {
-    cier_warn(
-      "cier_warning_insufficient_items",
-      c("Cannot resolve a median-relative cutoff: no finite values remain.",
-        "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}."),
-      data = list(reason = "no finite values remain", status = "no_finite_values",
-                  n_used = 0L), call = call
-    )
-    return(NA_real_)
-  }
-  med <- stats::median(finite)
-  # "Below `frac` of the median" is only a fraction of the median on a positive scale.
-  # At a negative median, multiplying by frac moves the cutoff TOWARD zero, so a
-  # SMALLER frac cuts a BIGGER tail -- measured on a signed consistency score, frac 0.5
-  # flagged 254 of 376 where frac 0.9 flagged 206. At a zero median every frac gives the
-  # same cutoff. Both are inverted rather than merely lenient, so abstain rather than
-  # return a number that reads like a speed ratio. (Inert on completion time, whose
-  # values the wrapper already forces strictly positive.)
-  if (med <= 0) {
-    cier_warn(
-      "cier_warning_insufficient_items",
-      c("Cannot resolve a median-relative cutoff: the sample median is \\
-         {.val {med}}.",
-        "i" = "A fraction of the median only orders scores on a positive scale; at a \\
-               median of zero or below, a smaller {.arg frac} cuts a larger tail.",
-        "i" = "Returning {.val NA} as the cutoff; every flag is {.val NA}. Use a \\
-               {.arg share} tail on a signed score."),
-      data = list(reason = "the sample median is not positive",
-                  status = "nonpositive_median", n_used = length(finite),
-                  median = med), call = call
-    )
-    return(NA_real_)
-  }
-  frac * med
 }
 
 # Whether an optional scalar knob was left unset: NULL (a direct internal call, or a field
@@ -468,6 +433,48 @@ range_vetoed_resolver <- function(resolve, range, spec_row, direction, call) {
     abstain_record(c(resolved$diagnostics,
                      range_diagnostics(resolved$cutoff, range, direction)))
   }
+}
+
+# Wrap a resolver in the EVALUATED-NOBODY veto: a threshold resolved over a column on which
+# no respondent was scored is withdrawn, because it could not have evaluated anyone.
+#
+# THIS CATCHES THE VALUE-BLIND SELECTORS AND ONLY THEM, WHICH IS WHY IT IS NEEDED. A rule
+# that reads the scores has already abstained on an empty column in its own vocabulary
+# (`too_few_scores`). A rule that reads none -- a published threshold, a literal, a chi-square
+# quantile on the item count -- resolves a perfectly good number, is applied to a column of
+# `NA`, and reports a burden of ZERO out of zero scored. That zero is arithmetically
+# indistinguishable from "the threshold cleared everybody", and it is not hypothetical: on a
+# `lost` administration order the whole sequence family is `NA`, and a published LongString
+# cut-off would report a 0.0 % burden with a healthy status on the study's own registered
+# arm. The flags were already `NA`; it was the reported burden that said otherwise.
+#
+# Composed in one place beside the range veto, so a selector added later inherits it.
+unscored_vetoed_resolver <- function(resolve, values, spec_row, call) {
+  force(resolve)
+  if (any(is.finite(values))) {
+    return(resolve)
+  }
+  function(v) {
+    resolved <- resolve(v)
+    if (is.na(resolved$cutoff)) {
+      return(resolved)                      # the selector already declined, in its own words
+    }
+    warn_selector_abstention(spec_row$method, unscored_abstention_cause(),
+                             "no_finite_values", call)
+    abstain_record(resolved$diagnostics)
+  }
+}
+
+# What the evaluated-nobody veto says. Named rather than built inline, so the message is
+# reachable from a test the way the range veto's is: this status belongs to the MODULE and
+# is spelled by no selector's cause function, which is exactly what makes it easy to leave
+# unchecked.
+unscored_abstention_cause <- function() {
+  list(reason = "no respondent was scored on this column",
+       hint = "The cut-off resolved, but there is nothing here for it to evaluate, so a
+               burden of zero would say the threshold cleared everybody rather than that
+               nobody was assessed.",
+       count = list(n_used = 0L, n_required = 1L))
 }
 
 # What the range veto records beside a withdrawn cut: the bounds it was judged against, why
@@ -790,6 +797,7 @@ spec_resolve <- function(spec, value, spec_row, direction, bridge = NULL, range 
     }, value, spec_row, call)
   }
   vetoed <- range_vetoed_resolver(resolve, range, spec_row, direction, call)
+  vetoed <- unscored_vetoed_resolver(vetoed, value, spec_row, call)
   spec_cutoff_record(vetoed(value), spec, spec_row)
 }
 

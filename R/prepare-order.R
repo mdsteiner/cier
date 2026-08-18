@@ -121,6 +121,12 @@ resolve_order <- function(order, items, has_order_column, responses, call) {
   if (is.character(order)) {
     return(order_declared(order, k, call))
   }
+  # A frame of positions is the shape an export arrives in, and it is a list -- so it is
+  # taken as the positions it holds before the list branch reads it as a settings list and
+  # rejects the item names as unknown settings.
+  if (is.data.frame(order)) {
+    order <- order_from_frame(order, colnames(responses), call)
+  }
   if (is.numeric(order)) {
     return(order_recorded(order_validate(order, responses, order_declared_length(order),
                                          call = call)))
@@ -130,13 +136,42 @@ resolve_order <- function(order, items, has_order_column, responses, call) {
   }
   cier_abort(
     "cier_error_input",
-    c("{.arg order} must be {.code NULL}, {.code \"fixed\"}, {.code \"lost\"}, an \\
-       integer vector or matrix of item positions, or a list carrying a rule.",
+    c("{.arg order} must be {.code NULL}, {.code \"fixed\"}, {.code \"lost\"}, item \\
+       positions as a vector, matrix or data frame, or a list carrying a rule.",
       "x" = "Got {.cls {class(order)}}.",
-      "i" = "A recorded display order arrives as one column per item holding that \\
-             item's position, so {.code as.matrix()} of it is what this takes."),
+      "i" = "A recorded display order is one entry per item, holding the position that \\
+             item was shown at."),
     data = list(arg = "order", observed = class(order)), call = call
   )
+}
+
+# One column of positions per item, as a survey platform exports it. Refused by column
+# rather than by matrix, because the usual mistake is an identifier or a label riding along
+# with the positions, and "positions must be whole numbers" cannot say which column carried
+# one.
+#
+# A FRAME IS ALWAYS NAMED, and its names are usually the export's own variable names rather
+# than the item names. So they are kept only where they identify response columns -- which
+# is what lets a narrow export be matched by name -- and dropped where they identify none,
+# leaving a full-width frame to bind positionally as an unnamed matrix does.
+order_from_frame <- function(order, target, call) {
+  bad <- names(order)[!vapply(order, is.numeric, logical(1L))]
+  if (length(bad) > 0L) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg order} carries {length(bad)} column{?s} that {?is/are} not numeric: \\
+         {.val {utils::head(bad, 5L)}}.",
+        "i" = "An order frame holds one position column per item and nothing else; drop \\
+               the identifier and label columns."),
+      data = list(arg = "order", observed = bad), call = call
+    )
+  }
+  position <- as.matrix(order)
+  if (!any(colnames(position) %in% target)) {
+    colnames(position) <- NULL
+  }
+  attr(position, "admin_length") <- order_declared_length(order)
+  position
 }
 
 # A declared mode: everything the data cannot record for itself, which is the vocabulary
@@ -176,13 +211,18 @@ order_reprepared <- function(order, responses, call) {
 # A validated mask, with the provenance labelled. "joined" is how it arrived rather than how
 # complete it is: an order matched to the response columns by name must not print with the
 # confidence of one recorded for every column.
+#
+# "partial" IS ABOUT GAPS IN THE MASK AND NOT ABOUT L. A sequence longer than the response
+# block is the ordinary case -- items were administered and never exported -- and it leaves
+# every scored column's position recorded, so labelling it partial would report a complete
+# record as an incomplete one. The unclaimed slots are their own line in print().
 order_recorded <- function(validated) {
   position <- validated$position
   k <- if (is.matrix(position)) ncol(position) else length(position)
   coverage <- validated$coverage
   provenance <- if (isTRUE(validated$joined)) {
     "joined"
-  } else if (validated$length == k && all(coverage$by_row == k)) {
+  } else if (all(coverage$by_row == k)) {
     "recorded"
   } else {
     "partial"
@@ -427,6 +467,19 @@ order_from_rule <- function(spec, items, n, k, call) {
   rule <- check_choice(spec$rule, "order$rule", cier_order_rules(), call)
   per <- check_choice(spec$per %||% "sample", "order$per", c("sample", "respondent"),
                       call)
+  # A deterministic rule builds ONE layout, so it cannot honour a per-respondent request.
+  # Accepting it silently is the expensive mistake: the caller believes each respondent saw
+  # their own sequence and every arm of a layout factor is then the same layout.
+  if (identical(per, "respondent") && !identical(rule, "permute")) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg order}'s {.field rule} {.val {rule}} lays out one sequence for the whole \\
+         sample, so it cannot be drawn per respondent.",
+        "i" = "{.code rule = \"permute\"} is the rule that draws, and the one \\
+               {.field per} decides for."),
+      data = list(arg = "order", observed = rule), call = call
+    )
+  }
   if (!is.null(spec$seed)) {
     check_int(spec$seed, "order$seed", call = call)
   }

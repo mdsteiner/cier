@@ -7,6 +7,7 @@
 cier_score(
   x,
   items = NULL,
+  order = NULL,
   methods = NULL,
   by = c("survey", "scale"),
   control = list(),
@@ -25,6 +26,17 @@ data yourself when you want the feasibility report, or an administration order.}
 used only when \code{x} is a bare matrix. See \code{\link[=cier_prepare]{cier_prepare()}} for the columns each
 method reads. Supplying it alongside a prepared \code{x} is an error: the prepared object
 already carries one, and the keyed matrix was derived from it.}
+
+\item{order}{Optional administration order, used only when \code{x} is a bare matrix, and
+taking the same shapes as \code{\link[=cier_prepare]{cier_prepare()}}'s \code{order}: a length-\emph{k} vector, an
+\emph{n} x \emph{k} matrix of per-respondent positions, \code{"fixed"}, \code{"lost"}, or a list spec for
+a generated one. \strong{Supply it whenever the respondents did not all see the items in
+column order.} Omitting it is not neutral: a bare matrix defaults to the identity, so
+\link{cier_longstring}, \link{cier_lazr} and \link{cier_autocorrelation} measure runs in the stored
+column order rather than the order anyone was shown, and they return numbers rather
+than abstaining. Pass \code{"lost"} where the order was randomised but never recorded, and
+those three abstain with a reason instead. Supplying it alongside a prepared \code{x} is an
+error, for the same reason \code{items} is.}
 
 \item{methods}{Character vector of method ids, or \code{NULL} (default) for every method
 whose data is present -- the response matrix alone, plus the methods whose \code{items}

@@ -445,6 +445,32 @@ test_that("print renders the locked cli output", {
   expect_snapshot(print(suppressWarnings(cier_find_cutoff(scores))))
 })
 
+test_that("as.data.frame is the cell frame, and the refusals stay off it", {
+  cuts <- suppressWarnings(cier_find_cutoff(fc_scores(60L)))
+  out <- as.data.frame(cuts)
+  expect_identical(out, `rownames<-`(cuts$cutoffs, NULL))
+  # A refused rule has no cut, no burden and no tail, so it is not a row here -- reading it
+  # as one would make "never asked" and "asked and declined" the same answer.
+  expect_true(nrow(cuts$refusals) > 0L)
+  expect_length(intersect(paste(cuts$refusals$column, cuts$refusals$selector),
+                          paste(out$column, out$selector)), 0L)
+})
+
+test_that("summary reads by rule where print reads by column", {
+  skip_on_cran()
+  scores <- fc_scores(60L)
+  cuts <- suppressWarnings(cier_find_cutoff(scores))
+  expect_snapshot(summary(cuts))
+  # Both realised burdens travel together here as everywhere else on this record, and a
+  # curve rule says which curve it walked -- the same rule lands elsewhere on another grid.
+  # The curve rules abstain at n = 60 for want of support, so the grid line needs the
+  # whole sample.
+  expect_true(any(grepl("flags .*, tied", utils::capture.output(summary(cuts)))))
+  whole <- suppressWarnings(cier_find_cutoff(fc_scores()))
+  expect_true(any(grepl("grid all,", utils::capture.output(summary(whole)),
+                        fixed = TRUE)))
+})
+
 test_that("the scale-resolution block reports one line per rule per tail", {
   # A within-scale call is one row per (scale x rule x tail), and print() gives the range
   # over the scales rather than four hundred lines of a table `$cutoffs` already holds. The

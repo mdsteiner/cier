@@ -193,3 +193,106 @@ test_that("a degenerate null is the index's abstention, not the selector's", {
   )
   expect_identical(cut, NA_real_)
 })
+
+# ---- reachability through the public verbs -----------------------------------
+
+mcn_fixture <- function(null_reps = 0L, n = 200L, p = 20L) {
+  items <- data.frame(scale = rep(c("A", "B", "C", "D"), each = p / 4L),
+                      reverse_keyed = rep(c(FALSE, FALSE, FALSE, TRUE), length.out = p),
+                      max = 5L, stringsAsFactors = FALSE)
+  responses <- withr::with_seed(11L, matrix(sample.int(5L, n * p, TRUE), n, p))
+  control <- if (null_reps > 0L) {
+    list(cier_gnormed = list(null_reps = null_reps),
+         cier_ht = list(null_reps = null_reps))
+  } else {
+    list()
+  }
+  suppressWarnings(suppressMessages(
+    cier_score(responses, items, methods = c("cier_gnormed", "cier_ht"),
+               seed = 1L, control = control)
+  ))
+}
+
+test_that("mc_null is refused with an actionable reason when no null was asked for", {
+  # The refusal is the whole reachability contract: this selector needs a reference sample
+  # only the owning index can simulate, so a record scored without one cannot be cut with it
+  # -- and saying only "unavailable" would leave the caller with nothing to do about it.
+  scores <- mcn_fixture()
+  expect_null(scores$diagnostics$cier_gnormed$null_scores)
+  resolved <- suppressWarnings(cier_find_cutoff(scores))
+  expect_identical(sum(resolved$cutoffs$selector == "mc_null"), 0L)
+  refused <- resolved$refusals[resolved$refusals$selector == "mc_null", ]
+  expect_identical(nrow(refused), 2L)                   # one per person-fit column
+  expect_match(refused$reason[[1L]], "null_reps", fixed = TRUE)
+  # A REFUSAL, not an abstention: no row claims to have looked and declined.
+  expect_false("mc_null" %in% resolved$cutoffs$selector)
+})
+
+test_that("asking for a null makes mc_null resolve for both person-fit indices", {
+  scores <- mcn_fixture(null_reps = 300L)
+  expect_length(scores$diagnostics$cier_gnormed$null_scores, 300L)
+  resolved <- suppressWarnings(cier_find_cutoff(scores, method = "mc_null", seed = 99L))
+  rows <- resolved$cutoffs
+  expect_setequal(rows$column, c("cier_gnormed", "cier_ht"))
+  expect_true(all(rows$status == "ok"))
+  expect_false(anyNA(rows$cutoff))
+  # Each cuts the tail its own index registers, not one shared direction.
+  expect_identical(rows$direction[rows$column == "cier_gnormed"], "upper")
+  expect_identical(rows$direction[rows$column == "cier_ht"], "lower")
+  # Its level is a calibrated alpha, and the promise says so rather than calling it a budget.
+  expect_identical(unique(rows$rate_arg), "alpha")
+  expect_match(rows$promises[[1L]], "CALIBRATED LEVEL", fixed = TRUE)
+  expect_false(any(grepl("review budget", rows$promises, fixed = TRUE)))
+  # And the flags follow from it like any other cut.
+  flags <- suppressWarnings(cier_flag(scores, resolved, selector = "mc_null", kappa = 1L))
+  expect_s3_class(flags, "cier_flags")
+})
+
+test_that("the mc_null cutoff is seeded in the cutting layer, per column", {
+  scores <- mcn_fixture(null_reps = 300L)
+  cut <- function(seed) {
+    suppressWarnings(cier_find_cutoff(scores, method = "mc_null", seed = seed))$cutoffs
+  }
+  first <- cut(7L)
+  expect_identical(cut(7L)$cutoff, first$cutoff)
+  # The bagged quantile is a genuine resample, so a different seed moves it -- which is why
+  # the layer needs a seed at all.
+  expect_false(identical(cut(8L)$cutoff, first$cutoff))
+  # Unseeded it still resolves, and it moves: stated rather than silently reproducible.
+  expect_false(identical(cut(NULL)$cutoff, cut(NULL)$cutoff))
+  # ONE COLUMN'S CUTOFF DOES NOT DEPEND ON WHICH OTHERS WERE ASKED FOR.
+  #
+  # ASSERTED ON THE SECOND COLUMN, WHICH IS THE ONLY ONE THAT CAN FAIL. Dropping a column
+  # shifts every LATER column's position, so a check on cier_gnormed -- column 1 in the
+  # paired call and column 1 alone -- passes under a positional key and proves nothing. That
+  # is how an index-keyed substream survived its own test: cier_ht moved from -0.0308 to
+  # -0.0299 when cier_gnormed was dropped, while the gnormed check stayed green.
+  ht_alone <- suppressWarnings(suppressMessages(
+    cier_score(withr::with_seed(11L, matrix(sample.int(5L, 200L * 20L, TRUE), 200L, 20L)),
+               data.frame(scale = rep(c("A", "B", "C", "D"), each = 5L),
+                          reverse_keyed = rep(c(FALSE, FALSE, FALSE, TRUE), 5L),
+                          max = 5L, stringsAsFactors = FALSE),
+               methods = "cier_ht", seed = 1L,
+               control = list(cier_ht = list(null_reps = 300L)))
+  ))
+  solo <- suppressWarnings(cier_find_cutoff(ht_alone, method = "mc_null", seed = 7L))
+  expect_equal(solo$cutoffs$cutoff, first$cutoff[first$column == "cier_ht"])
+})
+
+test_that("the null travels as data, and the score record still carries no cutoff", {
+  # The record gains a reference DISTRIBUTION, never a threshold: the same null answers at
+  # any alpha the caller later names, and nothing in the record pre-empts that choice.
+  scores <- mcn_fixture(null_reps = 300L)
+  expect_true(is.numeric(scores$diagnostics$cier_gnormed$null_scores))
+  expect_false(any(grepl("cutoff", names(scores), fixed = TRUE)))
+  expect_false(any(grepl("cutoff", names(scores$diagnostics$cier_gnormed), fixed = TRUE)))
+  loose <- suppressWarnings(
+    cier_find_cutoff(scores, method = "mc_null", alpha = 0.2, seed = 5L)
+  )$cutoffs
+  tight <- suppressWarnings(
+    cier_find_cutoff(scores, method = "mc_null", alpha = 0.01, seed = 5L)
+  )$cutoffs
+  # A looser alpha cuts further in and flags more, from one simulation.
+  g <- function(rows) rows$n_flagged[rows$column == "cier_gnormed"]
+  expect_gt(g(loose), g(tight))
+})

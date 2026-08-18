@@ -50,9 +50,12 @@ mixed_responses <- function(n = 200L) {
 test_that("cier_prepare returns a cier_data with the pinned schema", {
   prepared <- cier_prepare(prep_responses(), prep_items())
   expect_s3_class(prepared, "cier_data")
+  # `payloads` is the timing payload this object was prepared with, carried so the scoring
+  # verb finds it: reported-computable-then-silently-absent was the one place a method was
+  # neither scored nor refused.
   expect_identical(names(prepared),
-                   c("raw", "keyed", "items", "scales", "order", "fingerprint",
-                     "design", "indices", "cells", "budgets"))
+                   c("raw", "keyed", "items", "scales", "order", "payloads",
+                     "fingerprint", "design", "indices", "cells", "budgets"))
   expect_identical(
     names(prepared$indices),
     c("index", "computable", "cause", "reason", "order_sensitive", "lattice", "note",
@@ -691,4 +694,65 @@ test_that("summary delegates to print", {
   skip_on_cran()
   prepared <- cier_prepare(prep_responses(1:60), prep_items())
   expect_identical(capture.output(summary(prepared)), capture.output(print(prepared)))
+})
+
+# ---- what preparation refuses to do quietly ---------------------------------
+
+test_that("an unusable items frame is demoted out loud, naming what went with it", {
+  # THE QUIET PATH WAS THE WRONG ANSWER. A frame the package cannot read is recorded as
+  # `unusable` and the call carries on -- and because the `order` column is only read off a
+  # USABLE frame, the administration order goes with it. A sequence-only scoring call then
+  # measures the stored column order and returns numbers, while a call that also names a
+  # metadata-reading index aborts loudly. Same mistake, two outcomes, and the silent one
+  # scored a sequence nobody saw.
+  x <- prep_responses(1:30)
+  bad <- prep_items()[1:5, ]
+  expect_warning(prepared <- cier_prepare(x, bad),
+                 class = "cier_warning_items_unusable")
+  expect_identical(prepared$design$items, "unusable")
+  w <- tryCatch(cier_prepare(x, bad), cier_warning_items_unusable = function(w) w)
+  expect_match(conditionMessage(w), "5 rows for 44 items")
+  expect_false(cier_condition_data(w)$had_order)
+
+  # An order column on that frame is named explicitly, because losing it is the half that
+  # produces a wrong number rather than an abstention.
+  ordered <- prep_items()
+  ordered$order <- rev(seq_len(44L))
+  w2 <- tryCatch(cier_prepare(x, ordered[1:5, ]),
+                 cier_warning_items_unusable = function(w) w)
+  expect_true(cier_condition_data(w2)$had_order)
+  expect_match(conditionMessage(w2), "order")
+
+  # A usable frame says nothing.
+  expect_no_warning(cier_prepare(x, prep_items()))
+})
+
+test_that("the timing payload survives preparation and reaches the scorer", {
+  # It used to reach the feasibility report and stop there, so `$indices$computable` -- the
+  # field a script branches on -- read TRUE for both timing methods and the next call
+  # returned a record without them: the one place a method was neither scored nor refused.
+  x <- prep_responses(1:30)
+  items <- prep_items()
+  secs <- 60 + (seq_len(30L) * 37L) %% 900L
+  pages <- cbind(secs / 4, secs / 8, secs / 4, secs * 3 / 8)
+  prepared <- cier_prepare(x, items, seconds = secs, page_seconds = pages,
+                           items_per_page = rep(11L, 4L))
+  expect_identical(names(prepared$payloads),
+                   c("seconds", "page_seconds", "items_per_page"))
+  scored <- suppressWarnings(suppressMessages(cier_score(prepared, seed = 1L)))
+  expect_true(all(c("cier_total_time", "cier_page_time") %in% colnames(scored$value)))
+  expect_identical(nrow(scored$refusals), 0L)
+
+  # This call's own payload still wins, so re-supplying overrides rather than duplicating.
+  doubled <- suppressWarnings(suppressMessages(
+    cier_score(prepared, seconds = secs * 2, seed = 1L)
+  ))
+  expect_false(identical(scored$value[, "cier_total_time"],
+                         doubled$value[, "cier_total_time"]))
+
+  # And preparing without one leaves the timing methods out, as before.
+  bare <- suppressWarnings(suppressMessages(
+    cier_score(cier_prepare(x, items), seed = 1L)
+  ))
+  expect_false(any(c("cier_total_time", "cier_page_time") %in% colnames(bare$value)))
 })

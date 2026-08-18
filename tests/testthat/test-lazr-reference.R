@@ -252,7 +252,11 @@ test_that("an items frame the package calls unusable is an unknown width, not an
   x <- withr::with_seed(5L, matrix(sample.int(5L, 20L * 6L, TRUE), 20L, 6L))
   as_matrix <- cbind(max = rep(5L, 6L))
   expect_identical(lazr_reference(as_matrix, 6L)$status, "lattice_unknown")
-  expect_identical(cier_prepare(x, as_matrix)$design$items, "unusable")
+  # Recorded as unusable AND said so: a frame quietly demoted is how a sequence index comes
+  # to score the stored column order without anything raising.
+  expect_warning(prepared <- cier_prepare(x, as_matrix),
+                 class = "cier_warning_items_unusable")
+  expect_identical(prepared$design$items, "unusable")
   out <- suppressWarnings(score_of("cier_lazr", x, as_matrix))
   expect_identical(out$diagnostics$reference$status, "lattice_unknown")
   expect_false(anyNA(out$value))

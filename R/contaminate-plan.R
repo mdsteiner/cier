@@ -20,6 +20,13 @@
 # without a seed every draw comes off the ambient stream in run order, as everywhere else in
 # the package.
 #
+# THE MAIN STREAM IS ITSELF KEYED BY THE REPLICATE (replicate_stream_seed(), R/rng.R), so
+# the spine moves from replicate to replicate exactly as the substreams do. It did not once,
+# and the consequence was not a lost nicety: holding the seed and advancing the replicate
+# returned the same careless respondents with the same onsets, so a loop over replicates
+# measured one draw repeatedly. The replicate is a stream key at EVERY level or the level
+# that misses it silently freezes.
+#
 # THE SPINE IS DRAWN WHETHER OR NOT AN ARM USES IT. The onset is drawn for every careless
 # respondent even in a call whose every arm is at full extent, where it is inert -- so
 # adding a sustained arm to a full-extent call moves nothing.

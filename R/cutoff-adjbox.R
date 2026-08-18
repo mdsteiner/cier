@@ -10,12 +10,18 @@
 # THE FIRST SELECTOR BACKED BY A Suggests ENGINE, and the pattern for the ones that follow.
 # robustbase supplies the medcouple; the naive definition is O(n^2), which is 1.6e9 pairs at
 # n = 40,000, so it is not reimplemented here (tests/reference/ has the naive form as an
-# oracle, on samples small enough to afford it). Two rules follow from that:
+# oracle, on samples small enough to afford it). Three rules follow from that:
 #   * the degenerate-data abstentions run BEFORE the engine guard, so a too-short, constant
 #     or tied score vector resolves without robustbase and only a genuinely fitted fence
 #     needs the engine at all;
 #   * a missing engine is an abstention (`engine_unavailable`), never an error -- the same
-#     NA cutoff and NA flags as any other cause a selector cannot cut through.
+#     NA cutoff and NA flags as any other cause a selector cannot cut through;
+#   * an engine that RUNS AND FAILS is an abstention too (`engine_failed`). The guards above
+#     it test exact degeneracy, and mc() is iterative, so a near-constant score vector
+#     passes them and then fails to converge. An engine is third-party code raising untyped
+#     conditions: a selector that reaches for one owns that failure, because `method = NULL`
+#     resolves every admissible selector and one column's numerical corner must not abort a
+#     whole battery with a message naming robustbase instead of the column.
 
 # Skew-adjusted fence, or a status saying why there is none. Pure -- it validates nothing
 # (cier_cutoff() did) and raises no condition -- and returns list(cutoff, status,
@@ -64,7 +70,20 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   # doScale = FALSE is robustbase's own current default, so it changes no number; passing it
   # explicitly silences mc()'s one-time start-up message, which a pure kernel must not emit.
   # doReflect stays at its native length-based default.
-  mc <- suppressWarnings(robustbase::mc(finite, doScale = FALSE))
+  #
+  # THE ENGINE'S OWN ERROR IS CAUGHT AND BECOMES AN ABSTENTION. mc() is an iterative
+  # algorithm and gives up on scores that are near-constant without being constant --
+  # "not 'converged' in 100 iterations" -- which the guards above cannot catch, because they
+  # test exact degeneracy while this is a numerical one. Left uncaught it aborts the whole
+  # cutting call with a foreign message naming robustbase rather than the column, and it is
+  # reachable from the documented default (`method = NULL` resolves every admissible
+  # selector, so adjbox runs unasked on every score). Classical Mahalanobis at n close to
+  # J + 1 is the observed case: distances spanning ~1e-12 pass min != max and a non-zero MAD.
+  mc <- tryCatch(suppressWarnings(robustbase::mc(finite, doScale = FALSE)),
+                 error = function(e) NULL)
+  if (is.null(mc) || !is.finite(mc)) {
+    return(result("engine_failed", q1 = q1, q3 = q3, iqr = iqr))
+  }
   # BOTH FENCES FROM ONE CALL, so a cut at either end reports the one it did not take --
   # which is what tells a reader whether the pair is symmetric or whether the skew
   # correction moved one end a long way. The cutting verb still resolves once per tail, so
@@ -107,6 +126,13 @@ adjbox_abstention_cause <- function(status, diagnostics) {
       hint = "The adjusted fence scales its whiskers by the medcouple, which cier reads
               from robustbase: install it, or cut with `mad`, whose fence needs no
               engine."
+    ),
+    engine_failed = list(
+      reason = "the medcouple did not converge on these scores",
+      hint = "The scores vary too little for the iterative medcouple to settle, without
+              being equal enough for the degenerate checks to catch. Cut with `mad`, whose
+              fence needs no medcouple, or look at whether the index itself is saturating.",
+      count = list(n_used = diagnostics$n_used)
     ),
     # switch must stay exhaustive over the statuses the kernel can return.
     cier_abort(

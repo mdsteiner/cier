@@ -422,10 +422,20 @@ test_that("every index that can draw random numbers takes a seed", {
   takes_seed <- specs$method[vapply(specs$method, function(m) {
     "seed" %in% names(formals(method_scorer(m)))
   }, logical(1L))]
-  # Only the resampled split-half draws while SCORING. The two person-fit Monte-Carlo
-  # nulls draw when a cutoff is resolved against them, which is a separate decision taken
-  # elsewhere, so their seeds belong to that layer rather than to the scorer.
-  expect_setequal(takes_seed, "cier_personal_reliability")
+  # Three scorers can draw, for two different reasons. The resampled split-half draws to
+  # produce its SCORES. The two person-fit indices draw to produce their Monte-Carlo NULL --
+  # the reference sample `mc_null` cuts against, which only the owning index can simulate, so
+  # it is generated here and travels on the record as a diagnostic. That is why their seeds
+  # belong to the scorer even though the cut is a separate decision: the cutting layer then
+  # bags a quantile of the null under its own seed, so the two draws are seeded in the two
+  # places they happen.
+  expect_setequal(takes_seed, c("cier_personal_reliability", "cier_gnormed", "cier_ht"))
+  # And the null is OFF unless asked for, so the default scoring path still draws only for
+  # the split-half: a person-fit seed that started mattering by default would make every
+  # seeded output move.
+  for (m in c("cier_gnormed", "cier_ht")) {
+    expect_identical(formals(method_scorer(m))$null_reps, 0L, info = m)
+  }
 })
 
 test_that("derive_stream_seed is total over the registry's method ids", {
@@ -528,6 +538,18 @@ inv_seeded_calls <- function() {
     cier_contaminate = function(seed) {
       cier_contaminate(x, items, prevalence = 0.3, mechanism = "random",
                        extent = "sustained", seed = seed)$responses
+    },
+    # Only `mc_null` draws in the cutting layer, and only against a null the index was asked
+    # to simulate -- so the call has to ask for one, or this entry would be seeded-but-inert
+    # and pass every assertion below by drawing nothing.
+    cier_find_cutoff = function(seed) {
+      scores <- suppressWarnings(suppressMessages(
+        cier_score(x, items, methods = "cier_gnormed", seed = 1L,
+                   control = list(cier_gnormed = list(null_reps = 200L)))
+      ))
+      suppressWarnings(
+        cier_find_cutoff(scores, method = "mc_null", seed = seed)
+      )$cutoffs$cutoff
     }
   )
 }

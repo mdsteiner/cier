@@ -120,9 +120,14 @@ sim_validate_window <- function(prop_temporary, onset_window, p, call) {
 #' with a known pattern, extent, and onset. Attentive responses come from a
 #' graded response model over the scales in `items`; careless rows are overwritten
 #' on their planted span and answer faster there. The returned object feeds
-#' [cier_score()] directly:
-#' `cier_score(x$responses, x$items, seconds = x$seconds, page_seconds = x$page_seconds,
-#' items_per_page = x$items_per_page)`, scored against `x$truth`. The attention checks in
+#' [cier_score()] directly, and **`order = x$order` belongs in that call whenever you asked
+#' for an administration order**:
+#' `cier_score(x$responses, x$items, order = x$order, seconds = x$seconds,
+#' page_seconds = x$page_seconds, items_per_page = x$items_per_page)`, scored against
+#' `x$truth`. Dropping `order` there is silent and wrong rather than merely incomplete: the
+#' onset was planted over the sequence the respondents saw, so without it
+#' [cier_longstring], [cier_lazr] and [cier_autocorrelation] look for those runs in the
+#' stored column order and find runs nobody experienced. The attention checks in
 #' `x$checks` are yours to score with your own rule -- most instruments carry several and
 #' combine them their own way, which no single index can express.
 #'
@@ -300,9 +305,12 @@ sim_validate_window <- function(prop_temporary, onset_window, p, call) {
 #'   [cier_contaminate()], and read the realised association off
 #'   `attr(x, "generator")$selection$point_biserial`.
 #' @param replicate Positive whole number (default 1): which replicate this call produces.
-#'   It enters the careless count as `floor(t*n*p) - floor((t-1)*n*p)`, so looping over it
-#'   makes average realised prevalence converge to `prevalence` instead of rounding the same
-#'   way every time.
+#'   It keys every draw stream, so a Monte-Carlo loop holds `seed` fixed and advances
+#'   `replicate`: each call then draws a new dataset, and a call at a given `seed` and
+#'   `replicate` still reproduces bytewise in any order, so a parallelised or resumed loop
+#'   cannot drift. It also enters the careless count as
+#'   `floor(t*n*p) - floor((t-1)*n*p)`, so looping over it makes average realised prevalence
+#'   converge to `prevalence` instead of rounding the same way every time.
 #' @param seed Optional single whole number. Seeds the generator locally; the
 #'   result reproduces bytewise.
 #'
@@ -318,7 +326,8 @@ sim_validate_window <- function(prop_temporary, onset_window, p, call) {
 #'   **presented positions**, which are the column indices under the default order; `NA`
 #'   on attentive rows), `speeded` (carries careless times -- see `prop_speeded`),
 #'   and `params` (applied pattern knobs, a list-column: drop or serialize before
-#'   `write.csv()`). Generator metadata (loadings, thresholds, residual variances,
+#'   `write.csv()`). Generator metadata (the engine that drew the responses in
+#'   `$generator`, plus loadings, thresholds, residual variances,
 #'   resolved timing, failure probabilities, how the careless set was selected, the
 #'   replicate, the seed) is attached as the `"generator"` attribute.
 #'
@@ -367,9 +376,19 @@ sim_validate_window <- function(prop_temporary, onset_window, p, call) {
 #' sim <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026)
 #' sim
 #'
-#' # Score the planted rows against the truth the generator recorded.
-#' scores <- cier_score(sim$responses, sim$items, seconds = sim$seconds)
+#' # Score the planted rows against the truth the generator recorded. Hand the order back
+#' # with the responses: the onset was planted over the sequence each respondent saw, so
+#' # the sequence indices need that sequence to find it.
+#' scores <- cier_score(sim$responses, sim$items, order = sim$order,
+#'                      seconds = sim$seconds)
 #' tapply(scores$value[, "cier_longstring"], sim$truth$careless, median)
+#'
+#' # Randomise the layout per respondent, and the same call still measures real runs.
+#' rotated <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026,
+#'                          order = list(rule = "permute", per = "respondent"))
+#' rotated_scores <- cier_score(rotated$responses, rotated$items,
+#'                              order = rotated$order, methods = "cier_longstring")
+#' tapply(rotated_scores$value[, "cier_longstring"], rotated$truth$careless, median)
 cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                           pattern_params = list(), prop_partial = 0,
                           prop_temporary = 0, prop_speeded = 1,
@@ -467,8 +486,10 @@ cier_simulate <- function(n, items, prevalence = 0.2, patterns = NULL,
                           point_biserial = contaminate_point_biserial(z, truth$careless)))
   }
   # Non-NULL seed runs the draw under a local seed and restores the caller's RNG on exit;
-  # NULL draws from the ambient stream. Nothing below draws RNG.
-  result <- with_local_seed(seed, run)
+  # NULL draws from the ambient stream. Nothing below draws RNG. The seed is keyed by the
+  # replicate, so holding one seed and advancing the replicate gives a new dataset rather
+  # than the same one again.
+  result <- with_local_seed(replicate_stream_seed(seed, replicate), run)
   generator <- c(result$metadata,
                  list(timing = resolved_timing,
                       p_fail_careless = p_fail_careless,

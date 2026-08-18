@@ -780,9 +780,19 @@ score_pairing <- function(d, critical_r, reference, pairing, top_pairs = NULL) {
 #'
 #' @section What this misses:
 #' Invariant responding whose deviation points *along* the general factor -- the cheapest
-#' direction in Mahalanobis units -- plus whatever the careless group hides from itself:
-#' the centroid and the covariance are estimated from the same sample being screened, so a
-#' largely careless sample weakens the index against its own majority.
+#' direction in Mahalanobis units.
+#'
+#' **And on invariant responding the index can invert**, which is worse than missing it.
+#' The centroid and the covariance are estimated from the same sample being screened, so
+#' straightliners pull the reference onto themselves and their distances end up *below*
+#' everybody else's. Measured with straightlining planted in simulated data (500
+#' respondents, 30 items), the median distance of the careless rows was 13.0 against 30.0
+#' for the careful ones at 5% prevalence, 4.9 against 31.6 at 10% and 2.7 against 35.5 at
+#' 20%. An upper-tail cut at a 5% review budget then removed mostly careful people: 96% of
+#' those it flagged were careful at 5% prevalence, and all of them at 10% and 20%. Scored
+#' against a *clean* reference the same rows separate at AUC 0.78 throughout, so what fails
+#' is the self-estimation rather than the distance. A low distance is not evidence of care:
+#' read it beside an index of within-person variability ([cier_irv], [cier_longstring]).
 #'
 #' @references
 #' Curran, P. G. (2016). Methods for the detection of carelessly invalid
@@ -821,7 +831,8 @@ score_mahalanobis <- function(d) {
   res <- kernel_mahalanobis(d$responses)
   reason <- NULL
   if (!identical(res$status, "ok")) {
-    reason <- mahalanobis_abstain_reason(res$status)
+    reason <- mahalanobis_abstain_reason(res$status, nrow(d$responses),
+                                         ncol(d$responses))
     # A degenerate covariance is a fact about the data worth saying out loud, not only
     # recording: the remedy is different for each cause.
     msg <- c(paste0("Mahalanobis distance is undefined: ", reason, "."),
@@ -841,9 +852,17 @@ score_mahalanobis <- function(d) {
 }
 
 # Why Mahalanobis could answer for nobody, in the words of the failure that stopped it.
-mahalanobis_abstain_reason <- function(status) {
+# `n` and `n_items` are required rather than defaulted: only the dimension cause reads them,
+# but it names the REQUIREMENT rather than the symptom, and a defaulted call would render
+# that sentence with NA counts in it instead of failing.
+mahalanobis_abstain_reason <- function(status, n, n_items) {
   switch(
     status,
+    underdetermined_covariance = sprintf(
+      paste("the covariance is underdetermined: %d respondents for %d items, where the",
+            "distances need at least %d"),
+      n, n_items, n_items + 2L
+    ),
     singular_covariance   = "the covariance matrix is singular",
     indefinite_covariance = "the pairwise covariance is not positive definite",
     "fewer than two respondents have data"
@@ -957,6 +976,21 @@ score_person_total <- function(d) {
 #' Computed on complete cases, so any missing cell excludes a respondent. With fewer than
 #' two complete respondents, or fewer than three items, every respondent abstains.
 #'
+#' @section The Monte-Carlo null, and why you must ask for it:
+#' This index's registered cut-off rule is `"mc_null"` (Niessen et al. 2016): a tail
+#' quantile of the same statistic scored on *simulated careful respondents*, so the flag
+#' rate is a finding about your sample rather than a share you chose. Only the index can
+#' build that reference sample -- it needs the scored block, the category counts and the
+#' rule for constant vectors -- so it is generated here and travels with the scores.
+#'
+#' It is **off by default**, because scoring should not pay for a cut-off you may not use:
+#' generating it costs one model fit plus one scoring pass over the simulated rows, measured
+#' at 17--37 ms, which is 0.2x to 1.6x the cost of scoring the sample itself. Ask for it with
+#' `control = list(cier_gnormed = list(null_reps = 1000))`, and pass [cier_score()]'s `seed`
+#' to fix the simulation. [cier_find_cutoff()] then offers `"mc_null"` on that column and
+#' logs a refusal naming the option when the null is absent. Its cut-off is a *bagged*
+#' quantile, so give [cier_find_cutoff()] a `seed` as well.
+#'
 #' @section Certification:
 #' **This index answers for a straightliner instead of abstaining, and the answer usually
 #' reads as care.** A constant keyed vector carries no information about how the
@@ -1001,7 +1035,9 @@ score_person_total <- function(d) {
 #' @seealso [cier_score()], which computes it
 NULL
 
-score_gnormed <- function(d) {
+score_gnormed <- function(d, null_reps = 0L, seed = NULL) {
+  check_count_nonneg(null_reps, "null_reps", call = d$call)
+  if (!is.null(seed)) check_int(seed, "seed", call = d$call)
   items <- check_items_personfit(d$items, d$k, call = d$call,
                                  response_names = colnames(d$responses))
   keyed <- apply_split_half_keying(d$responses, items, call = d$call)
@@ -1012,7 +1048,13 @@ score_gnormed <- function(d) {
   steps <- keyed - rep(items$min, each = nrow(keyed))
   list(value = res$value, reason = gnormed_abstain_reason(res$abstain),
        certified = certified_rows(steps, res$value),
-       diagnostics = list(ncat = items$ncat))
+       diagnostics = list(
+         ncat = items$ncat,
+         null_scores = personfit_null_diagnostic(
+           res, null_reps, seed, perfect = "allowed",
+           score = function(null) gnormed_scores(null, res$ncat)
+         )
+       ))
 }
 
 gnormed_abstain_reason <- function(abstain) {
@@ -1105,7 +1147,9 @@ certified_rows <- function(steps, value) {
 #' @seealso [cier_score()], which computes it
 NULL
 
-score_ht <- function(d) {
+score_ht <- function(d, null_reps = 0L, seed = NULL) {
+  check_count_nonneg(null_reps, "null_reps", call = d$call)
+  if (!is.null(seed)) check_int(seed, "seed", call = d$call)
   items <- check_items_ht(d$items, d$k, call = d$call,
                           response_names = colnames(d$responses))
   # Person scalability is a ratio over item PAIRS, so two items leave exactly one pair and
@@ -1125,7 +1169,15 @@ score_ht <- function(d) {
   keyed <- apply_split_half_keying(d$responses, items, call = d$call,
                                    forward_range = FALSE)
   res <- kernel_ht(keyed, call = d$call)
-  list(value = res$value, reason = ht_abstain_reason(res$abstain))
+  list(value = res$value, reason = ht_abstain_reason(res$abstain),
+       # Ht flags LOW scalability, and a constant vector is unscalable rather than
+       # maximally scalable, so its null excludes perfect vectors where Gnormed's allows
+       # them. The two are not interchangeable nulls.
+       diagnostics = list(
+         null_scores = personfit_null_diagnostic(
+           res, null_reps, seed, perfect = "excluded", score = ht_scores
+         )
+       ))
 }
 
 ht_abstain_reason <- function(abstain) {

@@ -17,8 +17,8 @@ source(test_path("..", "reference", "ref-eligibility-d4.R"))
 # n = 150 respondents on 42 five-point items in three keyed scales, 20 % careless, with
 # page times and three attention checks -- one call that scores every one of the fifteen
 # indices. The point of the fixture is the SPREAD of supports it produces: longest string
-# takes 10 distinct values on it (the study corpus measures 8 to 45), where every
-# continuous index takes 128 or more (the corpus measures 317 to 2477).
+# takes 9 distinct values on it (the study corpus measures 8 to 45), where every
+# continuous index takes 117 or more (the corpus measures 317 to 2477).
 eligibility_items <- function() {
   data.frame(scale = rep(c("E", "A", "C"), each = 14L),
              reverse_keyed = rep(c(FALSE, TRUE), times = 21L), max = 5L,
@@ -286,9 +286,11 @@ test_that("every index's rule verdicts on the discrete-support fixture are froze
     c(index = "cier_irv",                  support = "TRUE",  scale = "TRUE"),
     c(index = "cier_even_odd",             support = "TRUE",  scale = "TRUE"),
     c(index = "cier_personal_reliability", support = "TRUE",  scale = "TRUE"),
-    # No synonym pair clears the default critical_r on this battery, so the index
-    # abstains for everyone and there is no support and no scale to speak of.
-    c(index = "cier_psychsyn",             support = "FALSE", scale = "FALSE"),
+    c(index = "cier_psychsyn",             support = "TRUE",  scale = "TRUE"),
+    # No ANTONYM pair clears the default critical_r on this battery, so that index abstains
+    # for everyone -- and an all-NA column has no support and no scale to speak of, which is
+    # the branch this row holds open. The synonym side does find pairs here, so the two are
+    # not interchangeable as fixtures.
     c(index = "cier_psychant",             support = "FALSE", scale = "FALSE"),
     c(index = "cier_mahalanobis",          support = "TRUE",  scale = "TRUE"),
     c(index = "cier_person_total",         support = "TRUE",  scale = "TRUE"),

@@ -64,9 +64,19 @@ whose keyed deviation points away from the general factor.
 \section{What this misses}{
 
 Invariant responding whose deviation points \emph{along} the general factor -- the cheapest
-direction in Mahalanobis units -- plus whatever the careless group hides from itself:
-the centroid and the covariance are estimated from the same sample being screened, so a
-largely careless sample weakens the index against its own majority.
+direction in Mahalanobis units.
+
+\strong{And on invariant responding the index can invert}, which is worse than missing it.
+The centroid and the covariance are estimated from the same sample being screened, so
+straightliners pull the reference onto themselves and their distances end up \emph{below}
+everybody else's. Measured with straightlining planted in simulated data (500
+respondents, 30 items), the median distance of the careless rows was 13.0 against 30.0
+for the careful ones at 5\% prevalence, 4.9 against 31.6 at 10\% and 2.7 against 35.5 at
+20\%. An upper-tail cut at a 5\% review budget then removed mostly careful people: 96\% of
+those it flagged were careful at 5\% prevalence, and all of them at 10\% and 20\%. Scored
+against a \emph{clean} reference the same rows separate at AUC 0.78 throughout, so what fails
+is the self-estimation rather than the distance. A low distance is not evidence of care:
+read it beside an index of within-person variability (\link{cier_irv}, \link{cier_longstring}).
 }
 
 \references{

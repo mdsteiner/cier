@@ -144,6 +144,57 @@ test_that("a missing engine abstains, and only where the engine was needed", {
   expect_identical(res$cutoff, NA_real_)
 })
 
+test_that("an engine that runs and fails abstains instead of aborting the call", {
+  skip_if_not_installed("robustbase")
+  # The engine's own error is third-party and untyped. Mocked here rather than hunted,
+  # because the contract is "whatever mc() raises becomes an abstention", not "this
+  # particular vector is the corner robustbase gives up on".
+  local_mocked_bindings(
+    mc = function(...) stop("not 'converged' in 100 iterations"),
+    .package = "robustbase"
+  )
+  failed <- adjbox_fence(as.numeric(1:20))
+  expect_identical(failed$status, "engine_failed")
+  expect_identical(failed$cutoff, NA_real_)
+  expect_identical(failed$diagnostics$mc, NA_real_)
+  # The hinges it reached before asking the engine still travel, as with engine_unavailable.
+  expect_identical(failed$diagnostics$iqr, 10)
+  # A non-finite medcouple is the same outcome: exp() of it would resolve a fence of NaN,
+  # which would flag nobody while reporting a number.
+  local_mocked_bindings(mc = function(...) NA_real_, .package = "robustbase")
+  expect_identical(adjbox_fence(as.numeric(1:20))$status, "engine_failed")
+})
+
+test_that("a near-constant score column never aborts the cutting call", {
+  skip_if_not_installed("robustbase")
+  # The reachable shape: scores that differ only in their last bits, so min != max and the
+  # MAD is non-zero -- both guards pass -- while mc() iterates and may give up. `method =
+  # NULL` is the documented default, so adjbox runs on such a column unasked, and one
+  # column's numerical corner must not abort a battery.
+  #
+  # NON-VACUITY IS PINNED ON THE MOCKED PATH ABOVE, NOT HERE. Whether the live engine gives
+  # up on any particular vector is a property of robustbase's iteration and its version, so
+  # asserting that it does would pin someone else's internals. What is cier's to promise,
+  # and is asserted here, is that every outcome is a DECLARED status and none is an error.
+  declared <- c(split_registry_field(
+    cier_cutoff_specs()$abstains[cier_cutoff_specs()$method == "adjbox"]
+  ), "ok")
+  expect_true("engine_failed" %in% declared)
+  near_constant <- lapply(1:12, function(s) {
+    withr::with_seed(s, 19.047619047619047 + stats::rnorm(21L) * 1e-13)
+  })
+  for (i in seq_along(near_constant)) {
+    resolved <- suppressWarnings(
+      cier_find_cutoff(near_constant[[i]], method = "adjbox", direction = "upper")
+    )
+    expect_s3_class(resolved, "cier_cutoffs")
+    expect_true(all(resolved$cutoffs$status %in% declared), info = paste("vector", i))
+    # And an abstaining row never passes a number off as a cut.
+    abstained <- resolved$cutoffs$status != "ok"
+    expect_true(all(is.na(resolved$cutoffs$cutoff[abstained])), info = paste("vector", i))
+  }
+})
+
 test_that("the registry declares the engine exactly where a selector has one", {
   specs <- cier_cutoff_specs()
   expect_identical(specs$engine[specs$method == "adjbox"], "robustbase")

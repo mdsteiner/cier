@@ -317,11 +317,15 @@ design_scores_from_record <- function(scores, n, call) {
 #'   sequence length as an `admin_length` attribute. Declare it whenever slots after your
 #'   last recorded position were administered: without it the length is inferred from the
 #'   largest position recorded, which is a lower bound rather than the length.
+#'   A data frame of positions -- one column per item, as a platform exports them -- is
+#'   read as the positions it holds.
 #'   A list either carries `position` (with an optional `length`, the same declaration) or
 #'   builds an order from `rule`: `"columns"`, `"blocked"`, `"rotate"` or
-#'   `"permute"`, with `per = "sample"` or `"respondent"`, an optional `blocks` grouping
-#'   permuted inside, and an optional `seed`. Declaring anything alongside an `order` column
-#'   is a contradiction, and a typed error.
+#'   `"permute"`, with an optional `blocks` grouping permuted inside and an optional `seed`.
+#'   `per = "sample"` or `"respondent"` says whether the sample shares one draw or each
+#'   respondent gets their own, and only `"permute"` draws -- asking the deterministic rules
+#'   for a per-respondent layout is a typed error rather than one layout for everybody.
+#'   Declaring anything alongside an `order` column is a contradiction, and a typed error.
 #' @param scores Optional scores, which decide the cells the structural rules read the
 #'   scores for (see *Details*). Either a `cier_scores` from [cier_score()] -- which is
 #'   what decides the per-scale cells, since its columns already name their unit -- or a

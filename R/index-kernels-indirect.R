@@ -44,10 +44,23 @@ kernel_irv <- function(responses) {
 # list(value, status), status a scalar:
 #   "ok"                     - D^2 computed (a row is NA only when it is all-NA).
 #   "insufficient_responses" - fewer than two respondents carry any data.
+#   "underdetermined_covariance"
+#                            - n - 1 <= J, so the covariance has no more degrees of freedom
+#                              than dimensions. CHECKED BEFORE THE ARITHMETIC, because the
+#                              boundary case inverts: at n = J + 1 exactly, solve() succeeds
+#                              and every respondent scores the same (n-1)^2/n -- the
+#                              arithmetic maximum. A constant column at its own ceiling is
+#                              the substitution the abstention doctrine exists to forbid: it
+#                              reads as every respondent being maximally aberrant, and no
+#                              later guard sees it, because nothing about it is degenerate
+#                              except that it carries no information. Below the boundary the
+#                              covariance is merely singular, so one guard covers both and
+#                              names the requirement (n >= J + 2) rather than the symptom.
 #   "singular_covariance"    - cov not invertible: solve() failed, or returned a non-finite
 #                              inverse (a cov cell is NA because two items never
 #                              co-answered; solve() does not error on an NA matrix, so
-#                              anyNA() is needed atop tryCatch).
+#                              anyNA() is needed atop tryCatch). Reachable above the
+#                              dimension floor through missingness alone.
 #   "indefinite_covariance"  - invertible but not positive definite: pairwise estimation
 #                              assembles each cov cell from a different subsample, so under
 #                              heavy/structured missingness Sigma can gain a negative
@@ -63,6 +76,11 @@ kernel_mahalanobis <- function(responses) {
   keep <- rowSums(!is.na(responses)) > 0L
   if (sum(keep) < 2L) {
     return(list(value = value, status = "insufficient_responses"))
+  }
+  # n - 1 <= J leaves the covariance no spare degrees of freedom. At n = J + 1 it still
+  # inverts and returns (n-1)^2/n for everyone, so this cannot be left to solve() to catch.
+  if (sum(keep) - 1L <= ncol(responses)) {
+    return(list(value = value, status = "underdetermined_covariance"))
   }
   x_f <- responses[keep, , drop = FALSE]
   sx <- stats::cov(x_f, use = "pairwise")

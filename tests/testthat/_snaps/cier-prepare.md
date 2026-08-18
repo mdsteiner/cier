@@ -305,6 +305,11 @@
 
     Code
       print(cier_prepare(prep_responses(1:30), prep_items()[1:5, ]))
+    Condition
+      Warning in `cier_prepare()`:
+      The `items` frame cannot be read, so it was not used: item metadata has 5 rows for 44 items.
+      x Scored without a scale map and without keying, so the methods needing either abstain.
+      i Check `x$design$items` after preparing.
     Output
       -- cier_data -------------------------------------------------------------------
       Indices this data can support: 8 of 14, over 30 respondents x 44 items.

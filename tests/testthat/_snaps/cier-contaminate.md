@@ -22,8 +22,8 @@
       Careless: 18 of 60 respondents (30.0%), replicate 1.
       Sequence: 20 presented positions, fully recorded.
       Arms (2):
-      * random/sustained/columns: 254 cells applied, 206 changed, mean extent 0.71.
-      * midpoint/sustained/columns: 254 cells applied, 213 changed, mean extent 0.71.
+      * random/sustained/columns: 176 cells applied, 148 changed, mean extent 0.49.
+      * midpoint/sustained/columns: 176 cells applied, 143 changed, mean extent 0.49.
       Cell truth: $applied (the mechanism ran here), $changed (and the value moved).
       Never hand this container to a scoring function -- it holds the clean copy and
       the planting order.

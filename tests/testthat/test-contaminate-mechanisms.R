@@ -286,22 +286,40 @@ test_that("the share of selected cells left unchanged tracks the clean collision
   # sum(p^2) on the clean copy is the share a marginal replacement leaves unchanged, and it
   # must not move with prevalence -- if it did, the mechanism would be a function of its own
   # output and the data would get harder or easier for a reason unrelated to carelessness.
+  #
+  # POOLED OVER REPLICATES, AND THE BAND IS COMPUTED RATHER THAN CHOSEN. The realised share
+  # is a binomial proportion over the applied cells, so its sampling error is known in
+  # closed form -- and at prevalence 0.05 one call applies only 100 cells, where one SE is
+  # 0.05. A fixed tolerance of that size is a coin flip dressed as an assertion: it passes
+  # or fails on which draw the seed happened to give, not on whether the mechanism tracks
+  # its marginals. Pooling replicates shrinks the SE by sqrt(R) at both prevalences, and
+  # a 3-SE band on the pooled count is then a statement about the mechanism.
   items <- mech_items(p = 10L, scales = 2L)
   # A peaked battery: 70% of the mass on one category, so sum(p^2) is far above 1/k.
   x <- withr::with_seed(23L, {
     matrix(sample(c(rep(1L, 7L), 2L, 3L, 4L), 200L * 10L, replace = TRUE), 200L, 10L)
   })
-  rates <- vapply(c(0.05, 0.9), function(prevalence) {
-    out <- cier_contaminate(x, items, prevalence = prevalence, mechanism = "marginal",
-                            extent = "full", seed = 13)
-    truth <- contamination_truth(out)
-    1 - sum(truth$changed) / sum(truth$applied)
-  }, numeric(1L))
   expected <- contamination_truth(
     cier_contaminate(x, items, prevalence = 0.05, mechanism = "marginal", seed = 13)
   )$selected$expected_unchanged
-  expect_equal(rates[[1L]], expected, tolerance = 0.05)
-  expect_equal(rates[[2L]], expected, tolerance = 0.02)
+  replicates <- 1:10
+  for (prevalence in c(0.05, 0.9)) {
+    pooled <- vapply(replicates, function(t) {
+      truth <- contamination_truth(
+        cier_contaminate(x, items, prevalence = prevalence, mechanism = "marginal",
+                         extent = "full", replicate = t, seed = 13)
+      )
+      c(applied = sum(truth$applied), unchanged = sum(truth$applied) - sum(truth$changed))
+    }, numeric(2L))
+    cells <- sum(pooled["applied", ])
+    rate <- sum(pooled["unchanged", ]) / cells
+    # Absolute, not expect_equal(tolerance = ): that tolerance is a RELATIVE difference,
+    # which on a proportion of 0.53 would silently halve the band back into flaky territory.
+    band <- 3 * sqrt(expected * (1 - expected) / cells)
+    expect_lt(abs(rate - expected), band,
+              label = sprintf("|realised - sum(p^2)| at prevalence %g (%d cells)",
+                              prevalence, cells))
+  }
 })
 
 test_that("item-marginal replacement preserves the item means and damages the covariance", {

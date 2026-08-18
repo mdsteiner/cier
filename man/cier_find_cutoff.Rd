@@ -4,7 +4,14 @@
 \alias{cier_find_cutoff}
 \title{Find the cutoffs a score could be cut at}
 \usage{
-cier_find_cutoff(scores, method = NULL, ..., direction = NULL, tie = NULL)
+cier_find_cutoff(
+  scores,
+  method = NULL,
+  ...,
+  direction = NULL,
+  tie = NULL,
+  seed = NULL
+)
 }
 \arguments{
 \item{scores}{A \code{cier_scores} from \code{\link[=cier_score]{cier_score()}}, or a bare numeric vector of one
@@ -32,6 +39,12 @@ cutoff per tail. Required when \code{scores} is a bare numeric vector, and refus
 \item{tie}{How a respondent sitting exactly \emph{on} a cutoff is treated: \code{"inclusive"}
 (the default) flags them, \code{"strict"} does not. It reaches every rule except
 \code{"conformal"}, whose guarantee depends on its own comparator.}
+
+\item{seed}{Optional integer, needed only by \code{"mc_null"}. Every other rule is a pure
+function of the scores; \code{"mc_null"} takes a \emph{bagged} tail quantile of its reference
+distribution, so it resamples and its cutoff moves run to run without one. Applied
+locally, so your random state is restored, and each score column draws from its own
+substream, so which columns you asked for cannot move any one of their cutoffs.}
 }
 \value{
 A \code{cier_cutoffs}: a list with \code{cutoffs} (one row per score column per rule per \emph{tail} --
@@ -39,8 +52,13 @@ the resolved \code{cutoff} and its \code{status} and \code{reason}, the \code{fa
 \code{direction} it cuts, the \code{rate} and what it means, the \code{unit} a conventional threshold
 was calibrated on, the realised \code{grid}, and the burden as \code{n_flagged} and \code{n_tied} out
 of \code{n_scored}), a parallel \code{diagnostics} list holding whatever each rule computed on the
-way, \code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, and a \code{fingerprint} of
-the scores these cuts were taken on. Hand it to \code{\link[=cier_flag]{cier_flag()}} with a rule you have
+way, \code{refusals}, the scoring unit \code{by}, the respondent count \code{n}, a \code{fingerprint} of
+the scores these cuts were taken on, and two records of checks that could not run:
+\code{bare} (the scores arrived as a plain vector, so nothing bounded what the statistic could
+reach) and \code{withheld} (per column, why an index that registers an attainable bound had
+none here). \code{print()} states both and reads the record column by column; \code{summary()}
+reads it rule by rule, which is the comparison a choice is made from, and
+\code{as.data.frame()} is \verb{$cutoffs} itself. Hand it to \code{\link[=cier_flag]{cier_flag()}} with a rule you have
 chosen.
 }
 \description{

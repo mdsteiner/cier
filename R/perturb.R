@@ -20,8 +20,9 @@
 # the main stream. Off one sequential stream, dropping a family would move every later
 # family's draws and the careless set behind them -- so WHICH FAMILIES WERE REQUESTED would
 # decide who becomes careless. With a substream each, an unperturbed call, a slip-prone call
-# and a response-style call at one seed share a bit-identical clean copy, careless set and
-# onset set, which is what makes them a paired contrast by construction rather than by a
+# and a response-style call at one seed share a bit-identical careless set, onset set and
+# applied mask, and clean copies differing by nothing but the transformation each asked for
+# -- which is what makes them a paired contrast by construction rather than by a
 # reproducibility argument. It holds for a SEEDED call: with no seed there is no substream to
 # derive, and every draw comes off the ambient stream in run order as everywhere else.
 #

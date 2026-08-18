@@ -450,9 +450,13 @@ sim_offset_to_range <- function(categories, mins) {
   sweep(categories, 2L, mins - 1L, "+")
 }
 
-# Generator metadata carried alongside the responses (RT parameters added by the timing layer).
+# Generator metadata carried alongside the responses (RT parameters added by the timing
+# layer). The route names itself, as the EFAtools route does: a reader of `$generator` must
+# be able to tell which engine drew the data without inferring it from which fields are
+# absent.
 sim_attentive_metadata <- function(latent) {
-  list(loadings = latent$loadings,
+  list(generator = "grm",
+       loadings = latent$loadings,
        effective_loadings = latent$effective_loadings,
        factor_cor = latent$factor_cor,
        thresholds = latent$thresholds,

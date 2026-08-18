@@ -25,6 +25,23 @@ complete-case block must attain both the declared \code{min} and \code{max}.
 Computed on complete cases, so any missing cell excludes a respondent. With fewer than
 two complete respondents, or fewer than three items, every respondent abstains.
 }
+\section{The Monte-Carlo null, and why you must ask for it}{
+
+This index's registered cut-off rule is \code{"mc_null"} (Niessen et al. 2016): a tail
+quantile of the same statistic scored on \emph{simulated careful respondents}, so the flag
+rate is a finding about your sample rather than a share you chose. Only the index can
+build that reference sample -- it needs the scored block, the category counts and the
+rule for constant vectors -- so it is generated here and travels with the scores.
+
+It is \strong{off by default}, because scoring should not pay for a cut-off you may not use:
+generating it costs one model fit plus one scoring pass over the simulated rows, measured
+at 17--37 ms, which is 0.2x to 1.6x the cost of scoring the sample itself. Ask for it with
+\code{control = list(cier_gnormed = list(null_reps = 1000))}, and pass \code{\link[=cier_score]{cier_score()}}'s \code{seed}
+to fix the simulation. \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} then offers \code{"mc_null"} on that column and
+logs a refusal naming the option when the null is absent. Its cut-off is a \emph{bagged}
+quantile, so give \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} a \code{seed} as well.
+}
+
 \section{Certification}{
 
 \strong{This index answers for a straightliner instead of abstaining, and the answer usually
