@@ -44,7 +44,7 @@ autocorrelation_lag <- function(row1_mat, row2_mat) {
   ac[zero_var] <- 1                                # zero-variance -> 1 (precedence)
   ac[!is.finite(ac)] <- NA_real_                   # 0/1-pair degenerate
   ac[n_pairs < 3L & !zero_var] <- NA_real_         # < 3 complete pairs -> NA
-  ac
+  clamp_correlation(ac)
 }
 
 # Reduce the per-lag autocorrelation matrix (n x n_lags) to the per-respondent max absolute
@@ -171,8 +171,15 @@ lazr_row_concentration <- function(responses, cell_budget) {
 # drops that transition), tabulate the transition counts T, row-normalise to P, and return
 #   value = sum(P * T) / n_trans,
 # alongside the two per-respondent diagnostics above. Higher = more predictable = more
-# careless; value lies in (~1/s, 1]. Fewer than two valid transitions abstains (NA), since
-# a single transition gives 1 regardless of pattern.
+# careless. Fewer than two valid transitions abstains (NA), since a single transition gives
+# 1 regardless of pattern.
+#
+# THE VALUE LIES IN [1/s, 1] AND BOTH ENDS ARE CLOSED. Any deterministic walk scores exactly
+# 1; 1 / s follows from Cauchy-Schwarz on each row of T and is reached by a de Bruijn
+# sequence of order 2, which needs (J - 1) to be a whole multiple of s^2 -- so on a
+# questionnaire that is not that length the reachable floor is higher, and there is no closed
+# form for it. R/attainable-range.R registers the ceiling and a floor of zero for that
+# reason.
 #
 # WITHIN-PERSON, and the sample-level variant is a different statistic with the opposite
 # sign. Each respondent's transitions are tabulated against THEIR OWN table; scoring them

@@ -321,23 +321,30 @@ order of magnitude before the decline appears at all -- no declines at \code{S} 
 5, two of 360 at \code{S} = 10, 12.8\% at \code{S} = 25 and 26.1\% at \code{S} = 50 -- which is worth
 knowing before treating a knee as evidence that a break exists.
 
-\strong{A cutoff outside the range the statistic can reach is an abstention, not a zero.}
-\verb{is outside the attainable range} on a resolved record means the rule cut past a value
-the score can arithmetically take, so nobody could have been flagged whatever the
-respondents answered. That is a fact about the threshold, not a clean bill of health for
-the sample, which is why cier withdraws the cutoff instead of reporting the zero.
+\strong{A cutoff outside the range the statistic can reach is never a clean zero.} Some
+scores are bounded by arithmetic rather than by the data: a longest string cannot exceed
+the item count, a correlation cannot leave \eqn{[-1, 1]}, IRV cannot exceed the
+variability the response scale allows, and a classical Mahalanobis distance obeys
+\eqn{(n-1)^2/n}. A rule can still cut past that bound -- a published threshold longer
+than the questionnaire does, and so, less obviously, does a \emph{data-driven} fence, because
+a robust whisker widened by a skewed sample can pass the arithmetic maximum. It then
+flags nobody whatever the respondents answered, which is a fact about the threshold and
+not a clean bill of health for the sample. Six of the eleven rules can land there:
+\code{"fixed"}, \code{"literal"}, \code{"chisq"}, \code{"conformal"}, \code{"mad"} and \code{"adjbox"}. The other five
+read a quantile, a knee or a spacing of the scores being cut, so their cut is inside the
+observed range and inside the attainable one with it.
 
-Some scores are bounded by arithmetic rather than by the data: a longest string cannot
-exceed the item count, IRV cannot exceed the variability the response scale allows, and
-a classical Mahalanobis distance obeys \eqn{(n-1)^2/n}. A published threshold longer
-than the questionnaire lands outside that range -- and so, less obviously, does a
-\emph{data-driven} fence, because a robust whisker widened by a skewed sample can pass the
-arithmetic maximum. Six of the eleven rules can land there -- \code{"fixed"}, \code{"literal"},
-\code{"chisq"}, \code{"mad"}, \code{"adjbox"} and \code{"conformal"}, the ones whose cutoff comes from
-somewhere other than the scores being cut. The other five read a quantile, a knee or a
-spacing of those scores, so their cut is inside the observed range and inside the
-attainable one with it. cier reports the realised multiple of the bound beside the
-withdrawn cutoff and leaves every flag \code{NA}.
+cier answers the six in two ways, because they are two different situations.
+\code{"fixed"}, \code{"literal"}, \code{"chisq"} and \code{"conformal"} take their number from \emph{outside}
+this sample -- a published cut-off, a number you typed, a quantile on the item count,
+another sample's scores -- so a number this design cannot reach means the rule never
+applied here: the cutoff is withdrawn with \code{status} \code{"threshold_outside_attainable_range"}
+and every flag is \code{NA}. \code{"mad"} and \code{"adjbox"} build their fence from the scores of the
+very respondents being judged, so a fence past the bound is a statement about those
+respondents -- their tail is too heavy for the rule to call anybody unusual. The cut-off
+stands, \code{status} is \code{"fence_beyond_support"}, and every scored respondent is evaluated
+against it and gets a genuine \code{FALSE}. Either way the bound, what fixed it and the
+realised multiple of it are on the record's \verb{$diagnostics}.
 
 \strong{\code{"mad"} and \code{"adjbox"} are not one rule with a knob moved.} Each ships at its own
 paper's default (\code{z = 3.5}, \code{k = 1.5}); the two were never calibrated against each

@@ -71,11 +71,13 @@ new_cier_cutoffs <- function(cutoffs, diagnostics, refusals, by, n, fingerprint,
 
 # Contract guard: one diagnostics entry per row, and the abstention pairing this record's
 # half of the doctrine rests on -- an unresolved cutoff carries exactly one reason, and a
-# resolved one carries none. `alpha_unattainable` is why the pairing is on the CUTOFF and
-# not on the status: that rule resolves a +/-Inf cutoff everyone was evaluated against, so
-# it is not "ok" and is not an abstention either.
+# resolved one carries none. TWO STATUSES ARE WHY THE PAIRING IS ON THE CUTOFF AND NOT ON
+# THE STATUS: `alpha_unattainable` resolves a +/-Inf cutoff and `fence_beyond_support` a
+# fence past the range the score can reach, and everyone was evaluated against both -- so
+# neither is "ok" and neither is an abstention.
 validate_new_cier_cutoffs <- function(cutoffs, diagnostics) {
-  statuses <- c("ok", "alpha_unattainable", cier_cutoff_statuses())
+  statuses <- c("ok", "alpha_unattainable", .cier_fence_status,
+                cier_cutoff_statuses())
   ok <- all(c(
     is.data.frame(cutoffs), length(diagnostics) == nrow(cutoffs),
     identical(is.na(cutoffs$cutoff), !is.na(cutoffs$reason)),
@@ -459,13 +461,15 @@ cutoff_outcome <- function(resolved, notes) {
 # are not abstentions and would otherwise be lost, since this verb collects conditions
 # instead of signalling them.
 #
-# Three, in the order they bite. A cut that flags a majority can mean a genuinely
-# low-quality sample and can mean a cut that landed at or below the careful bulk of a
-# bimodal one, and the burden alone does not say which. A REVIEW BUDGET STRADDLED BY A TIE
-# MASS is unattainable by any threshold treating equal scores equally, and cier will not
-# split a tie at random to reach it -- so both bounds are reported and neither is chosen.
-# And a conventional threshold applied to a unit it was not calibrated on is a different
-# rule from the published one, whatever its burden looks like.
+# Four, in the order they bite. A FENCE BEYOND THE ATTAINABLE RANGE is the one a reader is
+# least able to see for themselves, since its row carries a finite cut, a healthy zero and
+# no reason. A cut that flags a majority can mean a genuinely low-quality sample and can
+# mean a cut that landed at or below the careful bulk of a bimodal one, and the burden alone
+# does not say which. A REVIEW BUDGET STRADDLED BY A TIE MASS is unattainable by any
+# threshold treating equal scores equally, and cier will not split a tie at random to reach
+# it -- so both bounds are reported and neither is chosen. And a conventional threshold
+# applied to a unit it was not calibrated on is a different rule from the published one,
+# whatever its burden looks like.
 cutoff_watch_note <- function(row) {
   if (is.na(row$cutoff)) {
     return(NA_character_)
@@ -473,6 +477,11 @@ cutoff_watch_note <- function(row) {
   if (identical(row$status, "alpha_unattainable")) {
     return(paste("the level is unattainable at this calibration size, so the cut is",
                  "infinite and flags nobody"))
+  }
+  if (identical(row$status, .cier_fence_status)) {
+    return(paste("the fence lies beyond the range this score can reach, so its zero",
+                 "burden is a property of the threshold rather than of the sample",
+                 "(`$diagnostics` holds the bound it passed)"))
   }
   # The unit mismatch comes FIRST among the rest, because it is a property of the rule
   # rather than of the burden -- and it can be the cause of a burden the majority note
@@ -986,15 +995,9 @@ cutoffs_watch_lines <- function(rows) {
   if (length(at) == 0L) {
     return(character(0L))
   }
-  # One entry per (rule, note): a within-scale block holds one row per scale, and the same
-  # sentence repeated forty times is not forty findings. The tail is part of the rule's
-  # name here, because on a two-sided index the two cuts can warn about different things.
-  seen <- unique(data.frame(selector = selector_label(rows[at, , drop = FALSE],
-                                                      unique(rows$direction)),
-                            note = notes[at], stringsAsFactors = FALSE))
-  design_wrap(paste0("Watch: ",
-                     paste(sprintf("%s -- %s", seen$selector, seen$note),
-                           collapse = "; "), "."), indent = 2L, exdent = 4L)
+  grouped_rule_lines("Watch: ",
+                     selector_label(rows[at, , drop = FALSE], unique(rows$direction)),
+                     notes[at])
 }
 
 # The rules that looked at this column and declined, each with the cause it gave.
@@ -1003,13 +1006,27 @@ cutoffs_declined_lines <- function(rows) {
   if (nrow(declined) == 0L) {
     return(character(0L))
   }
-  # One entry per (rule, tail, cause): a within-scale block holds one row per scale, and a
-  # rule declining on every scale for the same reason is one finding rather than forty.
-  seen <- unique(data.frame(selector = selector_label(declined, unique(rows$direction)),
-                            reason = declined$reason, stringsAsFactors = FALSE))
-  design_wrap(paste0("No cutoff: ",
-                     paste(sprintf("%s -- %s", seen$selector, seen$reason),
-                           collapse = "; "), "."), indent = 2L, exdent = 4L)
+  grouped_rule_lines("No cutoff: ", selector_label(declined, unique(rows$direction)),
+                     declined$reason)
+}
+
+# ONE ENTRY PER DISTINCT SENTENCE, naming every rule that produced it, wrapped into one
+# line. Shared by the two blocks that report per-rule findings, which is what keeps them
+# from de-duplicating differently -- print() and summary() put them next to each other.
+#
+# A within-scale block holds one row per scale, and the same sentence repeated forty times
+# is not forty findings; neither is one repeated once per rule and per tail, which is what a
+# finding about the SCORE rather than about the rule produces. The tail is part of a rule's
+# name here, because on a two-sided index the two cuts can report different things.
+grouped_rule_lines <- function(lead, selectors, sentences) {
+  seen <- unique(data.frame(selector = selectors, sentence = sentences,
+                            stringsAsFactors = FALSE))
+  entries <- vapply(unique(seen$sentence), function(sentence) {
+    sprintf("%s -- %s", paste(seen$selector[seen$sentence == sentence], collapse = ", "),
+            sentence)
+  }, character(1L), USE.NAMES = FALSE)
+  design_wrap(paste0(lead, paste(entries, collapse = "; "), "."),
+              indent = 2L, exdent = 4L)
 }
 
 # What the bracket after a two-sided column says. IT HAS TO EXPLAIN THE HALVED LEVEL: a
@@ -1160,20 +1177,22 @@ print.cier_cutoffs <- function(x, ...) {
 # A CHECK THAT DID NOT RUN IS SAID OUT LOUD, wherever the record is read. A bare vector
 # carries no design, so nothing bounds what the statistic could have reached and the
 # attainable-range veto has nothing to judge against -- the same data cut as a record can
-# withdraw a fence at several times its arithmetic maximum, and here the same fence resolves
-# with a healthy status. A withheld bound is the same silence on one column. Neither may be
-# left to make the weaker answer look like the stronger one.
+# withdraw an imported threshold at several times its arithmetic maximum and mark a fence
+# that reaches past it, and here both resolve with a healthy status. A withheld bound is the
+# same silence on one column. Neither may be left to make the weaker answer look like the
+# stronger one.
 cutoffs_unchecked_report <- function(x) {
   if (isTRUE(x$bare)) {
-    cli::cli_alert_info("Cut from a bare score vector, so no attainable range was known \\
-                         and no cut-off could be withdrawn for landing outside one. Cut \\
-                         the {.cls cier_scores} record instead to get that check.")
+    cli::cli_alert_info("Cut from a bare score vector, so no attainable range was known: \\
+                         no cut-off could be withdrawn for landing outside one, and no \\
+                         fence could be marked for reaching past it. Cut the \\
+                         {.cls cier_scores} record instead to get that check.")
   }
   withheld <- cutoffs_withheld_ranges(x)
   if (length(withheld) > 0L) {
     cli::cli_text("Cut without an attainable-range check, so no threshold on \\
                    {cli::qty(length(withheld))}{?this/these} column{?s} could be \\
-                   withdrawn for landing where the statistic cannot go:")
+                   judged for landing where the statistic cannot go:")
     verbatim_lines(withheld)
   }
   invisible(NULL)
@@ -1296,6 +1315,10 @@ summary.cier_cutoffs <- function(object, ...) {
                      {x$n} respondent{?s}.")
       cli::cli_text("By rule, over the score columns it could cut:")
       verbatim_lines(paste0("  ", cutoffs_rule_lines(rows)))
+      # The watch lines belong here as much as on print(): a rule line condenses a tail to
+      # a range of cuts and a range of burdens, so a cut that could not have flagged
+      # anybody reads there as a rule that looked and found nothing.
+      verbatim_lines(cutoffs_watch_lines(rows))
       verbatim_lines(cutoffs_declined_lines(rows))
       if (nrow(x$refusals) > 0L) {
         cli::cli_text("Never asked, for want of an input this call cannot supply \\

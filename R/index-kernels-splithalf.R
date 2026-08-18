@@ -87,7 +87,7 @@ split_half_pearson_neg <- function(first_means, second_means) {
   den <- sqrt(pmax(saa - sa * sa / k, 0) * pmax(sbb - sbv * sbv / k, 0))
   r <- num / den
   r[k < 2L | constant | !is.finite(r)] <- NA_real_
-  r <- pmax(pmin(r, 1), -1)
+  r <- clamp_correlation(r)
   corrected <- (2 * r) / (1 + r)
   clamp <- !is.na(r) & (is.na(corrected) | corrected < -1)
   corrected[clamp] <- -1

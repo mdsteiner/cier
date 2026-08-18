@@ -450,10 +450,11 @@ abst_short_scored <- function(by = "scale", methods = "cier_irv") {
   ))
 }
 
-test_that("no resolved cut sits outside the range its own column can reach", {
-  # The sweep, over every admissible selector at both resolutions. A row that resolved is a
-  # row whose number a respondent could have produced; a row that could not is withdrawn
-  # with the reason that says so, and its flags are NA rather than FALSE.
+test_that("every resolved cut outside its column's range is a fence, and says so", {
+  # The sweep, over every admissible selector at both resolutions. A cut a respondent could
+  # have produced is plain "ok". A cut they could not is answered by the selector's family:
+  # only a fence built from these very scores may resolve, and when it does it carries the
+  # marker and the bound rather than a healthy zero.
   for (by in c("survey", "scale")) {
     scores <- abst_short_scored(by, methods = c("cier_longstring", "cier_irv"))
     cuts <- suppressWarnings(cier_find_cutoff(scores))
@@ -463,52 +464,80 @@ test_that("no resolved cut sits outside the range its own column can reach", {
     # cut. It is a decision rather than a failure to reach one.
     resolved <- is.finite(cuts$cutoffs$cutoff)
     expect_gt(sum(resolved), 0L)
+    marked <- 0L
     for (i in which(resolved)) {
       row <- cuts$cutoffs[i, ]
       range <- ranges[[row$column]]
       if (is.null(range)) next
-      expect_true(cutoff_is_attainable(row$cutoff, range, row$direction),
-                  info = paste(by, row$column, row$selector, row$direction))
-      expect_identical(row$status, "ok", info = paste(by, row$column, row$selector))
+      info <- paste(by, row$column, row$selector, row$direction)
+      if (cutoff_is_attainable(row$cutoff, range, row$direction)) {
+        expect_identical(row$status, "ok", info = info)
+        next
+      }
+      marked <- marked + 1L
+      expect_false(range_veto_abstains(row$family), info = info)
+      expect_identical(row$status, "fence_beyond_support", info = info)
+      # Resolved, so it carries no reason and a real burden -- of zero, because no
+      # respondent could have reached it.
+      expect_identical(row$reason, NA_character_, info = info)
+      expect_identical(row$n_flagged, 0L, info = info)
+      expect_false(is.na(cuts$diagnostics[[i]]$range_max), info = info)
     }
-    # Every withdrawal carries the reason, the number and the bound it missed -- the
-    # multiplier is the finding, so it is beside the fence and not only in the message.
-    outside <- cuts$cutoffs$status == "threshold_outside_attainable_range"
-    expect_gt(sum(outside), 0L)
-    expect_true(all(is.na(cuts$cutoffs$cutoff[outside])))
-    expect_true(all(is.na(cuts$cutoffs$n_flagged[outside])))
-    expect_true(all(grepl("outside the attainable range", cuts$cutoffs$reason[outside])))
-    for (i in which(outside)) {
-      expect_false(is.na(cuts$diagnostics[[i]]$range_max))
-    }
+    expect_gt(marked, 0L)
   }
 })
 
-test_that("a robust fence past a short scale's ceiling abstains rather than clearing", {
+test_that("an imported threshold past the range still abstains, and clears nobody", {
+  # The half of the veto that does not move. A published number this instrument cannot
+  # reach never applied here, so the cutoff is withdrawn, the reason says why, and the
+  # flags stay NA -- a FALSE would say the rule looked at the respondent.
+  scores <- abst_short_scored(by = "survey", methods = "cier_longstring")
+  bound <- scores$diagnostics[[1L]]$attainable$max
+  cuts <- suppressWarnings(
+    cier_find_cutoff(scores, method = cier_cutoff("literal", value = bound + 4))
+  )
+  expect_identical(cuts$cutoffs$status, "threshold_outside_attainable_range")
+  expect_identical(cuts$cutoffs$cutoff, NA_real_)
+  expect_identical(cuts$cutoffs$n_flagged, NA_integer_)
+  expect_match(cuts$cutoffs$reason, "outside the attainable range")
+  expect_false(is.na(cuts$diagnostics[[1L]]$range_max))
+  flags <- suppressWarnings(cier_flag(scores, cuts, selector = "literal"))
+  expect_true(all(is.na(flags$flag)))
+})
+
+test_that("a fence past a short scale's ceiling clears the scored and abstains on the rest", {
   # The case named: the adjusted boxplot and the MAD fence on a lattice-valued index at
-  # scale resolution. Two items cap the attainable spread, both fences resolve above it,
-  # and before the range was registered both reported `ok` and flagged nobody.
-  scores <- abst_short_scored()
+  # scale resolution. Two items cap the attainable spread and both fences resolve above it.
+  # The rule DID measure everyone it could, so a scored respondent is genuinely cleared --
+  # and an unscored one is still NA, because that respondent has no value to compare.
+  items <- abst_short_items()
+  responses <- abst_short_responses(items)
+  responses[5:8, ] <- NA_real_                 # nobody scores IRV on an unanswered row
+  scores <- suppressWarnings(suppressMessages(
+    cier_score(responses, items, by = "scale", methods = "cier_irv")
+  ))
+  scored <- !is.na(scores$value[, 1L])
+  expect_true(any(scored) && any(!scored))
   for (selector in c("mad", "adjbox")) {
     cuts <- suppressWarnings(cier_find_cutoff(scores, method = selector))
     upper <- cuts$cutoffs[cuts$cutoffs$direction == "upper", , drop = FALSE]
     # One upper fence per scale, or `all()` over nothing reports the sweep as green.
-    expect_identical(nrow(upper), length(unique(abst_short_items()$scale)),
-                     info = selector)
-    expect_true(all(upper$status == "threshold_outside_attainable_range"),
-                info = selector)
+    expect_identical(nrow(upper), length(unique(items$scale)), info = selector)
+    expect_true(all(upper$status == "fence_beyond_support"), info = selector)
+    expect_true(all(upper$n_flagged == 0L), info = selector)
     flags <- suppressWarnings(cier_flag(scores, cuts, selector = selector))
-    # Nobody was evaluated on that fence, so nobody is cleared by it.
     at <- flags$columns$direction == "upper"
-    expect_false(any(flags$fences[, at, drop = FALSE] %in% FALSE), info = selector)
-    expect_identical(unique(flags$columns$n_cleared[at]), 0L, info = selector)
+    fences <- flags$fences[, at, drop = FALSE]
+    expect_true(all(fences[scored, ] %in% FALSE), info = selector)
+    expect_true(all(is.na(fences[!scored, ])), info = selector)
+    expect_identical(unique(flags$columns$n_cleared[at]), sum(scored), info = selector)
   }
 })
 
-test_that("the withdrawn fence would otherwise have cleared the whole sample", {
-  # Mutation: take the fence the veto withdrew and apply it anyway. It resolves a finite
-  # number, it flags nobody, and nothing in the resulting record says that no respondent
-  # could have tripped it -- which is the zero this rule exists to refuse.
+test_that("the marked fence is the one that would otherwise report a healthy zero", {
+  # Mutation: take the fence and read it as a bare number. It is finite, it flags nobody,
+  # and nothing in the number says that no respondent could have tripped it -- which is
+  # exactly the zero the marker exists to qualify.
   scores <- abst_short_scored()
   values <- scores$value[, 1L]
   bound <- scores$diagnostics[[1L]]$attainable$max

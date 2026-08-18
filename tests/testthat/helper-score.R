@@ -31,3 +31,13 @@ score_of <- function(method, responses, items = NULL, control = list(), ...) {
 value_of <- function(...) score_of(...)$value
 
 reason_of <- function(...) score_of(...)$reason
+
+# The bundled BFI's own items frame: five scales from the item names, `_R` for the keying,
+# a five-point width. Shared because two test files were deriving the scale label
+# differently from the same names -- EX/AG/CO/NE/OP against EX/AG/CON/NEU/OP -- so a
+# per-scale expectation moved between files was not describing the same blocks.
+bfi_items <- function() {
+  nm <- names(bfi_careless)[1:44]
+  data.frame(scale = substr(sub("^v_BFI_", "", nm), 1L, 2L),
+             reverse_keyed = grepl("_R$", nm), max = 5L, stringsAsFactors = FALSE)
+}

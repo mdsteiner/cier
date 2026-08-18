@@ -1,14 +1,21 @@
-# The attainable range, and the abstention a cutoff outside it makes.
+# The attainable range, and the two answers a cutoff outside it gets.
 #
 # The failure this module exists for is not an abstention and is not an error: a rule
 # resolves a number the statistic cannot reach, flags nobody, and reports a healthy status.
-# So most of what is asserted here is that the ZERO turns into an NA -- a FALSE there says
-# the rule looked and cleared everybody, which is the one thing that did not happen.
+# An IMPORTED threshold there must turn its zero into an NA -- a FALSE says the rule looked
+# and cleared everybody, which is the one thing that did not happen. A fence built from
+# these very scores must keep its zero and be MARKED, because there the rule did look; what
+# is asserted is that the two never trade places.
 
 ar_items <- function(j, k = 5L) {
   data.frame(scale = rep(c("a", "b"), length.out = j), reverse_keyed = FALSE, max = k,
              stringsAsFactors = FALSE)
 }
+
+# The bundled BFI with its own five scales and its keying (helper-score.R): the widest
+# battery the package ships, and the one that puts a registered range on ten score columns
+# at once.
+ar_bfi_items <- bfi_items
 
 # A tie-heavy right-skewed longest-string score: a careful bulk with short runs and a few
 # straightliners. The shape the medcouple saturates on.
@@ -154,26 +161,173 @@ test_that("classical Mahalanobis's bound is (n - 1)^2 / n, and only on complete 
   expect_false(is.null(incomplete$diagnostics[["cier_mahalanobis"]]$max_possible))
 })
 
-test_that("an index with no exact bound registers none, and is not checked", {
-  # A loose bound is worse than none: it turns "this rule flagged nobody" into "this rule
-  # was not asked", which is the same substitution in the other direction.
-  expect_null(attainable_range("cier_person_total",
+test_that("every shipped index registers a bound, and an unregistered one is not checked", {
+  # All fourteen have one now, so the roll-call is the test: an index quietly dropping off
+  # this list is a check that stopped running, which is exactly the silence the module
+  # exists to prevent.
+  expect_setequal(names(.cier_attainable_ranges), cier_method_specs()$method)
+  # An index with no row is simply not checked, which is what a later addition inherits
+  # until it earns one.
+  expect_null(attainable_range("cier_not_an_index",
                                list(responses = matrix(1, 5L, 5L), k = 5L)))
-  expect_null(attainable_range("cier_lazr", list(responses = matrix(1, 5L, 5L), k = 5L)))
-  # And a block nobody answered has no bound either: nobody has a score, so the selector's
-  # own too-few-scores abstention is the more specific advice.
+  # And a registered index whose inputs are unreadable withholds rather than guesses: nobody
+  # has a score, so the selector's own too-few-scores abstention is the more specific advice.
   empty <- list(responses = matrix(NA_real_, 4L, 6L), items = NULL, k = 6L)
   expect_null(attainable_range("cier_longstring", empty))
   expect_null(attainable_range("cier_irv", empty))
+  expect_null(attainable_range("cier_page_time",
+                               c(empty, list(page_seconds = matrix(NA_real_, 4L, 3L)))))
+})
+
+test_that("the timing pair is bounded on the end its own tail is cut at", {
+  # TOTAL TIME IS CUT ON THE LOW TAIL, so the floor is the operative bound and the ceiling is
+  # honestly infinite -- nothing caps how long a respondent may take. Both are true
+  # statements, and `Inf` is never compared against because no rule cuts the upper tail here.
+  total <- attainable_range("cier_total_time", list(seconds = c(10, 20, 30)))
+  expect_identical(total$min, 0)
+  expect_identical(total$max, Inf)
+  expect_true(cutoff_is_attainable(1, total, "lower"))
+  expect_false(cutoff_is_attainable(-376.9, total, "lower"))
+
+  # RAPID PAGES IS A COUNT over the respondent's own TIMED pages, so the ceiling is the most
+  # pages anybody was timed on -- never the width of the matrix, since a page nobody was
+  # timed on is a page nobody could have raced.
+  pages <- matrix(5, 4L, 6L)
+  pages[, 6L] <- NA_real_                        # a page nobody was timed on
+  pages[1L, 5L] <- NA_real_
+  page <- attainable_range("cier_page_time", list(page_seconds = pages))
+  expect_identical(page$min, 0)
+  expect_identical(page$max, 5)
+  expect_match(page$basis, "5 timed pages")
+  # And the kernel cannot exceed it: every page rapid still scores the timed count.
+  expect_identical(max(kernel_page_time(pages, rep(1L, 6L), min_seconds = 99)), page$max)
+})
+
+test_that("a lower fence below zero seconds is marked rather than reported healthy", {
+  # THE DEFECT THE TIMING ROWS WERE REGISTERED FOR, end to end. Completion times are
+  # right-skewed, so median - 3.5 MAD lands hundreds of seconds below zero; before the floor
+  # was registered that fence resolved with `status = "ok"` and a burden of zero, which
+  # reads as a sample holding nobody suspiciously fast.
+  n <- 200L
+  seconds <- withr::with_seed(20260818L, round(exp(rnorm(n, log(420), 0.55)), 1))
+  responses <- ar_responses(n = n, j = 12L)
+  scores <- suppressWarnings(suppressMessages(
+    cier_score(responses, ar_items(12L), methods = "cier_total_time", seconds = seconds)
+  ))
+  expect_identical(scores$diagnostics[[1L]]$attainable$min, 0)
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "mad"))
+  expect_lt(cuts$cutoffs$cutoff, 0)
+  expect_identical(cuts$cutoffs$status, "fence_beyond_support")
+  expect_identical(cuts$cutoffs$n_flagged, 0L)
+  # A time cannot be negative, so every respondent was evaluated and cleared -- FALSE, not
+  # NA, which is what separates this from an imported threshold nobody could reach.
+  flags <- suppressWarnings(cier_flag(scores, cuts, selector = "mad"))
+  expect_true(all(flags$flag %in% FALSE))
+  # And the cut a sample CAN reach still resolves, so the rule is about reachability.
+  reachable <- suppressWarnings(
+    cier_find_cutoff(scores, method = cier_cutoff("literal", value = min(seconds) + 1))
+  )
+  expect_identical(reachable$cutoffs$status, "ok")
+  expect_gt(reachable$cutoffs$n_flagged, 0L)
+})
+
+test_that("the correlation-valued indices carry the interval their arithmetic fixes", {
+  # These bounds read no inputs, so they are the same at every scoring unit and on every
+  # block -- and every one of them must be EXACT, or the veto withdraws cuts respondents
+  # reached. The empty block is passed deliberately: a bound that needed the data would
+  # fall over on it.
+  empty <- list(responses = matrix(NA_real_, 2L, 2L), items = NULL, k = 2L)
+  signed <- c("cier_psychsyn", "cier_psychant", "cier_person_total", "cier_even_odd",
+              "cier_personal_reliability", "cier_ht")
+  for (m in signed) {
+    range <- attainable_range(m, empty)
+    expect_identical(c(range$min, range$max), c(-1, 1), info = m)
+    expect_true(nzchar(range$basis), info = m)
+  }
+  # Autocorrelation reports the largest ABSOLUTE lag correlation, Gnormed a ratio of
+  # non-negative position sums, and Laz.R a count-weighted average of probabilities, so all
+  # three floor at zero rather than at -1.
+  for (m in c("cier_autocorrelation", "cier_gnormed", "cier_lazr")) {
+    expect_identical(c(attainable_range(m, empty)$min,
+                       attainable_range(m, empty)$max), c(0, 1), info = m)
+  }
+})
+
+test_that("Laz.R's ceiling is 1, attained exactly, and its floor is only a containment", {
+  # THE CEILING IS WHY THE ROW EXISTS. Any deterministic walk puts every one of a row's
+  # transition counts in a single cell, so it scores exactly 1 -- a straightliner is the
+  # degenerate case and a fixed repeating cycle the interesting one. It must be BIT-exact,
+  # because a cut sitting on the ceiling has to stay attainable.
+  lazr_one <- function(v) kernel_lazr(matrix(v, nrow = 1L))$value
+  expect_identical(lazr_one(rep(3, 40L)), 1)
+  expect_identical(lazr_one(rep(c(1, 2, 3), length.out = 40L)), 1)
+  expect_identical(lazr_one(rep(c(1, 5), length.out = 41L)), 1)
+
+  # THE FLOOR IS NOT THE MINIMUM, and that is why zero is registered rather than 1 / s. The
+  # 1 / s floor is reached only by a walk taking every ordered pair of anchors equally often,
+  # which needs (J - 1) to be a whole multiple of s^2. Here s = 3 and J = 10 is that length,
+  # so the walk reaches 1 / 3 exactly -- and one item longer, it cannot.
+  euler3 <- c(1, 1, 2, 1, 3, 2, 2, 3, 3, 1)          # every ordered pair of 1:3 once
+  expect_identical(lazr_one(euler3), 1 / 3)
+  expect_gt(min(vapply(seq_len(400L), function(i) {
+    withr::with_seed(i, lazr_one(sample.int(3L, 11L, replace = TRUE)))
+  }, numeric(1L)), na.rm = TRUE), 1 / 3)
+})
+
+test_that("no correlation-valued index ever scores outside its registered bound", {
+  # WHAT MAKES THE BOUND EXACT RATHER THAN MERELY TRUE OF THE DEFINITION. Every one of
+  # these is computed as a masked sum of cross-products, which drifts a few ulp past the
+  # interval on a collinear row unless it is clamped -- and a percentile cut lands on
+  # exactly such a value whenever a block of rows sits at the extreme, so an unclamped
+  # score would have the veto withdraw a cut the sample demonstrably produced.
+  j <- 12L
+  items <- data.frame(scale = rep(c("a", "b", "c"), each = 4L), reverse_keyed = FALSE,
+                      min = 1L, max = 5L, stringsAsFactors = FALSE)
+  responses <- ar_responses(n = 40L, j = j)
+  responses[1:6, ] <- rep(c(1, 5), length.out = j)   # collinear pairs, |r| = 1 exactly
+  responses[7:10, ] <- 3
+  survey <- suppressWarnings(suppressMessages(
+    cier_score(responses, items, methods = c("cier_even_odd", "cier_personal_reliability",
+                                             "cier_autocorrelation"))
+  ))
+  scale <- suppressWarnings(suppressMessages(
+    cier_score(responses, items, by = "scale",
+               methods = c("cier_psychsyn", "cier_psychant", "cier_person_total"),
+               control = list(cier_psychsyn = list(critical_r = 0.1),
+                              cier_psychant = list(critical_r = 0.1)))
+  ))
+  for (scores in list(survey, scale)) {
+    for (i in seq_along(scores$diagnostics)) {
+      range <- scores$diagnostics[[i]]$attainable
+      values <- scores$value[, i]
+      values <- values[!is.na(values)]
+      expect_true(all(values >= range$min & values <= range$max),
+                  info = colnames(scores$value)[[i]])
+    }
+  }
+  # And the clamp is what does it, NA-preserving, so an abstention still abstains.
+  expect_identical(clamp_correlation(c(-1 - 1e-15, 0.5, 1 + 1e-15, NA_real_)),
+                   c(-1, 0.5, 1, NA_real_))
+  # THE HAZARD THAT FIXES THE CLAMP'S PLACE IN EVERY KERNEL: it maps an infinity onto a
+  # PERFECT correlation. A zero denominator -- the variance terms are pmax()-clamped to
+  # exactly zero while the numerator keeps its cancellation residue -- must therefore reach
+  # each kernel's `!is.finite` guard before the clamp does, or an undefined score becomes
+  # the most extreme one the index can report.
+  expect_identical(clamp_correlation(c(Inf, -Inf)), c(1, -1))
+  for (kernel in list(kernel_person_total, function(x) kernel_psychsyn(x, 0.1, "syn"))) {
+    flat <- matrix(3, 6L, 8L)
+    expect_true(all(is.na(suppressWarnings(kernel(flat)))))
+  }
 })
 
 # ---- the veto ----------------------------------------------------------------
 
-test_that("a data-driven fence outside the range abstains rather than flagging nobody", {
+test_that("a data-driven fence outside the range resolves, marked rather than withdrawn", {
   # THE CASE THE ABSTENTION DOCTRINE COULD NOT CATCH, on real bundled data: IRV is bounded
   # above by the response lattice, and at the paper's own default width both robust fences
-  # land past that bound. Before this rule they resolved, reported `status = "ok"` and
-  # flagged nobody -- a wrong answer wearing a healthy status.
+  # land past that bound. The fence was built from these respondents' own scores, so the
+  # rule did measure every one of them; what it may not do is report the resulting zero as
+  # an ordinary "ok".
   scores <- suppressWarnings(cier_score(bfi_careless[, 1:44], ar_items(44L),
                                         methods = "cier_irv"))
   values <- scores$value[, 1L]
@@ -183,18 +337,25 @@ test_that("a data-driven fence outside the range abstains rather than flagging n
   expect_identical(sum(values >= fence, na.rm = TRUE), 0L)
 
   cuts <- suppressWarnings(cier_find_cutoff(scores, method = "mad"))
-  upper <- cuts$cutoffs[cuts$cutoffs$direction == "upper", , drop = FALSE]
-  expect_identical(upper$status, "threshold_outside_attainable_range")
-  expect_identical(upper$cutoff, NA_real_)
-  expect_match(upper$reason, "outside the attainable range")
+  at <- which(cuts$cutoffs$direction == "upper")
+  upper <- cuts$cutoffs[at, , drop = FALSE]
+  expect_identical(upper$status, "fence_beyond_support")
+  expect_identical(upper$cutoff, fence)
+  # Resolved, so no reason and a real burden -- of zero, which is the whole point.
+  expect_identical(upper$reason, NA_character_)
+  expect_identical(upper$n_flagged, 0L)
   # The realised multiplier is the finding, so it is beside the fence rather than only in
-  # the message.
-  dg <- cuts$diagnostics[[which(cuts$cutoffs$direction == "upper")]]
+  # the message -- and a MARKED fence needs it more than a withdrawn one, since its row
+  # otherwise reads as a rule that looked at everybody and found nothing.
+  dg <- cuts$diagnostics[[at]]
   expect_identical(dg$range_max, bound)
   expect_equal(dg$range_multiple, fence / bound)
-  # And the flags are NA, not FALSE: nobody was evaluated.
-  flags <- cier_flag(scores, cuts)
-  expect_true(all(is.na(flags$flag)))
+  # The mad fence's own diagnostics survive the marking.
+  expect_false(is.na(dg$median) || is.na(dg$mad))
+  # And the flags are FALSE, not NA: everybody scored was evaluated against it.
+  flags <- suppressWarnings(cier_flag(scores, cuts, selector = "mad"))
+  expect_true(all(flags$flag %in% FALSE))
+  expect_identical(sum(!is.na(values)), nrow(bfi_careless))
 })
 
 test_that("a published threshold longer than the instrument abstains", {
@@ -317,15 +478,149 @@ test_that("the multiplier is reported only where it means something", {
                "x the attainable maximum of 12")
   expect_match(attainable_abstention_cause(-0.5, range, "lower")$reason,
                "past an attainable minimum of 0")
+  # Both answers report the same arithmetic in the same words, so a withdrawn cut and a
+  # marked one cannot be read as different findings about the same distance.
+  expect_match(fence_beyond_support_cause(80.8, range, "upper")$finding,
+               "x the attainable maximum of 12")
+  expect_null(fence_beyond_support_cause(80.8, range, "upper")$reason)
 })
 
-test_that("every selector declares the out-of-range abstention it can be made to raise", {
-  # The veto is applied in ONE place over every resolved cutoff, so the vocabulary has to
-  # cover every row rather than the conventional ones alone -- confining it to family 1 was
-  # the mistake this module corrects.
+test_that("no registered range excludes a score its own column produced", {
+  # THE ONE CHECK THAT CATCHES A WRONG BOUND, over the whole battery at both resolutions. A
+  # bound may be wider than any respondent reaches -- that only declines to fire -- but a
+  # bound TIGHTER than the observed scores would withdraw or mark cuts the sample
+  # demonstrably attained, and every registered row has to be safe from that at once.
+  items <- ar_bfi_items()
+  for (by in c("survey", "scale")) {
+    scores <- suppressWarnings(suppressMessages(
+      cier_score(bfi_careless[, 1:44], items, by = by, seed = 1)
+    ))
+    registered <- 0L
+    for (i in seq_along(scores$diagnostics)) {
+      range <- scores$diagnostics[[i]]$attainable
+      if (is.null(range)) next
+      registered <- registered + 1L
+      values <- scores$value[, i]
+      values <- values[!is.na(values)]
+      column <- colnames(scores$value)[[i]]
+      expect_true(range$min <= range$max, info = column)
+      if (length(values) == 0L) next
+      expect_gte(min(values), range$min)
+      expect_lte(max(values), range$max)
+    }
+    expect_gt(registered, 0L)
+  }
+})
+
+test_that("a fence beyond support flags nobody, which is what its hint promises", {
+  # The marker RESOLVES the cut, and the warning it carries tells the reader that none of
+  # the respondents could have been flagged. That sentence is only true while the bound is
+  # right, so the burden it promises is asserted rather than assumed: under a bound too
+  # tight the cut would be real, the flags would be real, and the hint would be a lie.
+  items <- ar_bfi_items()
+  scores <- suppressWarnings(suppressMessages(
+    cier_score(bfi_careless[, 1:44], items, seed = 1)
+  ))
+  rows <- as.data.frame(suppressWarnings(cier_find_cutoff(scores)))
+  marked <- rows[rows$status == "fence_beyond_support", , drop = FALSE]
+  expect_gt(nrow(marked), 0L)
+  expect_true(all(marked$n_flagged == 0L))
+  expect_true(all(marked$n_tied == 0L))
+  expect_true(all(is.finite(marked$cutoff)))
+  expect_true(all(is.na(marked$reason)))
+  # And every marked row came from a rule that reads these scores; an imported threshold
+  # there is withdrawn instead.
+  expect_true(all(!range_veto_abstains(marked$family)))
+})
+
+test_that("the marker rides on the public record, not only in the printed prose", {
+  # The study reports whether a threshold lies beyond attainable support beside the
+  # realised burden, so it has to be a value on the flat frame rather than a sentence.
+  scores <- suppressWarnings(cier_score(bfi_careless[, 1:44], ar_items(44L),
+                                        methods = "cier_irv"))
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "mad"))
+  flat <- as.data.frame(cuts)
+  beyond <- flat$status == "fence_beyond_support"
+  expect_true(any(beyond))
+  # Beside the burden, and the burden is a real zero rather than an NA.
+  expect_true(all(flat$n_flagged[beyond] == 0L))
+  expect_true(all(is.finite(flat$cutoff[beyond])))
+  # The bound it passed is machine-readable too, one diagnostics entry per row.
+  expect_identical(length(cuts$diagnostics), nrow(flat))
+  for (i in which(beyond)) {
+    expect_false(is.na(cuts$diagnostics[[i]]$range_max))
+    expect_true(nzchar(cuts$diagnostics[[i]]$range_basis))
+  }
+})
+
+test_that("a fence below -1 on a correlation index is caught, not called healthy", {
+  # The gap the ranges close: psychsyn and person-total are within-person correlations
+  # bounded by [-1, 1], and MAD resolves lower fences below -1 on both. With no range
+  # registered those rows reported `status = "ok"`, no reason and a zero burden over a few
+  # hundred scored respondents -- exactly the failure the veto exists to prevent.
+  items <- data.frame(scale = rep(c("s1", "s2", "s3", "s4"), each = 11L),
+                      reverse_keyed = FALSE, min = 1L, max = 5L, stringsAsFactors = FALSE)
+  scores <- suppressWarnings(suppressMessages(
+    cier_score(bfi_careless[, 1:44], items, by = "scale",
+               methods = c("cier_psychsyn", "cier_person_total"),
+               control = list(cier_psychsyn = list(critical_r = 0.3)))
+  ))
+  cuts <- suppressWarnings(cier_find_cutoff(scores, method = "mad"))
+  flat <- as.data.frame(cuts)
+  below <- flat$cutoff < -1
+  expect_true(any(below))
+  expect_true(all(flat$status[below] == "fence_beyond_support"))
+  expect_true(all(flat$n_flagged[below] == 0L))
+  for (i in which(below)) {
+    expect_identical(cuts$diagnostics[[i]]$range_min, -1)
+  }
+})
+
+test_that("the out-of-range abstention is declared by exactly the selectors that make it", {
+  # A row advertising a decline it cannot make is the same wrong answer as a row omitting
+  # one it can. The veto is applied in ONE place over every resolved cutoff, but it only
+  # WITHDRAWS for a threshold imported from outside this sample, so the vocabulary follows
+  # the family rather than covering every row.
   specs <- cier_cutoff_specs()
   declared <- vapply(strsplit(specs$abstains, ";", fixed = TRUE),
                      function(s) "threshold_outside_attainable_range" %in% s, logical(1L))
-  expect_true(all(declared))
+  expect_identical(specs$method[declared],
+                   c("fixed", "chisq", "mc_null", "conformal", "literal"))
+  expect_identical(declared, range_veto_abstains(specs$family))
   expect_true("threshold_outside_attainable_range" %in% cier_cutoff_statuses())
+  # The marker is NOT in that vocabulary: it resolves a cutoff everybody was evaluated
+  # against, so listing it would make a decision indistinguishable from an abstention --
+  # the same reason conformal's unattainable alpha is absent.
+  expect_false("fence_beyond_support" %in% cier_cutoff_statuses())
+})
+
+test_that("the veto's branch is keyed on the family, and defaults to abstaining", {
+  # Stated as the families that RESOLVE, so a family added later inherits the abstention:
+  # an imported threshold is the case the veto was built for, and defaulting a new family
+  # to the marker would let exactly that case through unannounced.
+  expect_false(range_veto_abstains("robust_tail"))
+  expect_false(range_veto_abstains("review_budget"))
+  expect_false(range_veto_abstains("shape_gap"))
+  expect_true(range_veto_abstains("conventional"))
+  expect_true(range_veto_abstains("calibrated"))
+  expect_true(range_veto_abstains("a_family_nobody_has_declared_yet"))
+  # And the names are the registry's own: a renamed family would otherwise send every
+  # selector silently back to abstaining, which is safe but is not the rule written here.
+  expect_true(all(.cier_sample_referenced_families %in% cier_cutoff_families()))
+})
+
+test_that("a conformal cut off another sample's scores abstains, being an import", {
+  # The selector whose cut is an order statistic of the CALIBRATION sample and not of the
+  # scores being cut, so a bank taken on a longer instrument reaches past what this one
+  # can. It is a number from elsewhere, so it withdraws exactly as a published one does.
+  long <- suppressWarnings(cier_score(bfi_careless[, 1:44], ar_items(44L),
+                                      methods = "cier_longstring"))
+  short <- suppressWarnings(cier_score(bfi_careless[, 1:8], ar_items(8L),
+                                       methods = "cier_longstring"))
+  expect_identical(short$diagnostics[[1L]]$attainable$max, 8)
+  cuts <- suppressWarnings(cier_find_cutoff(
+    short, method = cier_cutoff("conformal", alpha = 0.02, calib = long$value[, 1L])
+  ))
+  expect_identical(cuts$cutoffs$status, "threshold_outside_attainable_range")
+  expect_identical(cuts$cutoffs$cutoff, NA_real_)
 })

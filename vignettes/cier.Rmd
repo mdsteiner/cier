@@ -208,6 +208,7 @@ cuts
 ls <- cuts$cutoffs[cuts$cutoffs$column == "cier_longstring" & !is.na(cuts$cutoffs$cutoff), ]
 ls_lo <- min(ls$n_flagged)
 ls_hi <- max(ls$n_flagged)
+n_beyond <- sum(cuts$cutoffs$status == "fence_beyond_support")
 ```
 
 **Choosing a cutoff is a ranking decision, not a calibration.** Read the spread lines. On
@@ -216,15 +217,23 @@ ls_hi <- max(ls$n_flagged)
 `r sprintf("%.1f", ls_hi / ls_lo)`, on one score, with nothing in the data changed. Which
 of them you use is a decision you make and report, not one the package can make for you.
 
-The warning naming the unresolved cutoffs is the other half of this section:
+The abstentions and the *Watch* lines are the other half of this section:
 
-* **`cier_psychsyn` and `cier_psychant` have no scores to cut**, so no rule resolves.
-* **Four `cier_irv` fences are outside the attainable range.** IRV is a within-person
-  standard deviation, so on a fixed response scale it has an arithmetic ceiling; each
-  withdrawn fence is printed above beside that bound and the multiple of it the fence
-  reached. A cut past what the score can arithmetically reach flags nobody whatever the
-  respondents answered, which is a fact about the threshold and not a clean bill of health
-  for the sample --- so `cier` withdraws the cutoff instead of reporting the zero.
+* **`cier_psychsyn` and `cier_psychant` have no scores to cut**, so no rule resolves ---
+  which is what the warning names.
+* **`r n_beyond` fences lie beyond the range their own score can reach.** Some scores are bounded
+  by arithmetic rather than by the data: IRV is a within-person standard deviation, so on a
+  fixed response scale it has a ceiling; a person--total correlation cannot leave [-1, 1];
+  and Laz.R averages probabilities, so it cannot exceed 1. Each of these fences resolves a
+  number no respondent could have reached, so its
+  zero burden is a property of the threshold and not a clean bill of health for the sample.
+  `cier` will not report that as an ordinary `ok`: the row's `status` is
+  `fence_beyond_support`, and `$diagnostics` carries the bound and the multiple of it the
+  fence reached. The cut-off itself stands, because a `mad` or `adjbox` fence is built from
+  these respondents' own scores --- the rule did measure every one of them, so the flags are
+  a genuine `FALSE`. A threshold imported from *outside* the sample is the other case and is
+  withdrawn instead, with every flag `NA`: a published cut-off longer than the questionnaire
+  never applied here at all.
 
 Three rules produced **no row at all**, listed under *Never asked*. `conformal` needs a
 separate clean calibration sample, `literal` needs a threshold you supply, and `mc_null`
@@ -277,8 +286,8 @@ statement is "between `r n_flagged` and `r n_all`", and the package refuses to s
 to "`r n_flagged`".
 
 Dropping the two indices that scored nobody closes the range to what the remaining
-evidence supports (the same four IRV fences are still outside the attainable range, and
-still warn):
+evidence supports (the same fences still reach beyond what their scores can attain, and
+are still marked):
 
 ```{r flag-subset, warning = FALSE}
 usable <- setdiff(scores$methods$method, c("cier_psychsyn", "cier_psychant"))

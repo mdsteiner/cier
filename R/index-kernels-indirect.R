@@ -1,7 +1,27 @@
 # Numerical kernels for the matrix-only indirect indices: longstring, IRV, Mahalanobis,
 # person-total, and the synonym / antonym pairing kernels. Each maps a numeric response
 # matrix to a per-respondent score vector -- except kernel_mahalanobis(), which returns
-# list(value, status). Kernels are pure and never raise typed conditions.
+# list(value, status). Kernels are pure and never raise typed conditions. The clamp every
+# correlation-valued index in the package shares also lives here.
+
+# ---- The correlation clamp, shared by every index that reports one -----------
+
+# Hold a correlation inside [-1, 1]. Every within-person correlation in the package is
+# computed as a MASKED SUM of cross-products -- one pass of rowSums scores the whole sample,
+# where a per-row stats::cor() call would not -- and that rearrangement lands a few ulp
+# outside the interval on a row whose two sides are collinear. Three things then go wrong,
+# and only the first is cosmetic: a reported correlation of 1.000000000000004 is not a
+# correlation; the Spearman-Brown correction 2r / (1 + r) explodes at r = -1 - eps; and the
+# attainable-range check (R/attainable-range.R) reads [-1, 1] as exact, so a cut placed on
+# such a value -- which a percentile does whenever a block of rows sits at the extreme --
+# would be judged unreachable. NA-preserving, so an abstention passes through.
+#
+# ALWAYS APPLIED AFTER A KERNEL'S NON-FINITE GUARD, never before it. A zero denominator
+# sends the ratio to +/-Inf, and clamping first lands that on +/-1 -- a perfect correlation
+# where there is none -- behind a guard that only tests for a non-finite value.
+clamp_correlation <- function(r) {
+  pmax(pmin(r, 1), -1)
+}
 
 # ---- Longstring -------------------------------------------------------------
 
@@ -136,7 +156,7 @@ kernel_person_total <- function(responses) {
       matrixStats::rowMaxs(responses, na.rm = TRUE)
   )
   value[k < 3L | constant | !is.finite(value)] <- NA_real_
-  as.numeric(value)
+  as.numeric(clamp_correlation(value))
 }
 
 # ---- Psychometric synonyms / antonyms ---------------------------------------
@@ -288,5 +308,5 @@ kernel_psychsyn <- function(responses, critical_r, pairing, cor_mat = NULL,
   den <- sqrt(pmax(saa - sa * sa / k, 0) * pmax(sbb - sb * sb / k, 0))
   value <- num / den
   value[k <= 2L | constant | !is.finite(value)] <- NA_real_
-  as.numeric(value)
+  as.numeric(clamp_correlation(value))
 }

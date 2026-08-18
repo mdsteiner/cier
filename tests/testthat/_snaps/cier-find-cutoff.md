@@ -12,25 +12,25 @@
         mad         --             cut 9.189      flags 5 / 60 (8.3%)
         adjbox      --             cut 15.69      flags 4 / 60 (6.7%)
         Spread: 3 (5.0%, percentile) to 5 (8.3%, mad) of 60, across the 4 cuts that resolved.
-        No cutoff: chord -- the scores take only 12 distinct values; kneedle -- the
-          scores take only 12 distinct values; max_gap -- the scores take only 12
-          distinct values.
+        No cutoff: chord, kneedle, max_gap -- the scores take only 12 distinct
+          values.
       cier_irv [both tails, one cutoff each; share 0.05 splits to 0.025 per tail]
         percentile  upper  share 0.025    cut 1.716      flags 2 / 60 (3.3%)
         percentile  lower  share 0.025    cut 0.3015     flags 3 / 60 (5.0%)   2 score exactly on the cut; without them, 1
-        Spread: 2 (3.3%, percentile (upper)) to 3 (5.0%, percentile (lower)) of 60, across the 2 cuts that resolved.
+        mad         upper  --             cut 2.61       flags 0 / 60 (0.0%)
+        mad         lower  --             cut -0.5467    flags 0 / 60 (0.0%)
+        adjbox      upper  --             cut 2.572      flags 0 / 60 (0.0%)
+        adjbox      lower  --             cut -0.02135   flags 0 / 60 (0.0%)
+        Spread: 0 (0.0%, mad (upper)) to 3 (5.0%, percentile (lower)) of 60, across the 6 cuts that resolved.
         Watch: percentile (lower) -- share 0.025 falls between the two burdens any
           threshold can reach, because respondents are tied on the cut. Both bounds
           are on the record as `n_flagged` and `n_tied`; cier reports them rather
-          than splitting a tie at random.
-        No cutoff: mad (upper) -- the cutoff (2.61) is outside the attainable range,
-          1.29x the attainable maximum of 2.023; mad (lower) -- the cutoff (-0.5467)
-          is outside the attainable range, past an attainable minimum of 0; adjbox
-          (upper) -- the cutoff (2.572) is outside the attainable range, 1.27x the
-          attainable maximum of 2.023; adjbox (lower) -- the cutoff (-0.02135) is
-          outside the attainable range, past an attainable minimum of 0; max_gap
-          (upper) -- too few scores reach the upper decile; max_gap (lower) -- too
-          few scores reach the upper decile.
+          than splitting a tie at random; mad (upper), mad (lower), adjbox (upper),
+          adjbox (lower) -- the fence lies beyond the range this score can reach, so
+          its zero burden is a property of the threshold rather than of the sample
+          (`$diagnostics` holds the bound it passed).
+        No cutoff: max_gap (upper), max_gap (lower) -- too few scores reach the upper
+          decile.
       Never asked, for want of an input this call cannot supply (`$refusals`):
         conformal, on 1 score column: no calibration sample was supplied; pass one
           clean sample's scores on this index's own scale as `calib`.
@@ -68,29 +68,29 @@
       summary(cuts)
     Output
       -- cier cutoffs (summary) ------------------------------------------------------
-      7 rules on 2 score columns: 6 of 15 cuts resolved over 60 respondents.
+      7 rules on 2 score columns: 10 of 15 cuts resolved over 60 respondents.
       By rule, over the score columns it could cut:
         percentile  upper  cut 2 / 2   cutoff 1.716 to 16.55   flags 2 to 3, tied 0
         percentile  lower  cut 1 / 1   cutoff 0.3015   flags 3, tied 2
         fixed       upper  cut 1 / 1   cutoff 22   flags 3, tied 0
         chord       upper  cut none of 1 column
         kneedle     upper  cut none of 1 column
-        mad         upper  cut 1 / 2   cutoff 9.189   flags 5, tied 0
-        mad         lower  cut none of 1 column
-        adjbox      upper  cut 1 / 2   cutoff 15.69   flags 4, tied 0
-        adjbox      lower  cut none of 1 column
+        mad         upper  cut 2 / 2   cutoff 2.61 to 9.189   flags 0 to 5, tied 0
+        mad         lower  cut 1 / 1   cutoff -0.5467   flags 0, tied 0
+        adjbox      upper  cut 2 / 2   cutoff 2.572 to 15.69   flags 0 to 4, tied 0
+        adjbox      lower  cut 1 / 1   cutoff -0.02135   flags 0, tied 0
         max_gap     upper  cut none of 2 columns
         max_gap     lower  cut none of 1 column
-        No cutoff: chord (upper) -- the scores take only 12 distinct values; kneedle
-          (upper) -- the scores take only 12 distinct values; max_gap (upper) -- the
-          scores take only 12 distinct values; mad (upper) -- the cutoff (2.61) is
-          outside the attainable range, 1.29x the attainable maximum of 2.023; mad
-          (lower) -- the cutoff (-0.5467) is outside the attainable range, past an
-          attainable minimum of 0; adjbox (upper) -- the cutoff (2.572) is outside
-          the attainable range, 1.27x the attainable maximum of 2.023; adjbox (lower)
-          -- the cutoff (-0.02135) is outside the attainable range, past an
-          attainable minimum of 0; max_gap (upper) -- too few scores reach the upper
-          decile; max_gap (lower) -- too few scores reach the upper decile.
+        Watch: percentile (lower) -- share 0.025 falls between the two burdens any
+          threshold can reach, because respondents are tied on the cut. Both bounds
+          are on the record as `n_flagged` and `n_tied`; cier reports them rather
+          than splitting a tie at random; mad (upper), mad (lower), adjbox (upper),
+          adjbox (lower) -- the fence lies beyond the range this score can reach, so
+          its zero burden is a property of the threshold rather than of the sample
+          (`$diagnostics` holds the bound it passed).
+        No cutoff: chord (upper), kneedle (upper), max_gap (upper) -- the scores take
+          only 12 distinct values; max_gap (upper), max_gap (lower) -- too few scores
+          reach the upper decile.
       Never asked, for want of an input this call cannot supply (`$refusals`):
         conformal, on 1 score column: no calibration sample was supplied; pass one
           clean sample's scores on this index's own scale as `calib`.

@@ -60,7 +60,9 @@ adjbox_fence <- function(values, direction = cier_flag_directions()[[1L]], k = 1
   #
   # IT CATCHES THAT CORNER AND NOT SATURATION ITSELF: a saturated medcouple with a non-zero
   # MAD passes here and still inflates the whisker by exp(3), which is 20-fold at mc = 1.
-  # The cut is withdrawn one layer up instead, where the score's attainable range is known.
+  # A whisker past what the score can reach is judged one layer up instead, where the
+  # attainable range is known -- and it is MARKED there rather than withdrawn, because a
+  # fence read off these scores did measure every respondent who has one.
   if (!isTRUE(scale_nondegeneracy(finite)$eligible)) {
     return(result("zero_scale", q1 = q1, q3 = q3, iqr = iqr))
   }

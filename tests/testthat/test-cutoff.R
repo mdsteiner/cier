@@ -718,8 +718,8 @@ test_that("no abstention message carries a stray line-continuation backslash", {
   # Three statuses belong to a MODULE rather than to a selector, and every carrier declares
   # them without spelling any: the eligibility module owns the support refusal across every
   # R-SUPPORT carrier, and the two vetoes in spec_resolve() own the out-of-range withdrawal
-  # and the evaluated-nobody withdrawal across every selector at all. All three are checked
-  # once, below.
+  # (across the selectors whose threshold is imported) and the evaluated-nobody withdrawal
+  # (across every selector at all). All three are checked once, below.
   module_owned <- c("insufficient_support_resolution",
                     "threshold_outside_attainable_range", "no_finite_values")
   own_causes <- vapply(strsplit(specs$abstains, ";", fixed = TRUE),

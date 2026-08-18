@@ -6,11 +6,9 @@
 # burden printed beside a cutoff is the burden apply_flag() produces from it, and that a
 # rule never asked and a rule that declined stay different answers.
 
-fc_items <- function() {
-  nm <- names(bfi_careless)[1:44]
-  data.frame(scale = substr(sub("^v_BFI_", "", nm), 1L, 2L),
-             reverse_keyed = grepl("_R$", nm), max = 5L, stringsAsFactors = FALSE)
-}
+# The bundled BFI's items frame, taken from helper-score.R so the files that build it
+# derive the scale label the same way.
+fc_items <- bfi_items
 
 # Two indices, opposite tails, one of them coarse-supported: enough to exercise the
 # direction restrictions and the R-SUPPORT veto without scoring the whole battery.

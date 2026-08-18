@@ -512,7 +512,9 @@ ht_scores <- function(z, m = max(z)) {
   }
   v <- pcov_tot(z, tot) / pcov_tot(sorted, sorted_tot)
   v[!is.finite(v)] <- NA_real_
-  v
+  # The Frechet bound holds the ratio inside [-1, 1]; the expanded covariance above cancels,
+  # so the clamp is what keeps the arithmetic inside the bound as well as the algebra.
+  clamp_correlation(v)
 }
 
 # Per-respondent polytomous person-scalability Ht on the complete-case block, scored by

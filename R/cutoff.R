@@ -25,16 +25,23 @@
 # THREE VETOES WRAP EVERY CUT, all applied AFTER a resolver that resolved, because a
 # selector's own abstention is the more specific advice and there is nothing to veto until
 # a number exists. support_vetoed_resolver() withdraws a shape rule on a support too coarse
-# to carry it; range_vetoed_resolver() withdraws any cut that landed where the statistic
-# cannot go (R/attainable-range.R); unscored_vetoed_resolver() withdraws any cut over a
-# column on which no respondent was scored.
+# to carry it; range_vetoed_resolver() judges any cut that landed where the statistic cannot
+# go (R/attainable-range.R); unscored_vetoed_resolver() withdraws any cut over a column on
+# which no respondent was scored.
+#
+# THE RANGE VETO IS THE ONE THAT DOES NOT ALWAYS WITHDRAW. An imported threshold this design
+# cannot reach abstains, because the rule never applied here; a robust fence built from
+# these very scores keeps its cut and is marked `fence_beyond_support`, because the rule did
+# measure every scored respondent and cleared them. R/attainable-range.R holds the branch,
+# keyed on the selector's registry family.
 #
 # THE LAST TWO ARE THE ONES THE ABSTENTION DOCTRINE COULD NOT REACH ON ITS OWN, and they
 # fail the same way: the flags were already NA, but the reported BURDEN was 0, so a rule
 # nobody could have tripped read as a rule that cleared everybody. They are composed in
 # spec_resolve() rather than inside any selector, so a selector added later inherits both --
 # which is also why their statuses belong to the module and are spelled by no selector's
-# cause function (unscored_abstention_cause, attainable_abstention_cause).
+# cause function (unscored_abstention_cause, attainable_abstention_cause,
+# fence_beyond_support_cause).
 #
 # PAYLOAD CONTRACT -- every cier_warning_insufficient_items raised anywhere in the package
 # (here, the person-fit null resolvers, warn_no_pairs) must carry `reason`: a short lower-
@@ -402,18 +409,22 @@ support_vetoed_resolver <- function(resolve, values, spec_row, call) {
   }
 }
 
-# Wrap a resolver in the attainable-range veto: the cut still runs, and is withdrawn when it
-# lands where the statistic cannot go. Returns `resolve` untouched where no range is
-# registered for the index (R/attainable-range.R says why an index earns one).
+# Wrap a resolver in the attainable-range veto: the cut still runs, and a cut landing where
+# the statistic cannot go is either withdrawn or kept and marked, according to the
+# selector's family (R/attainable-range.R states the branch and says why the two differ).
+# Returns `resolve` untouched where no range is registered for the index.
 #
 # APPLIED AFTER THE RESOLVER, over a cutoff that resolved, for the same reason the support
 # veto is: a selector's own abstention is the more specific advice, and there is nothing to
 # check until a number exists. Nothing is muffled here, unlike the support veto -- the only
 # saturation diagnostic that can co-occur with an out-of-range cut is the one saying the cut
-# sits on the score extreme, which is not noise beside this abstention but its explanation.
+# sits on the score extreme, which is not noise beside this outcome but its explanation.
 #
-# The realised multiplier travels on the diagnostics, because a fence at several times the
-# arithmetic maximum is the evidence a reader needs and is invisible in the cutoff alone.
+# BOTH ANSWERS CARRY THE SAME EVIDENCE. The bounds, what fixed them and the realised
+# multiplier travel on the diagnostics either way, because a fence at several times the
+# arithmetic maximum is what a reader needs and is invisible in the cutoff alone -- and a
+# kept fence needs it MORE than a withdrawn one, since its row otherwise reads as a rule
+# that looked at everybody and found nothing.
 range_vetoed_resolver <- function(resolve, range, spec_row, direction, call) {
   # Forced before the closure captures it: the caller composes the two vetoes onto one
   # variable, so an unforced promise would resolve to the wrapper itself.
@@ -426,13 +437,43 @@ range_vetoed_resolver <- function(resolve, range, spec_row, direction, call) {
     if (cutoff_is_attainable(resolved$cutoff, range, direction)) {
       return(resolved)
     }
-    warn_selector_abstention(
-      spec_row$method, attainable_abstention_cause(resolved$cutoff, range, direction),
-      "threshold_outside_attainable_range", call
+    evidence <- c(resolved$diagnostics,
+                  range_diagnostics(resolved$cutoff, range, direction))
+    if (range_veto_abstains(spec_row$family)) {
+      warn_selector_abstention(
+        spec_row$method, attainable_abstention_cause(resolved$cutoff, range, direction),
+        .cier_range_status, call
+      )
+      return(abstain_record(evidence))
+    }
+    warn_fence_beyond_support(
+      spec_row$method, resolved$cutoff,
+      fence_beyond_support_cause(resolved$cutoff, range, direction), call
     )
-    abstain_record(c(resolved$diagnostics,
-                     range_diagnostics(resolved$cutoff, range, direction)))
+    resolved$diagnostics <- evidence
+    resolved
   }
+}
+
+# The one diagnostic a fence beyond support owes the user. A warning rather than an
+# abstention, on the same grounds as conformal's unattainable alpha: the rule resolved,
+# every scored respondent was evaluated against it, and "nobody is unusual by this fence"
+# is the honest answer here -- but a silent zero burden is indistinguishable from a clean
+# sample, so it is said out loud.
+#
+# The payload carries `status` and NOT `reason`, which is what puts
+# `fence_beyond_support` in the record's `status` column while leaving `reason` NA, as it
+# must be beside a cutoff that resolved.
+warn_fence_beyond_support <- function(what, cutoff, cause, call) {
+  cier_warn(
+    "cier_warning_fence_beyond_support",
+    c("{what} cut beyond the range the score can reach: {cause$finding}.",
+      "i" = "{cause$hint}",
+      "i" = "The cut-off stands, so every scored respondent is evaluated against it \\
+             and their flags are {.val FALSE} rather than {.val NA}."),
+    data = list(status = .cier_fence_status, cutoff = cutoff),
+    call = call
+  )
 }
 
 # Wrap a resolver in the EVALUATED-NOBODY veto: a threshold resolved over a column on which
@@ -776,8 +817,10 @@ spec_cutoff <- function(cutoff, value, row, bridges = list(),
 # the caller that knows the index resolves each of them through this.
 #
 # THE RANGE VETO WRAPS EVERY PATH, the bridged one included, because a published threshold
-# longer than the questionnaire and a fence past the arithmetic maximum are the same
-# failure -- a cut nobody could have tripped, reported as a clean zero.
+# longer than the questionnaire and a fence past the arithmetic maximum both put a cut where
+# nobody could have tripped it. What the veto then says about the two differs, and the
+# bridged path carries the case -- a chi-square quantile on more items than were asked --
+# that must still abstain.
 spec_resolve <- function(spec, value, spec_row, direction, bridge = NULL, range = NULL,
                          call = rlang::caller_env()) {
   resolve <- if (is.function(bridge)) {

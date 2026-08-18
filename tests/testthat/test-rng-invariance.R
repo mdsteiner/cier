@@ -181,7 +181,10 @@ test_that("permuting the respondents moves no CUTOFF, no status and no flag", {
   }
   base <- cut_all(x)
   expect_gt(sum(!is.na(base$rows$cutoff)), 0L)
-  expect_true(any(base$rows$status == "threshold_outside_attainable_range"))
+  # The range veto is live on this fixture, so what follows tests it rather than skipping
+  # past it: a fence beyond the attainable maximum keeps its cut and takes the marker, and
+  # both the marker and the zero burden must survive a permutation.
+  expect_true(any(base$rows$status == "fence_beyond_support"))
 
   perms <- withr::with_seed(20260817L,
                             lapply(seq_len(4L), function(i) sample.int(nrow(x))))

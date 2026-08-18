@@ -55,14 +55,17 @@ cier_cutoff_rate_args <- function() {
 # a battery resolving eleven selectors over forty columns must not stop because one of them
 # hit a corner of one engine's iteration.
 #
-# Conformal's `alpha_unattainable` is deliberately NOT here: it resolves a cutoff of
-# +/-Inf, which flags nobody but evaluates everybody. Listing it would make the one
-# non-abstaining "flags nobody" outcome indistinguishable from the abstentions.
+# TWO "FLAGS NOBODY" OUTCOMES ARE DELIBERATELY NOT HERE, because each resolves a cutoff
+# everybody was evaluated against: conformal's `alpha_unattainable`, whose cut is +/-Inf,
+# and `fence_beyond_support`, a robust fence past the range the score can reach. Listing
+# either would make a decision indistinguishable from an abstention.
 #
 # `threshold_outside_attainable_range` is the one status no selector reaches by looking at
-# the scores: the cut RESOLVED, and landed where the statistic cannot go. It belongs to
-# every selector that produces a number rather than to the conventional rows alone, because
-# a data-driven fence lands there too (R/attainable-range.R).
+# the scores: the cut RESOLVED, and landed where the statistic cannot go. It belongs to the
+# selectors whose threshold comes from OUTSIDE this sample -- a published number, a
+# chi-square quantile, a conformal order statistic off another sample -- since a rule this
+# design cannot reach never applied here. A fence built from these scores keeps its cut and
+# takes the marker instead (R/attainable-range.R).
 cier_cutoff_statuses <- function() {
   c("too_few_scores", "constant_scores", "too_few_grid_points", "no_knee",
     "zero_scale", "no_finite_values", "too_few_items",
