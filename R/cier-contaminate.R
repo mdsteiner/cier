@@ -97,7 +97,7 @@ contamination_truth <- function(x, arg = "x", call = rlang::caller_env()) {
 # A character vector of levels over an allowlist: at least one, no duplicates, all known.
 # Duplicates are refused rather than collapsed, since a repeated level is an arm asked for
 # twice and the caller means one of the two spellings to be something else.
-check_levels <- function(x, allowed, arg, call) {
+check_levels <- function(x, allowed, arg, call, label = paste(arg, "level")) {
   if (!is.character(x) || length(x) == 0L || anyNA(x)) {
     cier_abort(
       "cier_error_input",
@@ -112,7 +112,7 @@ check_levels <- function(x, allowed, arg, call) {
       data = list(arg = arg, observed = x), call = call
     )
   }
-  reject_unknown_keys(x, allowed, arg, paste(arg, "level"), call)
+  reject_unknown_keys(x, allowed, arg, label, call)
   x
 }
 
@@ -159,6 +159,137 @@ check_chosen_onset <- function(extent, n, call) {
   list(position = as.integer(x))
 }
 
+# The caller's own mixture, in its two readings, or NULL where none was asked for. `mixture`
+# says how likely each behaviour is; `assignment` says who gets which. Exactly one of them
+# fills the `mixture` mechanism, because both decide the same thing and a call giving both
+# would have one of them silently win.
+check_mixture <- function(mixture, assignment, mechanism, n, call) {
+  supplied <- names(which(c(mixture = !is.null(mixture),
+                            assignment = !is.null(assignment))))
+  if (!"mixture" %in% mechanism) {
+    if (length(supplied) > 0L) {
+      cier_abort(
+        "cier_error_input",
+        c("{.arg {supplied}} describe{?s/} a mixture that {.arg mechanism} never plants.",
+          "i" = "Add {.val mixture} to {.arg mechanism}, or drop \\
+                 {cli::qty(supplied)}{?it/them}."),
+        data = list(arg = supplied[[1L]], observed = supplied), call = call
+      )
+    }
+    return(NULL)
+  }
+  if (length(supplied) != 1L) {
+    cier_abort(
+      "cier_error_input",
+      c("The {.val mixture} mechanism needs exactly one of {.arg mixture} and \\
+         {.arg assignment}.",
+        "i" = "{.arg mixture} names the members to draw from and how heavily to weight \\
+               them; {.arg assignment} names each respondent's member directly."),
+      data = list(arg = "mixture"), call = call
+    )
+  }
+  if (!is.null(assignment)) {
+    return(check_assignment(assignment, n, call))
+  }
+  check_mixture_members(mixture, call)
+}
+
+# The members to draw from, and one weight each. Sorted in the C locale (`method =
+# "radix"`), which is what makes two spellings of one mixture one mixture: the member list
+# feeds `sample.int()` and keys the substream, so leaving the caller's order alone would have
+# the same members listed differently plant a different data set at one seed.
+check_mixture_members <- function(mixture, call) {
+  if (!is.list(mixture)) {
+    cier_abort(
+      "cier_error_input",
+      "{.arg mixture} must be {.code list(members = , weights = )}.",
+      data = list(arg = "mixture", observed = class(mixture)), call = call
+    )
+  }
+  reject_unknown_keys(names(mixture), c("members", "weights"), "mixture",
+                      "mixture field", call)
+  members <- check_levels(mixture$members, contaminate_atomic_mechanisms(),
+                          "mixture$members", call, "mixture member")
+  if (length(members) < 2L) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg mixture} must name two or more mechanisms.",
+        "i" = "A mixture of one is that mechanism: name it in {.arg mechanism} instead."),
+      data = list(arg = "mixture", observed = members), call = call
+    )
+  }
+  check_mixture_weights(mixture$weights, length(members), call)
+  weights <- mixture$weights
+  ord <- order(members, method = "radix")
+  members <- members[ord]
+  weights <- weights[ord]
+  list(id = contaminate_mixture_id(members, weights), members = members,
+       weights = weights, assignment = NULL)
+}
+
+# One weight per member, or none at all. Shares rather than probabilities: only their ratio
+# decides how the careless set divides, so they need not sum to anything.
+check_mixture_weights <- function(weights, n_members, call) {
+  if (is.null(weights)) {
+    return(invisible(NULL))
+  }
+  ok <- checkmate::test_numeric(weights, len = n_members, lower = 0,
+                                any.missing = FALSE, finite = TRUE) && sum(weights) > 0
+  if (!ok) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg mixture$weights} must be {n_members} non-negative number{?s}, not all zero.",
+        "i" = "They are shares of the careless set, so {.code c(3, 1)} gives the first \\
+               member three times the second's share."),
+      data = list(arg = "mixture", observed = weights), call = call
+    )
+  }
+  invisible(NULL)
+}
+
+# One mechanism named for each respondent. A per-respondent fact like an onset: length n,
+# indexed by row, and read instead of drawn. Its members carry the mechanisms this call must
+# be able to write, so the up-front refusals still fire before anything is planted.
+check_assignment <- function(assignment, n, call) {
+  # Three refusals rather than one, because a length complaint aimed at a vector of the
+  # right length names the one thing about it that IS right -- which is what a factor and a
+  # gap both got from a single test.
+  # A matrix passes `is.character()` and can carry n cells in any shape at all, so the
+  # length test alone would take a two-column table of ids down its columns and hand every
+  # respondent somebody else's mechanism without a word.
+  if (!is.character(assignment) || !is.null(dim(assignment))) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg assignment} must be mechanism ids, as one flat character vector.",
+        "x" = "Got {.cls {class(assignment)}}.",
+        "i" = "A column read from a data frame is often a factor, which \\
+               {.fn as.character} converts."),
+      data = list(arg = "assignment", observed = class(assignment)), call = call
+    )
+  }
+  if (anyNA(assignment)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg assignment} must name a mechanism for every respondent.",
+        "x" = "{sum(is.na(assignment))} of them {?is/are} missing."),
+      data = list(arg = "assignment"), call = call
+    )
+  }
+  if (length(assignment) != n) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg assignment} must name one mechanism for each of the {n} respondent{?s}.",
+        "x" = "Got {length(assignment)} value{?s}."),
+      data = list(arg = "assignment", observed = length(assignment)), call = call
+    )
+  }
+  members <- sort(unique(assignment), method = "radix")
+  reject_unknown_keys(members, contaminate_atomic_mechanisms(), "assignment",
+                      "mixture member", call)
+  list(id = contaminate_mixture_id(members, kind = "assignment"), members = members,
+       weights = NULL, assignment = assignment)
+}
+
 # Crossed layouts must lay the same sequence out differently, not lay out different
 # sequences: the onset is one presented position shared by every arm, so it has to mean the
 # same thing in each.
@@ -188,12 +319,15 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
   pos <- positions[[row$layout]]
   applied <- contaminate_applied(spine$careless, spine$onset, spine$offset,
                                  pos$position, row$extent, dimnames(clean))
-  key <- sprintf("contaminate_mechanism:%s:%d", row$mechanism,
-                 as.integer(shared$replicate))
+  # A caller-supplied mixture has no registered name to key on -- every one of them is
+  # spelt `mixture` -- so it keys on its own members and weights instead.
+  id <- if (identical(row$mechanism, "mixture")) shared$mixture$id else row$mechanism
+  key <- sprintf("contaminate_mechanism:%s:%d", id, as.integer(shared$replicate))
   stream <- if (is.null(shared$seed)) NULL else derive_stream_seed(shared$seed, key)
   planted <- with_local_seed(stream, function() {
     contaminate_apply(clean, it, applied, pos$position, row$mechanism,
-                      params[[row$mechanism]] %||% list(), shared$donor, call)
+                      params[[row$mechanism]] %||% list(), shared$mixture,
+                      shared$donor, call)
   })
   contaminated <- planted$responses
   # The gaps go back, and out of both masks. The mechanism wrote over the whole span first,
@@ -374,6 +508,17 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   typed error, and a mechanism whose parameters are its definition
 #'   (`staircase`, the `adjacent_*` pair, the half-ranges, the skewed straightlines) accepts
 #'   none. See [cier_simulate()] for the knobs the others take.
+#' @param mixture Your own mixture, for `mechanism = "mixture"`:
+#'   `list(members = , weights = )`. `members` names two or more distinct mechanisms (any
+#'   but the mixtures themselves), and `weights` gives each one its share of the careless
+#'   set -- omitted, they are equally likely. The members are sorted before anything reads
+#'   them, so listing the same mixture in a different order gives the same data set. The
+#'   weights are read as written: `c(1, 2)` and `c(0.5, 1)` divide the careless set the same
+#'   way but do not seed the same draw, so keep one weight vector and reuse it.
+#' @param assignment The other way to fill `mechanism = "mixture"`: one mechanism id for
+#'   each row of `responses`, saying who gets which rather than how likely each one is.
+#'   Nothing is drawn, so a benchmark can hold every respondent's behaviour fixed while
+#'   something else about the design moves. Give `mixture` or `assignment`, not both.
 #' @param extent Where each careless respondent's run starts. One or both of the labels
 #'   `"full"` (every cell of a selected respondent) and `"sustained"` (an onset drawn over
 #'   the presented sequence, and every item from there on) -- naming both crosses them. Or,
@@ -418,7 +563,8 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   mechanism write there, so a missing response comes back observed. The choice is inert on
 #'   a matrix with no missing responses, and it can move the seeded result on one that has
 #'   them -- but only in the cells that were missing: what an answered cell receives never
-#'   depends on where the gaps sit.
+#'   depends on where the gaps sit. `"permute"` is the one exception under `FALSE`: it moves
+#'   values that exist, so it has none to put in a gap and leaves it missing either way.
 #' @param donor Optional second response matrix for `mechanism = "donor"`: the same
 #'   respondents' answers on another occasion, one row per respondent **in the same row
 #'   order** as `responses`, and the same number of columns. Row `i` must be the same person
@@ -463,13 +609,15 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   against.
 #'
 #' @section Mechanisms:
-#' Seventeen named mechanisms, each a fixed way of answering without reading. All but the
-#' last write values; `donor` substitutes them from a second matrix of the same people.
+#' Nineteen named mechanisms, each a fixed way of answering without reading. Most write a
+#' value; `permute` and `donor` move one that is already there, and the three mixtures write
+#' whatever the member a respondent drew would have written.
 #'
 #' | `mechanism` | what a careless cell becomes |
 #' |---|---|
 #' | `"random"` | a category drawn uniformly from that item's options |
 #' | `"marginal"` | a category drawn from that item's own distribution in the clean data |
+#' | `"permute"` | one of the careless answers to that same item, shuffled among them |
 #' | `"random_upper"` / `"random_lower"` | uniform over that item's upper / lower half |
 #' | `"straightline_uniform"` | one category, the same in every item, drawn uniformly |
 #' | `"straightline_low"` / `"straightline_high"` | as above, tilted low / high |
@@ -482,6 +630,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' | `"moving_straightline"` | the same walk, holding each category for 2 to 10 items |
 #' | `"mixed"` | one of uniform random, uniform straightline or staircase, drawn per person |
 #' | `"mixed_family"` | one of thirteen variants per person, the four behaviours equally likely |
+#' | `"mixture"` | one of the members you name in `mixture`, or the one `assignment` gives them |
 #' | `"donor"` | that respondent's own value in `donor` |
 #'
 #' `"straightline"`, `"midpoint"`, `"extreme"`, `"diagonal"` and `"markov"` are the same
@@ -524,7 +673,15 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   only member of the family LongString can see.
 #' - **Item-marginal random** leaves every item mean and SD intact and destroys only the
 #'   relationships between items, so nothing reading marginals can see it -- and the sequence
-#'   family cannot see random responding of any flavour.
+#'   family cannot see random responding of any flavour. **The within-item permutation** is
+#'   the exact form of the same idea: it shuffles the careless respondents' own clean answers
+#'   inside each item instead of drawing from that item's distribution, so the item's
+#'   realised distribution does not move at all rather than only on average. Use it where an
+#'   estimate is being compared against a fixed set of item marginals; use `"marginal"` where
+#'   the careless rows have to be independent of one another. It needs two careless
+#'   respondents to move anything, because one can only take their own answers back. It
+#'   permutes the answers inside an item and not the sequence --
+#'   `order = list(rule = "permute")` is the other one.
 #' - **The half-ranges** are a realism level rather than a blind spot: real careless responding
 #'   is often confined to one end of the scale.
 #' - **The two mixtures** exist because one mechanism per data set makes every data set
@@ -538,6 +695,11 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   ones. Weighting the thirteen ids equally instead would hand a behaviour a share
 #'   that follows how many variants it happens to have. `$truth$applied_by` names the variant
 #'   each careless respondent got either way, so the realised shares are always reportable.
+#' - **Your own mixture** is `mechanism = "mixture"` with either `mixture` (the members and
+#'   their shares, drawn per person) or `assignment` (one member named for each respondent,
+#'   drawn not at all) -- see the examples. Anything but a mixture can be a member, `donor`
+#'   and the knob-bearing producers included, and a member takes its own defaults, since a
+#'   mixture accepts no knobs.
 #'
 #' @seealso [cier_simulate()] to generate a clean matrix first, [cier_prepare()] and
 #'   [cier_score()] for the workflow the result feeds.
@@ -563,10 +725,17 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' fixed <- cier_contaminate(clean, items, prevalence = 0.2, mechanism = "straightline",
 #'                           extent = 1 / 3, seed = 1)
 #' range(fixed$truth$onset, na.rm = TRUE)
+#'
+#' # Your own mixture: four straightliners for every random responder.
+#' own <- cier_contaminate(clean, items, prevalence = 0.5, mechanism = "mixture",
+#'                         mixture = list(members = c("straightline_uniform", "random"),
+#'                                        weights = c(0.8, 0.2)), seed = 1)
+#' table(own$truth$applied_by[, 1L])
 cier_contaminate <- function(responses, items, prevalence = 0.2,
                              mechanism = "random", extent = "full",
                              onset = contaminate_onset_shapes(),
-                             mechanism_params = list(), order = NULL, donor = NULL,
+                             mechanism_params = list(), mixture = NULL,
+                             assignment = NULL, order = NULL, donor = NULL,
                              anchor = NULL, link = 0, perturb = NULL,
                              preserve_missing = TRUE,
                              unrecorded_rows = c("error", "exclude"),
@@ -596,7 +765,8 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   }
   sim_check_pattern_params(mechanism_params, mechanism, "mechanism_params",
                            contaminate_knob_names(), call = call)
-  producers <- contaminate_producers(mechanism)
+  mixture <- check_mixture(mixture, assignment, mechanism, n, call)
+  producers <- contaminate_producers(mechanism, mixture$members)
   sim_check_lattice(producers, it$min, it$max, "mechanism", call)
   donor <- check_donor(donor, clean, producers, call)
   check_flag(preserve_missing, "preserve_missing", call = call)
@@ -640,6 +810,7 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
     observed <- if (preserve_missing && anyNA(base)) !is.na(base)
     shared <- list(target = target, baseline = truth_baseline(base),
                    replicate = replicate, seed = seed, donor = donor,
+                   mixture = mixture,
                    substituted = "donor" %in% producers,
                    # The cells to put back after each arm has planted, as positions rather
                    # than a second mask: an arm then restores them and clears them from its

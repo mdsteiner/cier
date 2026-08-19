@@ -12,6 +12,8 @@ cier_contaminate(
   extent = "full",
   onset = contaminate_onset_shapes(),
   mechanism_params = list(),
+  mixture = NULL,
+  assignment = NULL,
   order = NULL,
   donor = NULL,
   anchor = NULL,
@@ -59,6 +61,19 @@ typed error, and a mechanism whose parameters are its definition
 (\code{staircase}, the \verb{adjacent_*} pair, the half-ranges, the skewed straightlines) accepts
 none. See \code{\link[=cier_simulate]{cier_simulate()}} for the knobs the others take.}
 
+\item{mixture}{Your own mixture, for \code{mechanism = "mixture"}:
+\code{list(members = , weights = )}. \code{members} names two or more distinct mechanisms (any
+but the mixtures themselves), and \code{weights} gives each one its share of the careless
+set -- omitted, they are equally likely. The members are sorted before anything reads
+them, so listing the same mixture in a different order gives the same data set. The
+weights are read as written: \code{c(1, 2)} and \code{c(0.5, 1)} divide the careless set the same
+way but do not seed the same draw, so keep one weight vector and reuse it.}
+
+\item{assignment}{The other way to fill \code{mechanism = "mixture"}: one mechanism id for
+each row of \code{responses}, saying who gets which rather than how likely each one is.
+Nothing is drawn, so a benchmark can hold every respondent's behaviour fixed while
+something else about the design moves. Give \code{mixture} or \code{assignment}, not both.}
+
 \item{order}{The administration order the careless run is planted in: \code{NULL} (default,
 the stored column order), one position per item as a vector, an \verb{n x k} matrix or a
 data frame of position columns, a
@@ -98,7 +113,8 @@ the careless run covers it, and keeps it out of both cell masks. \code{FALSE} le
 mechanism write there, so a missing response comes back observed. The choice is inert on
 a matrix with no missing responses, and it can move the seeded result on one that has
 them -- but only in the cells that were missing: what an answered cell receives never
-depends on where the gaps sit.}
+depends on where the gaps sit. \code{"permute"} is the one exception under \code{FALSE}: it moves
+values that exist, so it has none to put in a gap and leaves it missing either way.}
 
 \item{unrecorded_rows}{What to do with a respondent whose supplied order records fewer
 positions than the rest of the sample, and who therefore cannot carry a sustained run
@@ -276,11 +292,13 @@ parallelised or resumed loop cannot drift.
 }
 \section{Mechanisms}{
 
-Seventeen named mechanisms, each a fixed way of answering without reading. All but the
-last write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
+Nineteen named mechanisms, each a fixed way of answering without reading. Most write a
+value; \code{permute} and \code{donor} move one that is already there, and the three mixtures write
+whatever the member a respondent drew would have written.\tabular{ll}{
    \code{mechanism} \tab what a careless cell becomes \cr
    \code{"random"} \tab a category drawn uniformly from that item's options \cr
    \code{"marginal"} \tab a category drawn from that item's own distribution in the clean data \cr
+   \code{"permute"} \tab one of the careless answers to that same item, shuffled among them \cr
    \code{"random_upper"} / \code{"random_lower"} \tab uniform over that item's upper / lower half \cr
    \code{"straightline_uniform"} \tab one category, the same in every item, drawn uniformly \cr
    \code{"straightline_low"} / \code{"straightline_high"} \tab as above, tilted low / high \cr
@@ -293,6 +311,7 @@ last write values; \code{donor} substitutes them from a second matrix of the sam
    \code{"moving_straightline"} \tab the same walk, holding each category for 2 to 10 items \cr
    \code{"mixed"} \tab one of uniform random, uniform straightline or staircase, drawn per person \cr
    \code{"mixed_family"} \tab one of thirteen variants per person, the four behaviours equally likely \cr
+   \code{"mixture"} \tab one of the members you name in \code{mixture}, or the one \code{assignment} gives them \cr
    \code{"donor"} \tab that respondent's own value in \code{donor} \cr
 }
 
@@ -337,7 +356,15 @@ the one walk that does repeat: it holds each category for several items, so it i
 only member of the family LongString can see.
 \item \strong{Item-marginal random} leaves every item mean and SD intact and destroys only the
 relationships between items, so nothing reading marginals can see it -- and the sequence
-family cannot see random responding of any flavour.
+family cannot see random responding of any flavour. \strong{The within-item permutation} is
+the exact form of the same idea: it shuffles the careless respondents' own clean answers
+inside each item instead of drawing from that item's distribution, so the item's
+realised distribution does not move at all rather than only on average. Use it where an
+estimate is being compared against a fixed set of item marginals; use \code{"marginal"} where
+the careless rows have to be independent of one another. It needs two careless
+respondents to move anything, because one can only take their own answers back. It
+permutes the answers inside an item and not the sequence --
+\code{order = list(rule = "permute")} is the other one.
 \item \strong{The half-ranges} are a realism level rather than a blind spot: real careless responding
 is often confined to one end of the scale.
 \item \strong{The two mixtures} exist because one mechanism per data set makes every data set
@@ -351,6 +378,11 @@ walk variants and 1/16 to each of the four alternating
 ones. Weighting the thirteen ids equally instead would hand a behaviour a share
 that follows how many variants it happens to have. \verb{$truth$applied_by} names the variant
 each careless respondent got either way, so the realised shares are always reportable.
+\item \strong{Your own mixture} is \code{mechanism = "mixture"} with either \code{mixture} (the members and
+their shares, drawn per person) or \code{assignment} (one member named for each respondent,
+drawn not at all) -- see the examples. Anything but a mixture can be a member, \code{donor}
+and the knob-bearing producers included, and a member takes its own defaults, since a
+mixture accepts no knobs.
 }
 }
 
@@ -375,6 +407,12 @@ tapply(scores$value[, "cier_longstring"], careless, median)
 fixed <- cier_contaminate(clean, items, prevalence = 0.2, mechanism = "straightline",
                           extent = 1 / 3, seed = 1)
 range(fixed$truth$onset, na.rm = TRUE)
+
+# Your own mixture: four straightliners for every random responder.
+own <- cier_contaminate(clean, items, prevalence = 0.5, mechanism = "mixture",
+                        mixture = list(members = c("straightline_uniform", "random"),
+                                       weights = c(0.8, 0.2)), seed = 1)
+table(own$truth$applied_by[, 1L])
 }
 \seealso{
 \code{\link[=cier_simulate]{cier_simulate()}} to generate a clean matrix first, \code{\link[=cier_prepare]{cier_prepare()}} and

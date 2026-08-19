@@ -60,17 +60,18 @@ test_that("sim_round_half_up rounds .5 boundaries UP, not to even", {
 
 # ---- Registry / allowlist ---------------------------------------------------
 
-test_that("the allowlist is the eight patterns; the registry adds the two that read a matrix", {
+test_that("the allowlist is the eight patterns; the registry adds the three reading a matrix", {
   expect_setequal(
     sim_pattern_names(),
     c("random", "straightline", "midpoint", "extreme", "diagonal",
       "alternating", "markov", "speeder")
   )
   # speeder is a content no-op (it acts on timing, not content), so it is NOT a producer;
-  # marginal and donor are producers but not patterns, because each reads a second matrix
-  # that only the contamination layer has.
+  # marginal, permute and donor are producers but not patterns, because each reads a second
+  # matrix that only the contamination layer has.
   expect_setequal(names(sim_pattern_registry()),
-                  c(setdiff(sim_pattern_names(), "speeder"), "marginal", "donor"))
+                  c(setdiff(sim_pattern_names(), "speeder"),
+                    "marginal", "permute", "donor"))
   expect_true(is.function(sim_block_fun("random")))
   expect_null(sim_block_fun("speeder"))
   # Every producer's knobs are declared, or a typo'd knob would be silently ignored.
@@ -399,6 +400,83 @@ test_that("every deterministic producer keeps values in range under heterogeneit
     for (j in seq_along(mins)) {
       expect_true(all(blk[, j] >= mins[j] & blk[, j] <= maxs[j]))
     }
+  }
+})
+
+# ---- The kept-cell mask ------------------------------------------------------
+
+test_that("the kept-cell mask is defaulted and no other producer reads it", {
+  mins <- c(1, 1, 0, -2)
+  maxs <- c(5, 7, 4, 2)
+  kept <- matrix(c(TRUE, FALSE), 20L, 4L)
+  producers <- list(random = sim_block_random, extreme = sim_block_extreme,
+                    straightline = sim_block_straightline, midpoint = sim_block_midpoint,
+                    diagonal = sim_block_diagonal, alternating = sim_block_alternating)
+  for (nm in names(producers)) {
+    bare <- withr::with_seed(5L, {
+      producers[[nm]](20L, mins, maxs, list(), ctx = sim_block_context(20L, mins, maxs))
+    })
+    masked <- withr::with_seed(5L, {
+      producers[[nm]](20L, mins, maxs, list(),
+                      ctx = sim_block_context(20L, mins, maxs, applied = kept))
+    })
+    expect_identical(bare, masked, info = nm)
+  }
+})
+
+test_that("a permutation is confined to the kept cells and moves nothing outside them", {
+  mins <- rep(1L, 4L)
+  maxs <- rep(5L, 4L)
+  source <- withr::with_seed(6L, matrix(sample.int(5L, 120L, replace = TRUE), 30L, 4L))
+  kept <- matrix(c(rep(TRUE, 12L), rep(FALSE, 18L)), 30L, 4L)
+  ctx <- sim_block_context(30L, mins, maxs, source = source, rows = seq_len(30L),
+                           applied = kept)
+  block <- withr::with_seed(7L, sim_block_permute(30L, mins, maxs, ctx = ctx))
+  for (j in seq_len(4L)) {
+    # The kept cells hold a rearrangement of exactly the values that were there.
+    expect_identical(sort(block[kept[, j], j]), sort(source[kept[, j], j]))
+    # And the cells the caller will throw away are untouched, so nothing was borrowed
+    # from outside the set the promise is made over.
+    expect_identical(block[!kept[, j], j], source[!kept[, j], j])
+  }
+  expect_false(identical(block[kept[, 1L], 1L], source[kept[, 1L], 1L]))
+})
+
+test_that("a change in one item's kept cells leaves every other item's permutation alone", {
+  # THE PER-RESPONDENT DRAW, made visible. One key per cell, drawn for every row whether
+  # its cell is kept or not, is what confines a change to the item it was made in. Drawing
+  # one permutation per item off a shared stream instead would move every item after the
+  # one whose set changed, and the extent of a careless run would then decide them all.
+  mins <- rep(1L, 5L)
+  maxs <- rep(5L, 5L)
+  source <- withr::with_seed(8L, matrix(sample.int(5L, 200L, replace = TRUE), 40L, 5L))
+  permute <- function(kept) {
+    ctx <- sim_block_context(40L, mins, maxs, source = source, rows = seq_len(40L),
+                             applied = kept)
+    withr::with_seed(9L, sim_block_permute(40L, mins, maxs, ctx = ctx))
+  }
+  wide <- matrix(TRUE, 40L, 5L)
+  narrow <- wide
+  narrow[21:40, 2L] <- FALSE
+  a <- permute(wide)
+  b <- permute(narrow)
+  expect_identical(a[, -2L], b[, -2L])
+  expect_false(identical(a[, 2L], b[, 2L]))
+})
+
+test_that("a permutation needs the responses it permutes, and leaves the gaps alone", {
+  mins <- rep(1L, 3L)
+  maxs <- rep(5L, 3L)
+  expect_error(sim_block_permute(5L, mins, maxs), class = "cier_error_input")
+  source <- matrix(c(1L, 2L, 3L, 4L, 5L), 15L, 3L)
+  source[c(2L, 7L), ] <- NA_integer_
+  ctx <- sim_block_context(15L, mins, maxs, source = source, rows = seq_len(15L))
+  block <- withr::with_seed(10L, sim_block_permute(15L, mins, maxs, ctx = ctx))
+  # A missing source cell takes no part: it stays missing, and no observed cell becomes
+  # missing to pay for it.
+  expect_identical(is.na(block), is.na(source))
+  for (j in seq_len(3L)) {
+    expect_identical(sort(block[, j]), sort(source[, j]))
   }
 })
 

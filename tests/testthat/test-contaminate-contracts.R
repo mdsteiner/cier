@@ -37,8 +37,8 @@ contract_donor <- function(n = 24L, k = 12L) {
 test_that("restoration identity: restoring the changed cells reproduces the clean copy", {
   for (mechanism in contaminate_mechanisms()) {
     out <- cier_contaminate(contract_matrix(), contract_items(), prevalence = 0.5,
-                            mechanism = mechanism, extent = "sustained",
-                            donor = contract_donor(), seed = 4)
+                            mechanism = mechanism, mixture = sweep_mixture(mechanism),
+                            extent = "sustained", donor = contract_donor(), seed = 4)
     truth <- contamination_truth(out)
     restored <- out$responses
     restored[truth$changed] <- truth$clean[truth$changed]

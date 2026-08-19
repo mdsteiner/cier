@@ -29,7 +29,21 @@
 # straightlining takes three times the share, for a reason that is a naming decision and not
 # a design one. `mixed_family` draws the FAMILY first and then the variant uniformly inside
 # it, so each family keeps its share whatever the number of its variants. Both fit the same
-# two fields, so a caller-supplied grouping or weight vector needs no third mixture shape.
+# two fields, so a caller's own grouping and weights need no third mixture shape -- `mixture`
+# is that same pair of fields left empty for the caller to fill.
+#
+# A CALLER-SUPPLIED MIXTURE IS SORTED BEFORE ANYTHING READS IT, so the order the members are
+# listed in decides nothing. Its stream key cannot be its name, because the name is always
+# `mixture`; it is derived from the members and the weights themselves, in the C locale so
+# that the same call reproduces on any machine. Sorting decides more than the key: the member
+# list feeds `sample.int()`, so leaving the caller's order alone would have the same members
+# listed differently plant a different data set at one seed.
+#
+# NAMING EACH RESPONDENT'S MECHANISM IS THE THIRD WAY, AND IT DRAWS NOTHING. A mixture says
+# how likely each behaviour is and lets the seed decide who gets which; an assignment says
+# who gets which. It is a per-respondent fact like an onset, so it is indexed by row and
+# replaces the draw rather than seeding it -- which is what lets a benchmark hold the
+# behaviour of every respondent fixed while something else about the design moves.
 #
 # PARAMETERS MAY DEPEND ON THE ITEMS AND ON THE RESPONDENTS; CALLER KNOBS MAY NOT. An
 # adjacent pair is {1, 2} on a 4-option item and {1, 2} on a 7-option one, but the MIDDLE pair
@@ -42,14 +56,19 @@
 # drawn for every row of the block, exactly like the ones the producers draw.
 
 # Every mechanism a contamination arm can apply, in the order they are documented. The first
-# fifteen, the two mixtures and `donor` are the registered set; the four after them are the
-# block producers that carry no registered parameterisation and are reachable with their own
-# knobs.
+# sixteen, the two registered mixtures, the caller's own `mixture` and `donor` are the
+# registered set; the four after them are the block producers that carry no registered
+# parameterisation and are reachable with their own knobs.
 # `speeder` is a timing pattern with no content, so it plants nothing and is not here.
+#
+# `mixture` IS THE ONE EMPTY ENTRY, and it is here so that it is a mechanism id like any
+# other -- refused when misspelt, crossed with the rest, printed on the arm. Its members and
+# weights come from the caller, so there is nothing to register but the slot.
 contaminate_mechanism_table <- function() {
   list(
     random = list(producer = "random"),
     marginal = list(producer = "marginal"),
+    permute = list(producer = "permute"),
     random_upper = list(producer = "random", params = list(range = "upper")),
     random_lower = list(producer = "random", params = list(range = "lower")),
     straightline = list(producer = "straightline"),
@@ -71,6 +90,7 @@ contaminate_mechanism_table <- function() {
                                params = contaminate_hold_params(2L, 10L)),
     mixed = list(mixture = c("random", "straightline_uniform", "staircase")),
     mixed_family = contaminate_family_mixture(contaminate_mechanism_families()),
+    mixture = list(),
     donor = list(producer = "donor"),
     midpoint = list(producer = "midpoint"),
     extreme = list(producer = "extreme"),
@@ -87,9 +107,10 @@ contaminate_mechanism_table <- function() {
 # alone. `straightline` is out because it draws its repeated
 # category continuously, which gives the two endpoints half the weight of every other
 # category; the four knob-bearing producers because they are not a fixed way of answering
-# until a caller sets their knobs; and `marginal` and `donor` because each reads a second
-# source -- the clean copy's item distributions, another occasion's answers -- and a mixture
-# holding the second one could not be planted without that matrix.
+# until a caller sets their knobs; and `marginal`, `permute` and `donor` because each reads a
+# second source -- the clean copy's item distributions, its values themselves, another
+# occasion's answers -- and a mixture holding the last of them could not be planted without
+# that matrix.
 contaminate_mechanism_families <- function() {
   list(
     random = c("random", "random_lower", "random_upper"),
@@ -146,12 +167,23 @@ contaminate_mechanisms <- function() {
   names(contaminate_mechanism_table())
 }
 
+# The mechanism ids that resolve to a producer -- everything a mixture may hold. A mixture is
+# expanded to one member per respondent and it is the MEMBER that is resolved, so a mixture
+# inside a mixture has nothing left to resolve.
+contaminate_atomic_mechanisms <- function() {
+  entries <- contaminate_mechanism_table()
+  names(entries)[!vapply(entries, function(entry) is.null(entry$producer), logical(1L))]
+}
+
 # The producers that write a fixed sequence, and can therefore have it broken. Stated as what
-# is OUT, so a sequence producer added later inherits the knob: `random`, `marginal` and
-# `donor` are the exceptions, because a cell overwritten at random is what those already
-# write, and a break there would be a knob that changes nothing a reader could name.
+# is OUT, so a sequence producer added later inherits the knob. `random`, `marginal` and
+# `donor` are out because a cell overwritten at random is what those already write, and a
+# break there would be a knob that changes nothing a reader could name. `permute` is out for
+# the opposite reason: a break replaces a moved value with a fresh draw, which is the one
+# thing that would take the item's realised distribution off the mark the mechanism exists to
+# keep it on.
 contaminate_break_producers <- function() {
-  setdiff(names(sim_pattern_registry()), c("random", "marginal", "donor"))
+  setdiff(names(sim_pattern_registry()), c("random", "marginal", "permute", "donor"))
 }
 
 # The knobs each mechanism accepts. A registered parameterisation and a mixture accept none:
@@ -187,30 +219,64 @@ contaminate_resolve_mechanism <- function(id, knobs, mins, maxs, n_rows) {
   list(producer = sim_block_fun(entry$producer), params = c(params, knobs))
 }
 
+# The substream key a caller-supplied mixture takes, since `contaminate_mechanism:<id>:<t>`
+# has no registered name to put there. It is the members and the weights AS WRITTEN, so one
+# spec keys one substream in every call it appears in and two specs never share one. An
+# assignment is spelt apart from a mixture over the same members for that second reason.
+# Members arrive already sorted.
+#
+# THE WEIGHTS ARE NOT RESCALED FIRST, and that is the deliberate half. `c(1, 2)` and
+# `c(0.5, 1)` are one distribution, and `sample.int()` treats them as one. But dividing by
+# the sum is not exact in floating point -- 7 * c(0.1, 0.2) normalises a bit away from
+# c(0.1, 0.2) -- so a key built on the shares would agree at most scale factors and disagree
+# at a few, silently and by seed. A rule that holds nearly always is worse than one that
+# never holds: keyed as written, one spelling has one stream, and a caller who keeps their
+# weight vector gets their data back.
+contaminate_mixture_id <- function(members, weights = NULL, kind = "mixture") {
+  body <- if (is.null(weights)) {
+    paste(members, collapse = ",")
+  } else {
+    paste(sprintf("%s=%.17g", members, weights), collapse = ",")
+  }
+  paste0(kind, "(", body, ")")
+}
+
 # Which mechanism each respondent gets. One per person for everything except a mixture, which
 # draws from its members -- because one mechanism per data set makes every data set internally
 # homogeneous, and a rule combining several indices has least to offer exactly there. A
-# mixture that declares no weights is uniform over its members.
+# mixture that declares no weights is uniform over its members. `mixture` carries the
+# caller's own members, or their per-respondent assignment, which is read instead of drawn.
 #
 # DRAWN FOR EVERY RESPONDENT, not for the careless ones. Which behaviour a person would show
 # is theirs, so it must not depend on whether this call selected them or on where they landed
 # in the careless set: a respondent careless at two prevalences, in two layouts or under two
-# selection weightings straightlines in all of them or in none.
-contaminate_draw_mixture <- function(id, n_rows) {
-  entry <- contaminate_mechanism_table()[[id]]
-  members <- entry$mixture
-  if (is.null(members)) {
-    return(rep(id, n_rows))
+# selection weightings straightlines in all of them or in none. A supplied assignment is that
+# same per-respondent fact, stated instead of drawn.
+contaminate_draw_mixture <- function(id, n_rows, mixture = NULL) {
+  if (identical(id, "mixture")) {
+    if (!is.null(mixture$assignment)) {
+      return(mixture$assignment)
+    }
+    members <- mixture$members
+    weights <- mixture$weights
+  } else {
+    entry <- contaminate_mechanism_table()[[id]]
+    members <- entry$mixture
+    if (is.null(members)) {
+      return(rep(id, n_rows))
+    }
+    weights <- entry$weights
   }
-  members[sample.int(length(members), n_rows, replace = TRUE, prob = entry$weights)]
+  members[sample.int(length(members), n_rows, replace = TRUE, prob = weights)]
 }
 
-# Which producers a set of mechanisms will actually reach, mixture members included. Read
-# before anything is drawn, so a mechanism this call cannot supply -- a substitution with no
-# second matrix, a chain on a battery of mixed width -- is refused up front rather than
-# discovered by one arm halfway through a factorial.
-contaminate_producers <- function(mechanisms) {
+# Which producers a set of mechanisms will actually reach, mixture members included -- the
+# registered ones off the table, a caller's own passed in `members`, since the table cannot
+# hold them. Read before anything is drawn, so a mechanism this call cannot supply -- a
+# substitution with no second matrix, a chain on a battery of mixed width -- is refused up
+# front rather than discovered by one arm halfway through a factorial.
+contaminate_producers <- function(mechanisms, members = character(0L)) {
   entries <- contaminate_mechanism_table()
-  ids <- unlist(lapply(mechanisms, function(id) c(id, entries[[id]]$mixture)))
+  ids <- c(unlist(lapply(mechanisms, function(id) c(id, entries[[id]]$mixture))), members)
   unique(unlist(lapply(ids, function(id) entries[[id]]$producer)))
 }

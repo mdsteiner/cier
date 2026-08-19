@@ -660,7 +660,9 @@ contaminate_walk_offset <- function(block, applied = NULL) {
 # THE BLOCK IS THE WHOLE SAMPLE OVER THE WHOLE BATTERY, and only the cells the arm selected
 # are kept. That is how the header's per-respondent rule is met here: a block cut to the
 # affected rows and columns addressed a variate by a respondent's rank inside it, so the arm
-# decided it.
+# decided it. The mask travels WITH the block, because a producer promising something about
+# a whole column has to keep it over the cells that survive rather than the ones it wrote
+# (R/sim-patterns.R).
 #
 # EACH PRODUCER IS THEN KEYED ON THE SPACE IT IS ANCHORED TO, which is what a block in item
 # space carrying the steps alongside it means. An item-anchored mechanism draws on the item's
@@ -683,14 +685,14 @@ contaminate_walk_offset <- function(block, applied = NULL) {
 # restoration identity -- put the changed cells back and the clean copy returns -- fail on a
 # double matrix for a reason that has nothing to do with contamination.
 contaminate_apply <- function(clean, items, applied, position, mechanism, params,
-                              donor, call) {
+                              mixture, donor, call) {
   n <- nrow(clean)
   # Read and removed here: the break is applied to whatever the producer wrote, so it is
   # never a parameter the producer sees.
   break_prob <- params$break_prob %||% 0
   check_number(break_prob, "break_prob", lower = 0, upper = 1, call = call)
   params$break_prob <- NULL
-  assigned <- contaminate_draw_mixture(mechanism, n)
+  assigned <- contaminate_draw_mixture(mechanism, n, mixture)
   offset <- contaminate_walk_offset(position, applied)
   x <- clean
   # First-appearance level order, not split()'s locale-sorted default: each group consumes
@@ -698,11 +700,11 @@ contaminate_apply <- function(clean, items, applied, position, mechanism, params
   for (grp in split(seq_len(n), factor(assigned, levels = unique(assigned)))) {
     spec <- contaminate_resolve_mechanism(assigned[[grp[[1L]]]], params,
                                           items$min, items$max, length(grp))
+    cells <- applied[grp, , drop = FALSE]
     ctx <- sim_block_context(length(grp), items$min, items$max, source = clean,
                              rows = grp, donor = donor,
-                             offset = offset[grp, , drop = FALSE])
+                             offset = offset[grp, , drop = FALSE], applied = cells)
     block <- spec$producer(length(grp), items$min, items$max, spec$params, call, ctx)
-    cells <- applied[grp, , drop = FALSE]
     chunk <- x[grp, , drop = FALSE]
     chunk[cells] <- block[cells]
     x[grp, ] <- chunk

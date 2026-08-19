@@ -33,17 +33,17 @@ planted_row <- function(out, row = NULL) {
 
 test_that("every mechanism resolves to a producer, and the registered ones take no knobs", {
   ids <- contaminate_mechanisms()
-  expect_true(all(c("random", "marginal", "random_upper", "random_lower",
+  expect_true(all(c("random", "marginal", "permute", "random_upper", "random_lower",
                     "straightline_uniform", "straightline_low", "straightline_high",
                     "alternating", "adjacent_low", "adjacent_mid", "adjacent_high",
-                    "staircase", "mixed", "mixed_family", "donor") %in% ids))
+                    "staircase", "mixed", "mixed_family", "mixture", "donor") %in% ids))
   knobs <- contaminate_knob_names()
   expect_identical(names(knobs), ids)
   # A mixture resolves one member at a time and has no producer of its own, so the set of
-  # mixtures is read off the registry rather than listed here, where it would go stale.
-  mixtures <- names(Filter(function(entry) !is.null(entry$mixture),
-                           contaminate_mechanism_table()))
-  expect_setequal(mixtures, c("mixed", "mixed_family"))
+  # mixtures is read off the registry rather than listed here, where it would go stale --
+  # the caller's own slot, which names no members until a call gives it some, included.
+  mixtures <- setdiff(ids, contaminate_atomic_mechanisms())
+  expect_setequal(mixtures, c("mixed", "mixed_family", "mixture"))
   for (id in setdiff(ids, mixtures)) {
     spec <- contaminate_resolve_mechanism(id, list(), rep(1L, 4L), rep(5L, 4L), 3L)
     expect_true(is.function(spec$producer), info = id)
@@ -348,6 +348,7 @@ test_that("every mechanism stays inside each item's own range on a mixed battery
   })
   for (mechanism in setdiff(contaminate_mechanisms(), c("markov", "donor"))) {
     out <- cier_contaminate(x, items, prevalence = 0.5, mechanism = mechanism,
+                            mixture = sweep_mixture(mechanism),
                             extent = "sustained", seed = 8)
     for (j in seq_along(maxs)) {
       values <- out$responses[, j]
@@ -490,6 +491,246 @@ test_that("item-marginal replacement preserves the item means and damages the co
   # Both destroy the covariance; only the marginal one leaves the marginals where they were.
   expect_lt(damage[["sd_shift_mean"]],
             contamination_truth(uniform)$damage[["sd_shift_mean"]])
+})
+
+# ---- the within-item permutation ---------------------------------------------
+
+# Whether every item's realised distribution is exactly what it was, as a multiset. This is
+# the whole claim the mechanism exists to make, so it is asserted by identity and never by
+# a mean or a tolerance: a mean can agree while the distribution behind it has moved.
+same_marginals <- function(clean, contaminated) {
+  all(vapply(seq_len(ncol(clean)),
+             function(j) identical(sort(clean[, j]), sort(contaminated[, j])),
+             logical(1L)))
+}
+
+test_that("the permutation holds every item's realised marginal exactly, at any extent", {
+  items <- mech_items(p = 12L, scales = 3L)
+  x <- mech_matrix(n = 200L)
+  for (extent in c("full", "sustained")) {
+    for (prevalence in c(0.15, 1)) {
+      out <- cier_contaminate(x, items, prevalence = prevalence, mechanism = "permute",
+                              extent = extent, seed = 41)
+      expect_true(same_marginals(x, out$responses),
+                  label = sprintf("permute at %s, prevalence %g", extent, prevalence))
+      # It did work: a partial extent that changed nothing would pass the line above.
+      expect_gt(sum(contamination_truth(out)$changed), 0L)
+    }
+  }
+  # The distinction the pair exists for. Drawing WITH replacement holds the marginal in
+  # expectation, so a single sample's columns move -- by little, but by something.
+  drawn <- cier_contaminate(x, items, prevalence = 1, mechanism = "marginal",
+                            extent = "full", seed = 41)
+  expect_false(same_marginals(x, drawn$responses))
+})
+
+test_that("the permutation destroys the covariance it leaves the marginals alone", {
+  items <- mech_items(p = 12L, scales = 3L)
+  # A battery with real inter-item structure, so there is something to destroy.
+  x <- cier_simulate(300L, items, prevalence = 0, seed = 42)$responses
+  out <- cier_contaminate(x, items, prevalence = 1, mechanism = "permute",
+                          extent = "full", seed = 43)
+  damage <- contamination_truth(out)$damage
+  expect_equal(damage[["mean_shift_max"]], 0)
+  expect_equal(damage[["sd_shift_max"]], 0)
+  expect_gt(damage[["inter_item_r_change_abs"]], 0)
+})
+
+test_that("a permuted cell that receives its own value is applied and not changed", {
+  # The two masks keep exactly this apart, and a permutation is where the difference is
+  # largest: an item carrying few distinct values returns many cells to themselves.
+  items <- mech_items(p = 4L, scales = 1L)
+  x <- matrix(rep(c(1L, 1L, 1L, 5L), each = 40L), 40L, 4L)
+  out <- cier_contaminate(x, items, prevalence = 1, mechanism = "permute",
+                          extent = "full", seed = 44)
+  truth <- contamination_truth(out)
+  expect_true(all(truth$applied))
+  # A constant column can only return every cell to itself.
+  expect_false(any(truth$changed[, 1L]))
+  expect_identical(out$responses, x)
+})
+
+test_that("the permutation leaves the gaps where they are under either reading", {
+  items <- mech_items(p = 8L, scales = 2L)
+  x <- mech_matrix(n = 60L, p = 8L)
+  x[cbind(c(3L, 9L, 40L), c(2L, 5L, 7L))] <- NA_integer_
+  for (preserve in c(TRUE, FALSE)) {
+    out <- cier_contaminate(x, items, prevalence = 1, mechanism = "permute",
+                            extent = "full", preserve_missing = preserve, seed = 45)
+    # No gap moved and no answered cell became one: the mechanism moves values that exist,
+    # so the missingness is exactly the missingness it was handed.
+    expect_identical(is.na(out$responses), is.na(x), label = paste("preserve", preserve))
+    expect_true(same_marginals(x, out$responses))
+  }
+})
+
+test_that("the permutation is item-anchored, so a layout is inert at full extent", {
+  items <- mech_items(p = 12L, scales = 3L)
+  x <- mech_matrix(n = 80L)
+  run <- function(rule) {
+    cier_contaminate(x, items, prevalence = 0.4, mechanism = "permute", extent = "full",
+                     order = list(rule = rule, per = "sample"), seed = 46)
+  }
+  blocked <- run("blocked")
+  rotated <- run("rotate")
+  # The premise first: two rules that laid the battery out the same way would agree for a
+  # reason that has nothing to do with the mechanism.
+  expect_false(identical(blocked$order$position, rotated$order$position))
+  expect_identical(blocked$responses, rotated$responses)
+})
+
+# ---- a mixture the caller decides --------------------------------------------
+
+test_that("a caller's mixture draws its members in the shares its weights name", {
+  members <- c("staircase", "adjacent_mid", "random")
+  weights <- c(0.6, 0.3, 0.1)
+  spec <- check_mixture(list(members = members, weights = weights), NULL, "mixture",
+                        10L, rlang::current_env())
+  n_draws <- 200000L
+  drawn <- withr::with_seed(47L, contaminate_draw_mixture("mixture", n_draws, spec))
+  realised <- as.numeric(table(drawn)[spec$members]) / n_draws
+  band <- 3 * sqrt(spec$weights * (1 - spec$weights) / n_draws)
+  expect_true(all(abs(realised - spec$weights) < band))
+  # THE WEIGHTS KEY THE STREAM AS WRITTEN. A rescaled vector divides the careless set the
+  # same way, because sample.int() normalises, but it is a different key and so a different
+  # draw. Keyed on the shares instead, most scale factors would agree and a few would not --
+  # 7 * c(0.1, 0.2) normalises a bit away from c(0.1, 0.2) -- which is a rule that holds by
+  # seed. Here the caller keeps one weight vector and gets their data back.
+  scaled <- check_mixture(list(members = members, weights = 7 * weights), NULL, "mixture",
+                          10L, rlang::current_env())
+  expect_equal(scaled$weights, 7 * spec$weights)
+  expect_false(identical(scaled$id, spec$id))
+  # An assignment over the same members is a different spec again, so it takes its own key
+  # rather than borrowing the weight-free mixture's.
+  assigned <- check_mixture(NULL, rep(members, length.out = 12L), "mixture", 12L,
+                            rlang::current_env())
+  expect_false(identical(assigned$id, contaminate_mixture_id(spec$members)))
+})
+
+test_that("two spellings of one mixture are one mixture", {
+  items <- mech_items()
+  x <- mech_matrix(n = 120L)
+  plant <- function(members, weights) {
+    cier_contaminate(x, items, prevalence = 0.5, mechanism = "mixture",
+                     mixture = list(members = members, weights = weights),
+                     extent = "full", seed = 48)
+  }
+  a <- plant(c("straightline_uniform", "random", "staircase"), c(0.5, 0.3, 0.2))
+  b <- plant(c("staircase", "straightline_uniform", "random"), c(0.2, 0.5, 0.3))
+  expect_identical(a$responses, b$responses)
+  expect_identical(contamination_truth(a)$applied_by, contamination_truth(b)$applied_by)
+  # And a different mixture is a different mixture: the id is the members and the weights,
+  # so it separates two mixtures that share a member list.
+  c_out <- plant(c("straightline_uniform", "random", "staircase"), c(0.2, 0.3, 0.5))
+  expect_false(identical(contamination_truth(a)$applied_by,
+                         contamination_truth(c_out)$applied_by))
+})
+
+test_that("a caller's mixture keys its own substream and moves no other arm's draws", {
+  items <- mech_items()
+  x <- mech_matrix(n = 120L)
+  lone <- cier_contaminate(x, items, prevalence = 0.5, mechanism = "random",
+                           extent = "full", seed = 49)
+  crossed <- cier_contaminate(x, items, prevalence = 0.5,
+                              mechanism = c("random", "mixture"),
+                              mixture = list(members = c("random", "staircase")),
+                              extent = "full", seed = 49)
+  expect_identical(crossed$arms[["random/full/columns"]]$responses, lone$responses)
+})
+
+test_that("an assignment names each respondent's mechanism and draws nothing", {
+  items <- mech_items()
+  n <- 120L
+  x <- mech_matrix(n = n)
+  assignment <- rep(c("staircase", "adjacent_mid", "random"), length.out = n)
+  plant <- function(prevalence) {
+    cier_contaminate(x, items, prevalence = prevalence, mechanism = "mixture",
+                     assignment = assignment, extent = "full", seed = 50)
+  }
+  out <- plant(1)
+  truth <- contamination_truth(out)
+  expect_identical(unname(truth$applied_by[, 1L]), assignment)
+  # INDEXED BY ROW, not by a rank in the careless set: a respondent careless at two
+  # prevalences shows the same behaviour in both.
+  fewer <- contamination_truth(plant(0.25))
+  rows <- which(fewer$careless)
+  expect_identical(unname(fewer$applied_by[rows, 1L]), assignment[rows])
+})
+
+test_that("a caller's mixture is refused before any draw when a member cannot be written", {
+  # The members reach the same up-front check the registered mixtures reach, so a factorial
+  # fails on its arguments rather than halfway through an arm.
+  items <- mech_items()
+  x <- mech_matrix()
+  expect_error(
+    cier_contaminate(x, items, mechanism = "mixture",
+                     mixture = list(members = c("random", "donor"))),
+    class = "cier_error_donor"
+  )
+  wide <- data.frame(scale = rep(c("A", "B"), each = 6L), max = rep(c(4L, 7L), each = 6L))
+  expect_error(
+    cier_contaminate(mech_matrix(p = 12L, k = 4L), wide, prevalence = 0,
+                     mechanism = "mixture",
+                     mixture = list(members = c("random", "markov"))),
+    class = "cier_error_mixed_lattice"
+  )
+  expect_error(
+    cier_contaminate(x, items, mechanism = "mixture",
+                     assignment = rep("donor", nrow(x))),
+    class = "cier_error_donor"
+  )
+})
+
+test_that("a caller's mixture refuses the readings that would silently pick one", {
+  items <- mech_items()
+  x <- mech_matrix()
+  members <- list(members = c("random", "staircase"))
+  # Neither reading given, both given, and a mixture nobody plants.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture"),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = "mixture", mixture = members,
+                                assignment = rep("random", nrow(x))),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = "random", mixture = members),
+               class = "cier_error_input")
+  # A mixture cannot hold a mixture: the member is what gets resolved, so there would be
+  # nothing left to resolve.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                mixture = list(members = c("random", "mixed"))),
+               class = "cier_error_input")
+  # A mixture of one is that mechanism, and a weight vector must be usable as shares.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                mixture = list(members = "random")),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                mixture = list(members = c("random", "staircase"),
+                                               weights = c(0, 0))),
+               class = "cier_error_input")
+  # An assignment is a per-respondent fact, so it is one value per row of `responses`, and
+  # a respondent with no mechanism named is not one of them. A vector of the right length
+  # that is a factor, or that carries a gap, must not be refused for its LENGTH -- that
+  # message names the one thing about it that is right.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                assignment = rep("random", nrow(x) - 1L)),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                assignment = factor(rep("random", nrow(x)))),
+               class = "cier_error_input")
+  # A MATRIX carries n cells in any shape at all, and it passes both a character test and a
+  # length test -- so taken on those two alone it would be read down its columns and hand
+  # every respondent somebody else's mechanism.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                assignment = matrix(rep(c("random", "staircase"),
+                                                        each = nrow(x) %/% 2L),
+                                                    nrow(x) %/% 2L, 2L)),
+               class = "cier_error_input")
+  expect_error(cier_contaminate(x, items, mechanism = "mixture",
+                                assignment = replace(rep("random", nrow(x)), 2L, NA)),
+               class = "cier_error_input")
+  # And a mixture's parameters are its definition, so it takes no knobs.
+  expect_error(cier_contaminate(x, items, mechanism = "mixture", mixture = members,
+                                mechanism_params = list(mixture = list(step = 2L))),
+               class = "cier_error_input")
 })
 
 # ---- same-person substitution ------------------------------------------------

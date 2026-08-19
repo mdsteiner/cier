@@ -6,15 +6,22 @@
 # times in a later layer), not a content producer.
 #
 # THE PRODUCER CONTRACT IS (n_rows, mins, maxs, params, call, ctx). The first five say WHAT
-# to write; `ctx` says WHERE, and carries the three things the others cannot express: which
-# COLUMNS the block fills, which ROWS of which unperturbed SOURCE matrix they belong to, and
-# each cell's PRESENTED OFFSET along the walk. Its default is the no-order, no-source case --
-# column order is presented order -- so a producer called on a bare block behaves exactly as
-# it did before the context existed. An item-anchored mechanism needs the columns and the
-# source (it draws from that item's own marginal); a sequence-anchored one needs the offsets,
-# because a randomised presentation means column order is NOT the order the walk was walked.
-# NO producer reads the block's column order -- every walk, chain and toggle is indexed by
+# to write; `ctx` says WHERE, and carries the four things the others cannot express: which
+# COLUMNS the block fills, which ROWS of which unperturbed SOURCE matrix they belong to,
+# each cell's PRESENTED OFFSET along the walk, and which of the block's cells the caller
+# will KEEP. Its default is the no-order, no-source, whole-block case -- column order is
+# presented order -- so a producer called on a bare block behaves exactly as it did before
+# the context existed. An item-anchored mechanism needs the columns and the source (it draws
+# from that item's own marginal); a sequence-anchored one needs the offsets, because a
+# randomised presentation means column order is NOT the order the walk was walked. NO
+# producer reads the block's column order -- every walk, chain and toggle is indexed by
 # its own cell's offset -- so a caller may hand the columns over in any order at all.
+#
+# ONLY A PRODUCER WITH A PROMISE OVER A SET READS `applied`, WHICH IS WHY IT IS DEFAULTED.
+# The caller writes a whole block and keeps the cells the careless run covers, and that is
+# enough for every producer whose promise holds cell by cell: what a cell receives does not
+# depend on whether the neighbour beside it was kept. Every producer but `sim_block_permute`
+# ignores the field and writes exactly what it wrote before it existed.
 #
 # EVERY VALUE SET IS DEFINED PER ITEM, because response width varies WITHIN a battery and not
 # only between batteries -- real questionnaires mix 4- and 7-option items in one sequence. A
@@ -53,14 +60,17 @@
 # `rows` indexes them in respondent space, and `offset` is each cell's step along the walk,
 # defaulting to the column index because with no order recorded that is all there is. A step
 # is a non-negative whole number and need not be contiguous: the respondent may have answered
-# slots this battery does not score, and the walk moved on over those too.
+# slots this battery does not score, and the walk moved on over those too. `applied` is the
+# n_rows x p mask of the cells the caller keeps, and NULL says the block IS the run.
 sim_block_context <- function(n_rows, mins, maxs, columns = seq_along(mins),
-                              source = NULL, rows = NULL, offset = NULL, donor = NULL) {
+                              source = NULL, rows = NULL, offset = NULL, donor = NULL,
+                              applied = NULL) {
   p <- length(mins)
   mn <- matrix(as.integer(mins), n_rows, p, byrow = TRUE)
   mx <- matrix(as.integer(maxs), n_rows, p, byrow = TRUE)
   list(mins = mn, maxs = mx, span = mx - mn + 1L,
        columns = columns, source = source, rows = rows, donor = donor,
+       applied = applied,
        offset = offset %||% matrix(seq_len(p) - 1L, n_rows, p, byrow = TRUE))
 }
 
@@ -276,6 +286,11 @@ sim_block_random <- function(n_rows, mins, maxs, params = list(),
 # carries in the UNPERTURBED matrix. Every item mean and SD survives in expectation and only
 # the covariance structure is destroyed, so nothing reading marginals can see it.
 #
+# IN EXPECTATION IS NOT EXACTLY. A draw WITH replacement leaves the realised column a
+# multinomial wobble away from the marginal it came from, so a single sample's item mean does
+# move. `sim_block_permute` below is the exact form and is kept beside this one for that
+# reason alone.
+#
 # THE MARGINAL COMES FROM THE MATRIX HANDED IN, NEVER FROM THE ONE BEING WRITTEN. Estimating
 # it from the partly-contaminated copy would make the mechanism a function of its own output,
 # and the difficulty of the resulting data would then move with prevalence for a reason that
@@ -303,6 +318,54 @@ sim_block_marginal <- function(n_rows, mins, maxs, params = list(),
     if (length(observed) > 0L) {
       out[, j] <- observed[sample.int(length(observed), n_rows, replace = TRUE)]
     }
+  }
+  out
+}
+
+# within-item permutation: the values the UNPERTURBED matrix already holds at an item's
+# applied cells, shuffled among the respondents who carry one. Nothing is drawn from a
+# distribution and nothing is invented, so the item's realised distribution after
+# contamination is the same multiset it was before -- exactly, in every sample, at any
+# extent -- while every relationship between items is destroyed. `marginal` above holds the
+# same marginal in expectation only, and the difference between the two IS that distinction.
+#
+# IT READS `applied` BECAUSE ITS PROMISE IS OVER A SET: a permutation of the whole column
+# would have its kept half taken from a shuffle whose other half was thrown away, which is
+# exact only where the run covers everybody.
+#
+# TWO CARELESS RESPONDENTS ARE THE MINIMUM. One can only take their own answers back, so the
+# mechanism runs, reports every cell applied, and changes nothing.
+#
+# A CELL WHOSE SOURCE IS MISSING TAKES NO PART AND STAYS MISSING, under either reading of
+# `preserve_missing`. This mechanism exchanges values that exist: it has none to put in a
+# gap, and moving the gap somewhere else would trade one respondent's missing answer for
+# another's, which changes the missingness at the same time as the carelessness.
+#
+# THE DRAWS ARE PER RESPONDENT; THE OUTCOME CANNOT BE. One key per cell is drawn for every
+# row of the block, kept or not, and the permutation is the ranking of the keys the kept rows
+# happen to carry. The draws thus obey the rule every other per-person quantity obeys, and
+# widening or narrowing the run re-draws nothing. What a respondent RECEIVES is still a
+# property of the set. No arrangement of the draws can change that. A permutation has no
+# per-person definition, because there is nobody to take a value from until the set is fixed.
+# That is the mechanism rather than a defect in it.
+sim_block_permute <- function(n_rows, mins, maxs, params = list(),
+                              call = rlang::caller_env(),
+                              ctx = sim_block_context(n_rows, mins, maxs)) {
+  if (is.null(ctx$source) || is.null(ctx$rows)) {
+    cier_abort(
+      "cier_error_input",
+      c("A within-item permutation needs the unperturbed responses to permute.",
+        "i" = "It is a contamination mechanism: {.fn cier_contaminate} supplies them."),
+      data = list(arg = "mechanism"), call = call
+    )
+  }
+  p <- length(mins)
+  out <- ctx$source[ctx$rows, ctx$columns, drop = FALSE]
+  kept <- ctx$applied %||% array(TRUE, dim(out))
+  keys <- matrix(stats::runif(n_rows * p), n_rows, p)
+  for (j in seq_len(p)) {
+    take <- which(kept[, j] & !is.na(out[, j]))
+    out[take[order(keys[take, j])], j] <- out[take, j]
   }
   out
 }
@@ -777,7 +840,7 @@ sim_pattern_names <- function() {
 
 # The accepted per-producer knob names (the pattern_params allowlist). Mirrors each
 # producer's `params$...` reads, so a typo'd knob is a typed error rather than a
-# silently-ignored default. speeder, marginal and donor take no knobs.
+# silently-ignored default. speeder, marginal, permute and donor take no knobs.
 #
 # EVERY NAME HERE IS ONE A PRODUCER READS, and that is what makes the allowlist honest. The
 # contamination layer adds one of its own on top (`break_prob`, R/contaminate-mechanisms.R),
@@ -794,14 +857,15 @@ sim_pattern_knob_names <- function() {
     markov       = c("transition", "initial"),
     speeder      = character(0L),
     marginal     = character(0L),
+    permute      = character(0L),
     donor        = character(0L)
   )
 }
 
 # The content producers, name -> block function. speeder is absent (its rows keep their
-# attentive content), so sim_block_fun("speeder") is NULL; marginal and donor are here but
-# not in the pattern allowlist above, because both read a second matrix that only the
-# contamination layer has.
+# attentive content), so sim_block_fun("speeder") is NULL; marginal, permute and donor are
+# here but not in the pattern allowlist above, because each reads a second matrix that only
+# the contamination layer has.
 sim_pattern_registry <- function() {
   list(
     random       = sim_block_random,
@@ -812,6 +876,7 @@ sim_pattern_registry <- function() {
     alternating  = sim_block_alternating,
     markov       = sim_block_markov,
     marginal     = sim_block_marginal,
+    permute      = sim_block_permute,
     donor        = sim_block_donor
   )
 }

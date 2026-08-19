@@ -1,3 +1,12 @@
+# The `mixture` argument a sweep over every registered mechanism has to supply. The caller's
+# own slot names no members of its own, so a loop that plants each id in turn would stop at
+# the one id that cannot stand alone; every other id takes NULL and the call is unchanged.
+sweep_mixture <- function(mechanism) {
+  if (identical(mechanism, "mixture")) {
+    list(members = c("random", "staircase"))
+  }
+}
+
 # Whether `target` is reachable from anywhere inside `x`, by identity rather than by value:
 # two masks that happen to agree are not the same object, and what the firewall claims is
 # that the scoring handoff holds no REFERENCE to a truth object. Recursion is bounded by
