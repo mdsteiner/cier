@@ -142,13 +142,64 @@ test_that("switch_prob = 0 is a pure straightliner (no toggle)", {
   expect_identical(as.integer(blk), rep(3L, 8))           # constant midpoint
 })
 
-test_that("midpoint is the upper middle on even-K, the centre on odd-K", {
-  # K = 4 (min 1, max 4): round_half_up((1 + 4)/2) = round_half_up(2.5) = 3.
-  # K = 5 (min 1, max 5): 3. Heterogeneous battery mixes both.
-  blk <- sim_block_midpoint(1L, c(1, 1), c(4, 5), list())
-  expect_identical(as.integer(blk), c(3L, 3L))
-  blk0 <- sim_block_midpoint(1L, c(0, -3), c(3, 3), list())   # 0..3 (K4), -3..3 (K7)
-  expect_identical(as.integer(blk0), c(2L, 0L))              # round_half_up(1.5)=2, mid 0
+test_that("midpoint is the centre on odd-K and splits the two middles on even-K", {
+  # K = 5 (min 1, max 5) and K = 7 (min -3, max 3) have a middle category, so every
+  # respondent takes it and nothing is drawn.
+  odd <- sim_block_midpoint(4L, c(1, -3), c(5, 3), list())
+  expect_identical(as.integer(odd), rep(c(3L, 0L), each = 4L))
+  # K = 4 has none: (1 + 4)/2 = 2.5 and (0 + 3)/2 = 1.5 sit between two categories, so each
+  # respondent takes one of the pair. Both, over enough of them.
+  even <- withr::with_seed(3L, sim_block_midpoint(200L, c(1, 0), c(4, 3), list()))
+  expect_setequal(unique(even[, 1L]), c(2L, 3L))
+  expect_setequal(unique(even[, 2L]), c(1L, 2L))
+  # ONE coin per respondent, not one per cell: a respondent low on one even item is low on
+  # every one of them, so the pair is a property of the person and not of the column.
+  expect_identical(even[, 1L] - 1L, even[, 2L])
+  # Balanced, not merely varied. Three SE on 200 fair coins is about 0.106.
+  expect_lt(abs(mean(even[, 1L] == 3L) - 0.5), 0.106)
+})
+
+test_that("the boundary coin is drawn only where a position lands on one", {
+  # A battery with a middle category consumes no variates, so an odd-K midpoint block leaves
+  # the stream exactly where an unsplit one did -- which is what keeps every seeded odd-K
+  # output where it was.
+  before <- withr::with_seed(9L, {
+    sim_block_midpoint(6L, rep(1, 3), rep(5, 3), list())
+    .Random.seed
+  })
+  expect_identical(before, withr::with_seed(9L, .Random.seed))
+  # An even-K battery does draw.
+  after <- withr::with_seed(9L, {
+    sim_block_midpoint(6L, rep(1, 3), rep(4, 3), list())
+    .Random.seed
+  })
+  expect_false(identical(before, after))
+  # The map without the split never draws, whatever the parity -- the two positions a walk
+  # turns between are endpoints of a range, not a category anybody repeats.
+  ctx <- sim_block_context(6L, rep(1L, 3L), rep(4L, 3L))
+  ends <- withr::with_seed(9L, {
+    sim_ctx_grid(0.5, ctx)
+    .Random.seed
+  })
+  expect_identical(before, ends)
+})
+
+test_that("a toggled straightliner switches to the mirror, on a boundary too", {
+  # switch_prob writes the mirrored response, and the mirror of the lower of two central
+  # categories is the upper one. Reflecting the grid instead rounds both sides the same way,
+  # so the toggle would write the value it switched away from and be invisible.
+  mid <- withr::with_seed(5L, {
+    sim_block_straightline(60L, rep(1, 8), rep(4, 8),
+                           list(anchor = "position", q = 0.5, switch_prob = 1))
+  })
+  # K = 4 at q = 0.5 sits between categories 2 and 3, so every row alternates between them.
+  for (i in seq_len(60L)) {
+    expect_setequal(unique(as.integer(mid[i, ])), c(2L, 3L))
+  }
+  # Away from a boundary the mirror is the ordinary reflection, unchanged.
+  off <- sim_block_straightline(1L, rep(1, 6), rep(5, 6),
+                                list(anchor = "position", q = 0.25, switch_prob = 1))
+  expect_setequal(unique(as.integer(off)), c(2L, 4L))
 })
 
 test_that("extreme is min or max only (p_high in {0, 1} pins it)", {
@@ -167,6 +218,85 @@ test_that("diagonal cyclic wraps; bounce zigzags (Biemann footnote-2)", {
                             list(start = 1, step = 1, bounce = TRUE))
   expect_identical(as.integer(bnc), ref_diagonal_bounce(1L, 1L, 5L, 10L))
   expect_identical(as.integer(bnc), ref_biemann_bounce)     # 1,2,3,4,5,4,3,2,1,2
+})
+
+test_that("the walk turns between two given positions instead of the scale ends", {
+  # lo = 2, hi = 4 on a five-option item: 2,3,4,3,2,... -- period 2*(4-2) = 4, and neither
+  # endpoint of the scale is ever written.
+  blk <- sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
+                            list(start = 1, step = 1, bounce = TRUE, lo = 2, hi = 4))
+  expect_identical(as.integer(blk),
+                   ref_diagonal_window(1L, 1L, rep(1L, 10L), rep(5L, 10L),
+                                       0:9, TRUE, lo = 2L, hi = 4L))
+  expect_identical(as.integer(blk), c(2L, 3L, 4L, 3L, 2L, 3L, 4L, 3L, 2L, 3L))
+  # Cyclic over the same window wraps rather than turning: 2,3,4,2,...
+  cyc <- sim_block_diagonal(1L, rep(1, 8), rep(5, 8),
+                            list(start = 1, step = 1, bounce = FALSE, lo = 2, hi = 4))
+  expect_identical(as.integer(cyc), c(2L, 3L, 4L, 2L, 3L, 4L, 2L, 3L))
+  # Absent endpoints ARE the scale ends -- byte-identical to the call without them, which is
+  # what keeps every staircase where it was.
+  bare <- sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
+                             list(start = 1, step = 1, bounce = TRUE))
+  ends <- sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
+                             list(start = 1, step = 1, bounce = TRUE, lo = 1, hi = 5))
+  expect_identical(bare, ends)
+  expect_identical(as.integer(bare), ref_biemann_bounce)
+})
+
+test_that("the endpoints are positions on the widest item's grid, not category numbers", {
+  # lo = 2, hi = 5 on a 4-/7-option battery: the seven-option items get the window [2, 5],
+  # the four-option ones [2, 3] -- the same fraction of each scale. A literal-category
+  # reading would put a 5 into a four-option item.
+  mins <- rep(1L, 8L)
+  maxs <- rep(c(7L, 4L), each = 4L)
+  blk <- sim_block_diagonal(1L, mins, maxs,
+                            list(start = 1, step = 1, bounce = TRUE, lo = 2, hi = 5))
+  expect_identical(as.integer(blk),
+                   ref_diagonal_window(1L, 1L, mins, maxs, 0:7, TRUE, lo = 2L, hi = 5L))
+  expect_identical(as.integer(blk), c(2L, 3L, 4L, 5L, 2L, 3L, 2L, 3L))
+  # A window the widest item separates can COLLAPSE on a narrow one: positions 2 and 3 of a
+  # seven-option grid are both category 2 of a four-option item, which then holds that value
+  # while the wide items walk. It must not become a division by zero or an NA cell.
+  narrow <- sim_block_diagonal(1L, mins, maxs,
+                               list(start = 1, step = 1, bounce = TRUE, lo = 2, hi = 3))
+  expect_false(anyNA(narrow))
+  expect_identical(as.integer(narrow[, 5:8]), rep(2L, 4L))
+  expect_identical(as.integer(narrow[, 1:4]), c(2L, 3L, 2L, 3L))
+})
+
+test_that("hold repeats each category for that many presented positions", {
+  blk <- sim_block_diagonal(1L, rep(1, 12), rep(5, 12),
+                            list(start = 1, step = 1, bounce = TRUE, hold = 3))
+  expect_identical(as.integer(blk),
+                   ref_diagonal_window(1L, 1L, rep(1L, 12L), rep(5L, 12L),
+                                       0:11, TRUE, hold = 3L))
+  expect_identical(as.integer(blk), rep(c(1L, 2L, 3L, 4L), each = 3L))
+  # hold = 1 is no hold at all, so it must reproduce the plain walk exactly.
+  expect_identical(sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
+                                      list(start = 1, step = 1, bounce = TRUE, hold = 1)),
+                   sim_block_diagonal(1L, rep(1, 10), rep(5, 10),
+                                      list(start = 1, step = 1, bounce = TRUE)))
+  # One hold per respondent: the runs are the person's, not the block's.
+  rows <- sim_block_diagonal(2L, rep(1, 8), rep(5, 8),
+                             list(start = 1, step = 1, bounce = TRUE, hold = c(2, 4)))
+  expect_identical(as.integer(rows[1L, ]), rep(c(1L, 2L, 3L, 4L), each = 2L))
+  expect_identical(as.integer(rows[2L, ]), rep(c(1L, 2L), each = 4L))
+})
+
+test_that("hold and the endpoints compose, and a hold past the run is a straightline", {
+  blk <- sim_block_diagonal(1L, rep(1, 9), rep(7, 9),
+                            list(start = 1, step = 1, bounce = TRUE, lo = 3, hi = 5,
+                                 hold = 2))
+  expect_identical(as.integer(blk),
+                   ref_diagonal_window(1L, 1L, rep(1L, 9L), rep(7L, 9L),
+                                       0:8, TRUE, lo = 3L, hi = 5L, hold = 2L))
+  expect_identical(as.integer(blk), c(3L, 3L, 4L, 4L, 5L, 5L, 4L, 4L, 3L))
+  # A hold longer than the run leaves the walk on its first category throughout. That is a
+  # straightliner -- this walk's own tail, and a property of where the run fell rather than
+  # of the parameter, so it resolves rather than raising.
+  long <- sim_block_diagonal(1L, rep(1, 6), rep(5, 6),
+                             list(start = 1, step = 1, bounce = TRUE, hold = 20))
+  expect_identical(as.integer(long), rep(1L, 6L))
 })
 
 test_that("alternating cycles through its values at the given period", {
@@ -336,6 +466,28 @@ test_that("producers reject impossible parameters with typed errors", {
                        list(bounce = TRUE, step = 8)),       # 2 * (5 - 1) = 8
     class = "cier_error_input"
   )
+  # A hold cannot freeze the walk, so a step the guard admits stays admitted whatever the
+  # hold is: the divisor rescales the walk's clock and the guard reads the clock's step.
+  held <- sim_block_diagonal(1L, rep(1, 12), rep(5, 12),
+                             list(bounce = TRUE, step = 3, hold = 4))
+  expect_gt(length(unique(as.integer(held))), 1L)
+  # The two endpoints must differ: a window of zero width is not a walk at all, and the
+  # refusal names that rather than leaving the walk to stand still on every item. The
+  # narrowed window has its own period, so the step guard follows it.
+  expect_error(
+    sim_block_diagonal(1L, rep(1, 5), rep(5, 5), list(bounce = TRUE, lo = 3, hi = 3)),
+    class = "cier_error_input"
+  )
+  expect_error(                                              # 2 * (4 - 2) = 4
+    sim_block_diagonal(1L, rep(1, 5), rep(5, 5),
+                       list(bounce = TRUE, step = 4, lo = 2, hi = 4)),
+    class = "cier_error_input"
+  )
+  # ...and the step the FULL range rejects is admissible once the window changes the period:
+  # 2*(4 - 1) = 6 does not divide 8, and the walk moves.
+  narrowed <- sim_block_diagonal(1L, rep(1, 6), rep(5, 6),
+                                 list(bounce = TRUE, step = 8, start = 1, lo = 1, hi = 4))
+  expect_gt(length(unique(as.integer(narrowed))), 1L)
   expect_error(                                              # < 2 distinct values
     sim_block_alternating(1L, rep(1, 5), rep(5, 5),
                           list(period = 2, values = c(3, 3))),
@@ -360,6 +512,14 @@ test_that("producers reject out-of-range per-row params and bad markov specs", {
   )
   expect_error(                                              # diagonal step not >= 1
     sim_block_diagonal(1L, rep(1, 5), rep(5, 5), list(step = 0)),
+    class = "cier_error_input"
+  )
+  expect_error(                                              # hold below one walk position
+    sim_block_diagonal(1L, rep(1, 5), rep(5, 5), list(hold = 0)),
+    class = "cier_error_input"
+  )
+  expect_error(                                              # endpoint position > K
+    sim_block_diagonal(1L, rep(1, 5), rep(5, 5), list(hi = 9)),
     class = "cier_error_input"
   )
   expect_error(                                              # alternating period < 2

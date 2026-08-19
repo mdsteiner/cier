@@ -193,7 +193,11 @@ sim_validate_window <- function(prop_temporary, onset_window, p, call) {
 #' - `midpoint`: `jitter` (non-negative whole number, default 0).
 #' - `extreme`: `p_high` (0..1, default 0.5).
 #' - `diagonal`: `step` (positive whole number, default 1), `start` (1..K),
-#'   `bounce` (logical, default `FALSE`).
+#'   `bounce` (logical, default `FALSE`), `lo` and `hi` (the two positions in 1..K the walk
+#'   turns between, defaulting to the scale ends -- positions, **not** raw response values,
+#'   so a pair means the same fraction of every item's scale), `hold` (whole `>= 1`, default
+#'   1: how many presented positions each category is held for, so above 1 the walk writes
+#'   runs of that length).
 #' - `alternating`: `period` (whole `>= 2`, default 2), `values` (positions in
 #'   1..K, **not** raw response values -- or a `period` x items matrix of raw values, one
 #'   column per item, which is how a pair stays adjacent on items of different width),

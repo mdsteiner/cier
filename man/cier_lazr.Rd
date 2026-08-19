@@ -67,7 +67,7 @@ of 0.41 -- and those two numbers are what tells you that is what you are looking
 \section{What this catches}{
 
 Predictable, repetitive responding of every kind -- straightlining, locking,
-diagonal-lining, and seesaw / alternating patterns. Every period-1 and period-2 pattern
+diagonal-lining, and alternating patterns. Every period-1 and period-2 pattern
 scores exactly \code{1} at every item and option count: straightlining, endpoint alternation
 and adjacent alternation alike.
 }

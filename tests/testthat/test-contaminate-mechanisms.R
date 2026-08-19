@@ -45,15 +45,44 @@ test_that("every mechanism resolves to a producer, and the registered ones take 
                            contaminate_mechanism_table()))
   expect_setequal(mixtures, c("mixed", "mixed_family"))
   for (id in setdiff(ids, mixtures)) {
-    spec <- contaminate_resolve_mechanism(id, list(), rep(1L, 4L), rep(5L, 4L))
+    spec <- contaminate_resolve_mechanism(id, list(), rep(1L, 4L), rep(5L, 4L), 3L)
     expect_true(is.function(spec$producer), info = id)
   }
   # A registered parameterisation IS its parameters, so a knob would produce something else
-  # under its name.
-  for (id in c("staircase", "adjacent_mid", "random_upper", "straightline_low", mixtures)) {
+  # under its name -- the two whose parameters are DRAWN per respondent included.
+  for (id in c("staircase", "seesaw", "moving_straightline", "adjacent_mid",
+               "random_upper", "straightline_low", mixtures)) {
     expect_length(knobs[[id]], 0L)
   }
-  expect_setequal(knobs$alternating, c("period", "values", "start_offset"))
+  expect_setequal(knobs$alternating,
+                  c("period", "values", "start_offset", "break_prob"))
+  # `break_prob` is the contamination layer's, so it reaches the mechanisms that write a
+  # sequence and no producer's own allowlist.
+  expect_false("break_prob" %in% unlist(sim_pattern_knob_names()))
+  expect_setequal(names(Filter(function(k) "break_prob" %in% k, knobs)),
+                  c("straightline", "alternating", "midpoint", "extreme",
+                    "diagonal", "markov"))
+})
+
+test_that("a per-respondent parameterisation is resolved for every row of the block", {
+  # `seesaw` and `moving_straightline` have no literal to register -- "drawn per person" IS
+  # the definition -- so the table draws them, and it must draw one per row rather than one
+  # for the block.
+  mins <- rep(1L, 6L)
+  maxs <- rep(5L, 6L)
+  spec <- withr::with_seed(4L,
+                           contaminate_resolve_mechanism("seesaw", list(), mins, maxs, 50L))
+  expect_length(spec$params$lo, 50L)
+  expect_length(spec$params$hi, 50L)
+  expect_true(all(spec$params$lo < spec$params$hi))
+  expect_true(all(spec$params$lo >= 1L & spec$params$hi <= 5L))
+  # Every pair, not a fixed window that happens to vary.
+  expect_gt(length(unique(paste(spec$params$lo, spec$params$hi))), 1L)
+  hold <- withr::with_seed(4L, {
+    contaminate_resolve_mechanism("moving_straightline", list(), mins, maxs, 50L)$params$hold
+  })
+  expect_length(hold, 50L)
+  expect_true(all(hold >= 2L & hold <= 10L))
 })
 
 test_that("an unknown mechanism and a knob on a registered one are typed errors", {
@@ -99,6 +128,68 @@ test_that("the staircase writes the same walk wherever the onset falls", {
   }, logical(1L)))
   expect_identical(runs, TRUE)
   expect_gt(length(unique(rowSums(truth$applied))), 1L)     # the onsets did differ
+})
+
+test_that("the seesaw turns between two drawn categories and repeats no value", {
+  # The staircase with its window drawn instead of fixed at the ends. Each respondent's run
+  # therefore covers part of the scale, and which part is theirs.
+  items <- mech_items(p = 16L, scales = 1L)
+  out <- cier_contaminate(mech_matrix(n = 60L, p = 16L), items, prevalence = 1,
+                          mechanism = "seesaw", extent = "full", seed = 12)
+  runs <- lapply(seq_len(60L), function(i) as.integer(out$responses[i, ]))
+  windows <- vapply(runs, function(r) paste(range(r), collapse = "-"), character(1L))
+  expect_gt(length(unique(windows)), 3L)                    # drawn, not fixed
+  # A step-of-one walk never repeats a value, whatever its window -- that is the whole
+  # contrast with the moving straightline.
+  expect_true(all(vapply(runs, function(r) all(diff(r) != 0L), logical(1L))))
+  # ...and it is the general walk on that respondent's own window, at SOME phase -- the
+  # phase is drawn and is not recoverable from the sequence, so the claim is that one of
+  # the five reproduces the row exactly, not that a guessed one does.
+  for (r in runs[1:5]) {
+    matches <- vapply(seq_len(5L), function(s) {
+      identical(r, ref_diagonal_window(s, 1L, rep(1L, 16L), rep(5L, 16L), 0:15, TRUE,
+                                       lo = min(r), hi = max(r)))
+    }, logical(1L))
+    expect_true(any(matches))
+  }
+})
+
+test_that("the moving straightline holds each category for a run of two to ten", {
+  items <- mech_items(p = 30L, scales = 1L)
+  out <- cier_contaminate(mech_matrix(n = 60L, p = 30L), items, prevalence = 1,
+                          mechanism = "moving_straightline", extent = "full", seed = 12)
+  holds <- vapply(seq_len(60L), function(i) {
+    r <- as.integer(out$responses[i, ])
+    # Every interior run IS the hold -- the walk steps to a new category every `hold`
+    # positions, and the turn is no exception. Only the first and last are truncated, by the
+    # phase and by the sequence end, so they are dropped.
+    min(utils::head(rle(r)$lengths[-1L], -1L))
+  }, integer(1L))
+  expect_true(all(holds >= 2L & holds <= 10L))
+  expect_gt(length(unique(holds)), 3L)                      # drawn per person
+  # Where the seesaw repeats no value at all, this one repeats every one of them: that is
+  # what separates the two for any statistic that reads runs.
+  seesaw <- cier_contaminate(mech_matrix(n = 60L, p = 30L), items, prevalence = 1,
+                             mechanism = "seesaw", extent = "full", seed = 12)
+  longest <- function(o) {
+    max(vapply(seq_len(60L), function(i) max(rle(as.integer(o$responses[i, ]))$lengths),
+               integer(1L)))
+  }
+  expect_identical(longest(seesaw), 1L)
+  expect_gte(longest(out), 2L)
+  # The hold is the respondent's, so it survives a prevalence they were not drawn at: a
+  # parameter drawn for the SELECTED rows would take its value from where a person landed in
+  # the careless set, and every paired contrast would carry that noise. The run's opening
+  # value cannot show a hold, so it is read off the planted runs.
+  fewer <- cier_contaminate(mech_matrix(n = 60L, p = 30L), items, prevalence = 0.5,
+                            mechanism = "moving_straightline", extent = "full", seed = 12)
+  shared <- which(rowSums(contamination_truth(fewer)$applied) > 0L)
+  expect_gt(length(shared), 5L)
+  hold_of <- function(o, i) {
+    min(utils::head(rle(as.integer(o$responses[i, ]))$lengths[-1L], -1L))
+  }
+  expect_identical(vapply(shared, hold_of, integer(1L), o = out),
+                   vapply(shared, hold_of, integer(1L), o = fewer))
 })
 
 test_that("the endpoint alternation is the two endpoints, per item", {
@@ -201,9 +292,9 @@ test_that("the family mixture weights the behaviours equally, not the member ids
   entry <- contaminate_mechanism_table()$mixed_family
   families <- contaminate_mechanism_families()
   expect_identical(entry$mixture, unlist(families, use.names = FALSE))
-  # Six random and straightline variants at 1/12, four alternating ones at 1/16, the
-  # staircase at 1/4: four equally likely behaviours, whatever the number of variants in each.
-  expect_equal(entry$weights, c(rep(1 / 12, 6L), rep(1 / 16, 4L), 1 / 4))
+  # Nine random, straightline and walk variants at 1/12 and four alternating ones at 1/16:
+  # four equally likely behaviours, whatever the number of variants in each.
+  expect_equal(entry$weights, c(rep(1 / 12, 6L), rep(1 / 16, 4L), rep(1 / 12, 3L)))
   expect_equal(sum(entry$weights), 1)
   expect_equal(as.numeric(tapply(entry$weights, rep(names(families), lengths(families)),
                                  sum)),
@@ -211,7 +302,7 @@ test_that("the family mixture weights the behaviours equally, not the member ids
   # The grouping is the argument, not a hard-coded table: halve one family's weight and its
   # variants halve with it, which is what a caller-supplied grouping would need.
   tilted <- contaminate_family_mixture(families, c(1, 1, 1, 0.5))
-  expect_equal(tilted$weights[[11L]], 1 / 7)
+  expect_equal(tilted$weights[[11L]], 1 / 21)
   expect_equal(sum(tilted$weights), 1)
 })
 

@@ -6,8 +6,8 @@
 \description{
 The largest absolute Pearson correlation between a respondent's presented response
 sequence and its lag-shifted self, over a range of lags (Gottfried, Jezek, Kralova &
-Rihacek, 2022). A repeating pattern -- seesaw, diagonal, straightlining -- yields high
-autocorrelation, so the suspicious tail is the upper one. Computed over the raw
+Rihacek, 2022). A repeating pattern -- alternation, a diagonal walk, straightlining --
+yields high autocorrelation, so the suspicious tail is the upper one. Computed over the raw
 responses in presented order, with no reverse-keying and no scale blocking.
 }
 \details{
@@ -50,7 +50,7 @@ value must satisfy \verb{min_lag <= max_lag <= k - 3}.
 
 \section{What this catches}{
 
-Repetitive and periodic responding -- seesaw, alternating, diagonal, and (through the
+Repetitive and periodic responding -- alternating, diagonal, and (through the
 zero-variance convention) straightlining.
 }
 

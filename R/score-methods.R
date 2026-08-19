@@ -188,7 +188,7 @@ score_longstring <- function(d) {
 #'
 #' @section What this catches:
 #' Predictable, repetitive responding of every kind -- straightlining, locking,
-#' diagonal-lining, and seesaw / alternating patterns. Every period-1 and period-2 pattern
+#' diagonal-lining, and alternating patterns. Every period-1 and period-2 pattern
 #' scores exactly `1` at every item and option count: straightlining, endpoint alternation
 #' and adjacent alternation alike.
 #'
@@ -228,8 +228,8 @@ score_lazr <- function(d) {
 #'
 #' The largest absolute Pearson correlation between a respondent's presented response
 #' sequence and its lag-shifted self, over a range of lags (Gottfried, Jezek, Kralova &
-#' Rihacek, 2022). A repeating pattern -- seesaw, diagonal, straightlining -- yields high
-#' autocorrelation, so the suspicious tail is the upper one. Computed over the raw
+#' Rihacek, 2022). A repeating pattern -- alternation, a diagonal walk, straightlining --
+#' yields high autocorrelation, so the suspicious tail is the upper one. Computed over the raw
 #' responses in presented order, with no reverse-keying and no scale blocking.
 #'
 #' @details
@@ -267,7 +267,7 @@ score_lazr <- function(d) {
 #' * `na_rm` -- single `TRUE` / `FALSE`, see Details. Default `FALSE`.
 #'
 #' @section What this catches:
-#' Repetitive and periodic responding -- seesaw, alternating, diagonal, and (through the
+#' Repetitive and periodic responding -- alternating, diagonal, and (through the
 #' zero-variance convention) straightlining.
 #'
 #' @section What this misses:

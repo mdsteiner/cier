@@ -236,7 +236,11 @@ cannot be combined with \code{q} or with the value anchor).
 \item \code{midpoint}: \code{jitter} (non-negative whole number, default 0).
 \item \code{extreme}: \code{p_high} (0..1, default 0.5).
 \item \code{diagonal}: \code{step} (positive whole number, default 1), \code{start} (1..K),
-\code{bounce} (logical, default \code{FALSE}).
+\code{bounce} (logical, default \code{FALSE}), \code{lo} and \code{hi} (the two positions in 1..K the walk
+turns between, defaulting to the scale ends -- positions, \strong{not} raw response values,
+so a pair means the same fraction of every item's scale), \code{hold} (whole \verb{>= 1}, default
+1: how many presented positions each category is held for, so above 1 the walk writes
+runs of that length).
 \item \code{alternating}: \code{period} (whole \verb{>= 2}, default 2), \code{values} (positions in
 1..K, \strong{not} raw response values -- or a \code{period} x items matrix of raw values, one
 column per item, which is how a pair stays adjacent on items of different width),

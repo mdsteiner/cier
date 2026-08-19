@@ -1119,6 +1119,125 @@ test_that("a mechanism knob reaches the producer", {
   expect_true(all(out$responses[truth$careless, ] == 2L))
 })
 
+# ---- the pattern break --------------------------------------------------------
+
+test_that("a break overwrites written cells and leaves the rest of the pattern standing", {
+  # A staircase with a break is still a staircase most of the way; without one it is a
+  # perfectly deterministic sequence that anything reading transitions separates at once.
+  walk <- list(step = 1L, start = 1L, bounce = TRUE)
+  plant <- function(knobs) {
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                     mechanism = "diagonal", extent = "full", seed = 41,
+                     mechanism_params = list(diagonal = knobs))
+  }
+  intact <- plant(walk)
+  broken <- plant(c(walk, list(break_prob = 0.25)))
+  moved <- intact$responses != broken$responses
+  # Roughly a quarter of the cells break, and a break can land on the value already there,
+  # so the realised share of MOVED cells is 0.25 * (1 - 1/k) = 0.2. Three SE on 1200 cells
+  # is about 0.035.
+  expect_lt(abs(mean(moved) - 0.2), 0.035)
+  # Only cells the arm wrote, and each break is a value that item can actually take.
+  expect_true(all(broken$responses >= 1L & broken$responses <= 5L))
+  expect_true(all(contamination_truth(broken)$applied[moved]))
+  # A break draws on EACH ITEM's own range, not on the widest item's: on a battery mixing
+  # 4-, 7- and 5-option items a shared range would put a 7 into a four-option column.
+  maxs <- rep(c(4L, 7L, 5L), each = 4L)
+  mixed_items <- data.frame(scale = rep(c("A", "B", "C"), each = 4L), max = maxs)
+  mixed <- withr::with_seed(2L, {
+    matrix(vapply(rep(maxs, each = 40L), function(m) sample.int(m, 1L), integer(1L)),
+           40L, 12L)
+  })
+  out <- cier_contaminate(mixed, mixed_items, prevalence = 1, mechanism = "diagonal",
+                          extent = "full", seed = 45,
+                          mechanism_params = list(diagonal = c(walk,
+                                                               list(break_prob = 0.5))))
+  expect_identical(apply(out$responses, 2L, max), maxs)
+  expect_true(all(out$responses >= 1L))
+  # The unbroken cells still carry the walk, so the pattern is degraded and not replaced.
+  expect_true(all(intact$responses[!moved] == broken$responses[!moved]))
+})
+
+test_that("break_prob = 0 draws nothing at all", {
+  # A break nobody asked for must not move the stream every other mechanism runs on -- the
+  # draw is SKIPPED, not made and discarded, so the whole object is byte-identical to a
+  # call that never mentions the knob.
+  plant <- function(knobs = list()) {
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.5,
+                     mechanism = "alternating", extent = "sustained", seed = 42,
+                     mechanism_params = knobs)
+  }
+  bare <- plant()
+  zero <- plant(list(alternating = list(break_prob = 0)))
+  expect_identical(bare$responses, zero$responses)
+  expect_identical(contamination_truth(bare), contamination_truth(zero))
+  # ...and a break that IS asked for does move it, so the pin above is not vacuous.
+  some <- plant(list(alternating = list(break_prob = 0.3)))
+  expect_false(identical(bare$responses, some$responses))
+})
+
+test_that("the break is one draw over the whole sample, not one per mixture member", {
+  # Drawn inside the group loop, a respondent's break would be addressed by their rank
+  # inside their mixture member, so re-weighting the mixture would re-break everybody. The
+  # cells a member's respondents break must be the same whether that member is planted on
+  # its own or beside two others.
+  items <- contam_items()
+  x <- contam_matrix()
+  knobs <- list(break_prob = 0.4, step = 1L, start = 1L, bounce = TRUE)
+  alone <- cier_contaminate(x, items, prevalence = 1, mechanism = "diagonal",
+                            extent = "full", seed = 43,
+                            mechanism_params = list(diagonal = knobs))
+  # The Bernoulli runs over every respondent and every item before any masking, so the
+  # break mask is a property of the seed and the matrix shape alone.
+  narrower <- cier_contaminate(x, items, prevalence = 0.4, mechanism = "diagonal",
+                               extent = "full", seed = 43,
+                               mechanism_params = list(diagonal = knobs))
+  planted <- contamination_truth(narrower)$applied
+  expect_identical(alone$responses[planted], narrower$responses[planted])
+})
+
+test_that("break_prob is refused where it cannot be applied and outside [0, 1]", {
+  x <- contam_matrix()
+  # A registered parameterisation takes no knobs, break_prob included.
+  expect_error(
+    cier_contaminate(x, contam_items(), mechanism = "staircase",
+                     mechanism_params = list(staircase = list(break_prob = 0.2))),
+    class = "cier_error_input"
+  )
+  # A mechanism that already writes noise has nothing to break.
+  expect_error(
+    cier_contaminate(x, contam_items(), mechanism = "random",
+                     mechanism_params = list(random = list(break_prob = 0.2))),
+    class = "cier_error_input"
+  )
+  expect_error(
+    cier_contaminate(x, contam_items(), mechanism = "diagonal",
+                     mechanism_params = list(diagonal = list(break_prob = 1.5))),
+    class = "cier_error_input"
+  )
+  # It is the contamination layer's knob, so the simulator refuses it rather than accepting
+  # it and quietly writing an unbroken pattern.
+  expect_error(
+    cier_simulate(20L, contam_items(), patterns = c(diagonal = 1),
+                  pattern_params = list(diagonal = list(break_prob = 0.2))),
+    class = "cier_error_input"
+  )
+})
+
+test_that("the walk knobs default to exactly the walk they defaulted to before", {
+  # `hold = 1` and absent `lo`/`hi` are not merely equivalent in effect: they must consume
+  # the same variates in the same order, or every seeded contamination output moves at once.
+  plant <- function(knobs = list()) {
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.5,
+                     mechanism = "diagonal", extent = "sustained", seed = 44,
+                     mechanism_params = knobs)
+  }
+  bare <- plant()
+  spelt <- plant(list(diagonal = list(hold = 1L, lo = 1L, hi = 5L)))
+  expect_identical(bare$responses, spelt$responses)
+  expect_identical(contamination_truth(bare), contamination_truth(spelt))
+})
+
 test_that("asking for more careless respondents than are eligible is a typed error", {
   x <- contam_matrix()
   position <- withr::with_seed(4L, t(replicate(nrow(x), sample.int(ncol(x)))))

@@ -319,8 +319,9 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' mechanism is defined. One defined on the item -- the random draws, `marginal`, the
 #' straightlines, `midpoint`, `extreme`, `donor` -- writes a byte-identical matrix in every
 #' layout arm. One that walks the presented sequence -- `alternating`, the `adjacent_*` pair,
-#' `staircase`, `diagonal`, `markov` -- hands a different item at each step, so each arm's row
-#' is a permutation of the same presented row. That is the manipulation, not an artefact.
+#' `staircase`, `seesaw`, `moving_straightline`, `diagonal`, `markov` -- hands a different item
+#' at each step, so each arm's row is a permutation of the same presented row. That is the
+#' manipulation, not an artefact.
 #'
 #' **What is shared beyond one call.** A respondent's onset, and their mechanism's own
 #' per-person parameter -- the category a straightliner holds, the phase an alternation starts
@@ -462,8 +463,8 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   against.
 #'
 #' @section Mechanisms:
-#' Fifteen named mechanisms, each a fixed way of answering without reading. All but the last
-#' write values; `donor` substitutes them from a second matrix of the same people.
+#' Seventeen named mechanisms, each a fixed way of answering without reading. All but the
+#' last write values; `donor` substitutes them from a second matrix of the same people.
 #'
 #' | `mechanism` | what a careless cell becomes |
 #' |---|---|
@@ -477,14 +478,28 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' | `"adjacent_mid"` | two neighbouring categories in alternation, straddling the middle |
 #' | `"adjacent_high"` | two neighbouring categories in alternation, at the top |
 #' | `"staircase"` | a step-of-one walk up the categories and back down, from the first |
+#' | `"seesaw"` | the same walk, turning between two categories drawn for that person |
+#' | `"moving_straightline"` | the same walk, holding each category for 2 to 10 items |
 #' | `"mixed"` | one of uniform random, uniform straightline or staircase, drawn per person |
-#' | `"mixed_family"` | one of eleven variants per person, the four behaviours equally likely |
+#' | `"mixed_family"` | one of thirteen variants per person, the four behaviours equally likely |
 #' | `"donor"` | that respondent's own value in `donor` |
 #'
 #' `"straightline"`, `"midpoint"`, `"extreme"`, `"diagonal"` and `"markov"` are the same
 #' machinery with its knobs exposed -- `"staircase"` is `"diagonal"` at `step = 1` from
 #' category 1 with `bounce = TRUE`, and `"straightline_uniform"` is `"straightline"` with the
 #' repeated category drawn from the category grid rather than continuously.
+#'
+#' **A pattern that never fails is easier to catch than any real one.** A perfectly regular
+#' sequence is separable by anything that reads transitions, so the mechanisms that write one
+#' take `break_prob`: each written cell is replaced by a uniform draw on that item's own
+#' options with that probability, leaving the pattern recognisable but no longer exact. It is
+#' available on `"straightline"`, `"alternating"`, `"midpoint"`, `"extreme"`, `"diagonal"` and
+#' `"markov"` -- the ones that write a sequence, so not on the random draws, `"marginal"` or
+#' `"donor"`, which already write values a break could not change -- and defaults to 0. To
+#' break a registered
+#' variant, call the producer it wraps with its own parameters: `"staircase"` with a break is
+#' `mechanism = "diagonal"`, `mechanism_params = list(diagonal = list(step = 1, start = 1,`
+#' `bounce = TRUE, break_prob = 0.2))`.
 #'
 #' **Every definition holds at both parities of `k`, and per item.** A questionnaire may mix
 #' 4- and 7-option items in one sequence, so "the endpoints", "the middle pair" and "the
@@ -503,7 +518,10 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   run is one response, invisible to an upper-tail LongString.
 #' - **The staircase** has ordinary within-person SD, ordinary run lengths and no repeated
 #'   value, so IRV and LongString are both blind to it while a transition-predictability index
-#'   sees it plainly.
+#'   sees it plainly. **The seesaw** is the same walk over part of the scale, which lowers the
+#'   within-person SD without ever repeating a value either. **The moving straightline** is
+#'   the one walk that does repeat: it holds each category for several items, so it is the
+#'   only member of the family LongString can see.
 #' - **Item-marginal random** leaves every item mean and SD intact and destroys only the
 #'   relationships between items, so nothing reading marginals can see it -- and the sequence
 #'   family cannot see random responding of any flavour.
@@ -512,11 +530,12 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' - **The two mixtures** exist because one mechanism per data set makes every data set
 #'   internally homogeneous, which is where a rule combining several indices has least to
 #'   offer. `"mixed"` gives each of its three members one third of the careless set.
-#'   `"mixed_family"` reaches all eleven variants and weights them by *behaviour*: it draws
+#'   `"mixed_family"` reaches all thirteen variants and weights them by *behaviour*: it draws
 #'   one of the four families -- random, straightline, alternating, staircase -- with equal
-#'   probability, then one of that family's variants uniformly. That gives 1/12 to each of the
-#'   six random and straightline variants, 1/16 to each of the four alternating ones and 1/4
-#'   to the staircase. Weighting the eleven ids equally instead would hand a behaviour a share
+#'   probability, then one of that family's variants uniformly. The staircase family holds the
+#'   three walks. That gives 1/12 to each of the three random, three straightline and three
+#'   walk variants and 1/16 to each of the four alternating
+#'   ones. Weighting the thirteen ids equally instead would hand a behaviour a share
 #'   that follows how many variants it happens to have. `$truth$applied_by` names the variant
 #'   each careless respondent got either way, so the realised shares are always reportable.
 #'

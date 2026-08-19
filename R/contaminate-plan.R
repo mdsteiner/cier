@@ -9,6 +9,12 @@
 # summary, so returning an array of them builds a shape that is immediately reduced, at a
 # cost that multiplies with the arm count.
 #
+# THE PATTERN BREAK RUNS LAST, ON THE MECHANISM'S OWN STREAM. It overwrites written cells at
+# random, so it belongs to the arm's mechanism and not to any producer, it is one draw over
+# the whole sample rather than one per mixture member, and running it after every block is
+# written is what makes it degrade one pattern rather than write a different one. At
+# `break_prob = 0` it draws nothing at all -- see contaminate_break().
+#
 # FIVE KINDS OF DRAW STREAM, AND THE SPLIT IS THE POINT. The administration orders are drawn
 # on their own substreams, one per layout; each clean-row transformation family (R/perturb.R)
 # on its own, keyed by family and replicate; each mechanism on its own, keyed by mechanism id
@@ -679,6 +685,11 @@ contaminate_walk_offset <- function(block, applied = NULL) {
 contaminate_apply <- function(clean, items, applied, position, mechanism, params,
                               donor, call) {
   n <- nrow(clean)
+  # Read and removed here: the break is applied to whatever the producer wrote, so it is
+  # never a parameter the producer sees.
+  break_prob <- params$break_prob %||% 0
+  check_number(break_prob, "break_prob", lower = 0, upper = 1, call = call)
+  params$break_prob <- NULL
   assigned <- contaminate_draw_mixture(mechanism, n)
   offset <- contaminate_walk_offset(position, applied)
   x <- clean
@@ -686,7 +697,7 @@ contaminate_apply <- function(clean, items, applied, position, mechanism, params
   # RNG, so a sorted order would make seeded output differ across machines.
   for (grp in split(seq_len(n), factor(assigned, levels = unique(assigned)))) {
     spec <- contaminate_resolve_mechanism(assigned[[grp[[1L]]]], params,
-                                          items$min, items$max)
+                                          items$min, items$max, length(grp))
     ctx <- sim_block_context(length(grp), items$min, items$max, source = clean,
                              rows = grp, donor = donor,
                              offset = offset[grp, , drop = FALSE])
@@ -696,5 +707,30 @@ contaminate_apply <- function(clean, items, applied, position, mechanism, params
     chunk[cells] <- block[cells]
     x[grp, ] <- chunk
   }
-  list(responses = x, mechanism = assigned)
+  list(responses = contaminate_break(x, items, applied, break_prob, call),
+       mechanism = assigned)
+}
+
+# Break the pattern: each written cell takes a uniform draw on its OWN item's range instead,
+# with probability `break_prob`.
+#
+# ONE BERNOULLI FOR THE WHOLE CALL, drawn over every respondent and every item and only then
+# masked to the cells the arm wrote. The replacement values are drawn the same way, so
+# neither depends on how many cells broke. Drawn per group instead, both would be addressed
+# by a respondent's rank inside their mixture member; drawn over the selected cells alone,
+# by their rank in the careless set.
+#
+# AT break_prob = 0 NOTHING IS DRAWN. A break nobody asked for must not move the stream every
+# other mechanism runs on.
+contaminate_break <- function(x, items, applied, break_prob, call) {
+  if (break_prob == 0) {
+    return(x)
+  }
+  n <- nrow(x)
+  k <- ncol(x)
+  broken <- matrix(stats::rbinom(n * k, 1L, break_prob), n, k) == 1L & applied
+  noise <- sim_block_random(n, items$min, items$max, list(), call,
+                            sim_block_context(n, items$min, items$max))
+  x[broken] <- noise[broken]
+  x
 }

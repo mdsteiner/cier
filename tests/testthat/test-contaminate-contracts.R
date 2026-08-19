@@ -296,9 +296,11 @@ pairing_layouts <- function() {
        item_randomized = list(rule = "permute", per = "respondent"))
 }
 
-# The two mechanisms carrying a per-respondent parameter the run's opening value shows, plus
-# the one that carries none.
-pairing_mechanisms <- c("straightline_uniform", "alternating", "staircase")
+# The mechanisms carrying a per-respondent parameter the run's opening value shows, plus the
+# one that carries none. `seesaw` is here because its parameter is drawn in the mechanism
+# registry rather than in the producer, which is a second place the per-respondent rule can
+# be broken.
+pairing_mechanisms <- c("straightline_uniform", "alternating", "seesaw", "staircase")
 
 # The mixture is crossed in beside them, because WHICH BEHAVIOUR a respondent was given is a
 # per-respondent draw as much as a straightliner's category is.

@@ -22,7 +22,21 @@
 # sequential pattern. So endpoints, midpoint pairs, half-ranges and walks are computed from
 # each item's own min_j / max_j and applied as a deterministic map AFTER the draws: the draws
 # are untouched, and on a battery whose items share one range every producer is byte-identical
-# to the single-lattice version it replaces.
+# to the single-lattice version it replaces. A POSITION a caller gives -- a straightliner's
+# relative position, the two categories a walk turns between -- is a position on the WIDEST
+# item's grid and travels through the same map, so it means the same fraction of every item's
+# scale rather than the same category number. Two positions the widest item separates may land
+# on one category of a narrow one; that item then holds its single value while the rest move.
+#
+# A POSITION LANDING BETWEEN TWO CATEGORIES IS SPLIT OVER RESPONDENTS, not always rounded up.
+# The plainest case is the midpoint of an even-numbered scale, which has no middle category:
+# taking the higher of the two every time makes a six-option "midpoint" category 4 for
+# everybody, which is a fixed shift toward the top of the scale rather than its middle. The
+# same shift follows from the same rounding at any position that falls on a boundary, so the
+# split is on the boundary and not on the parity of k -- a mixed battery puts a straightliner
+# on one at any width the position does not divide. It is a per-respondent coin, drawn only
+# where a cell IS on a boundary, so a call that lands every position on a category consumes no
+# variates and writes exactly what it wrote before.
 #
 # TWO PRODUCERS CANNOT TAKE THAT MAP, and both are declarations rather than defects.
 # `markov` carries one K x K transition matrix for the whole block, which cannot vary per item
@@ -99,8 +113,8 @@ sim_check_lattice <- function(requested, mins, maxs, arg, call) {
 
 # ---- Shared position helpers ------------------------------------------------
 
-# Round half UP (floor(x + 0.5)): the position convention (a 4-option midpoint is the
-# upper middle, 3), NOT base round()'s round-half-to-even.
+# Round half UP (floor(x + 0.5)), NOT base round()'s round-half-to-even. The position
+# convention for every deterministic map from a relative position onto an item's categories.
 sim_round_half_up <- function(x) {
   floor(x + 0.5)
 }
@@ -108,8 +122,27 @@ sim_round_half_up <- function(x) {
 # The n_rows x p value grid at relative position q -- one q per row, or a full grid of them:
 # per cell round_half_up(min_j + q * (max_j - min_j)). Relative, so q = 0 is every item's
 # minimum and q = 1 its maximum whatever their widths.
-sim_ctx_grid <- function(q, ctx) {
-  sim_round_half_up(ctx$mins + q * (ctx$maxs - ctx$mins))
+#
+# `split` applies the boundary rule this file's header states: half the respondents take the
+# LOWER of the two categories a position falls between, one coin each, drawn only where a
+# cell is on a boundary at all.
+#
+# A CALLER THAT WANTS THE MAP AND NOT THE SPLIT LEAVES IT OFF, which skips the test as well.
+# The two positions a walk turns between are that case: they are the ends of a range rather
+# than a category somebody repeats, so a coin on them would be a jitter nobody asked for.
+sim_ctx_grid <- function(q, ctx, split = FALSE) {
+  x <- ctx$mins + q * (ctx$maxs - ctx$mins)
+  out <- sim_round_half_up(x)
+  if (!split) {
+    return(out)
+  }
+  # A position is on a boundary exactly where rounding it up moved it by half a category.
+  boundary <- out - x == 0.5
+  if (any(boundary)) {
+    lower <- boundary & (stats::rbinom(nrow(x), 1L, 0.5) == 1L)
+    out[lower] <- out[lower] - 1L
+  }
+  out
 }
 
 # The (lo, hi) draw range per item for a `range` level, in raw coding. The halves exclude the
@@ -139,7 +172,9 @@ sim_adjacent_pair <- function(mins, maxs, where) {
 }
 
 # Resolve a per-row scalar parameter: NULL draws one per row via `draw`; otherwise a
-# scalar or length-n_rows vector in [lo, hi] (whole when `whole`), recycled to n_rows.
+# scalar or length-n_rows vector in [lo, hi] (whole when `whole`), recycled to n_rows. A
+# knob whose unset state is a fixed value rather than a draw resolves its own default and
+# never reaches `draw`, so `draw` is only required of the callers that can pass NULL.
 sim_resolve_row_param <- function(value, n_rows, draw, lo, hi, whole, arg, call) {
   if (is.null(value)) {
     return(draw(n_rows))
@@ -148,9 +183,15 @@ sim_resolve_row_param <- function(value, n_rows, draw, lo, hi, whole, arg, call)
                                 any.missing = FALSE, finite = TRUE) &&
     (length(value) %in% c(1L, n_rows)) && (!whole || is_finite_whole(value))
   if (!ok) {
+    # An open upper bound is a floor, not an interval that ends at infinity.
+    range <- if (is.finite(hi)) {
+      sprintf("in [%s, %s]", lo, hi)
+    } else {
+      sprintf("%s or more", lo)
+    }
     cier_abort(
       "cier_error_input",
-      "{.arg {arg}} must be a single value or one per row in [{lo}, {hi}].",
+      "{.arg {arg}} must be {range}, as a single value or one per row.",
       data = list(arg = arg), call = call
     )
   }
@@ -340,13 +381,17 @@ sim_block_straightline <- function(n_rows, mins, maxs, params = list(),
     } else {
       sim_draw_category_q(n_rows, sim_walk_length(ctx), c_dist)
     }
-    base <- sim_ctx_grid(q, ctx)
-    refl <- sim_ctx_grid(1 - q, ctx)
+    base <- sim_ctx_grid(q, ctx, split = TRUE)
   } else {
     v <- sim_resolve_value(params$value, n_rows, mins, maxs, call)
     base <- matrix(v, n_rows, p)
-    refl <- matrix(mins + maxs, n_rows, p, byrow = TRUE) - base
   }
+  # The mirrored response, taken from the base under both anchors rather than re-derived at
+  # 1 - q. The two agree wherever the position falls between categories, and where it falls
+  # ON the boundary only this one is the mirror: reflecting the GRID rounds both sides the
+  # same way, which sends a respondent holding the lower of two central categories back to
+  # that same category, so the toggle would write the value it switched away from.
+  refl <- matrix(mins + maxs, n_rows, p, byrow = TRUE) - base
   switched <- sim_switch_states(ctx, switch_prob)
   base[switched] <- refl[switched]
   storage.mode(base) <- "integer"
@@ -354,7 +399,8 @@ sim_block_straightline <- function(n_rows, mins, maxs, params = list(),
 }
 
 # midpoint: the q = 0.5 position per item, optionally jittered by an integer
-# uniform on [-jitter, +jitter] and clipped back into min_j..max_j.
+# uniform on [-jitter, +jitter] and clipped back into min_j..max_j. An even-numbered item
+# has no middle category, so its two central ones are split over respondents.
 sim_block_midpoint <- function(n_rows, mins, maxs, params = list(),
                                call = rlang::caller_env(),
                                ctx = sim_block_context(n_rows, mins, maxs)) {
@@ -366,7 +412,7 @@ sim_block_midpoint <- function(n_rows, mins, maxs, params = list(),
   }
   jitter <- as.integer(jitter)
   p <- length(mins)
-  mid <- sim_ctx_grid(0.5, ctx)
+  mid <- sim_ctx_grid(0.5, ctx, split = TRUE)
   if (jitter > 0L) {
     delta <- matrix(sample.int(2L * jitter + 1L, n_rows * p, replace = TRUE) -
                       jitter - 1L, n_rows, p)
@@ -390,11 +436,55 @@ sim_block_extreme <- function(n_rows, mins, maxs, params = list(),
   out
 }
 
-# diagonal: a cyclic ramp ((start - 1) + step * offset) mod k_j + 1, or a bounce
-# (triangle-wave) ramp that climbs to that item's top category and back. The walk is per
-# ITEM -- an item's ramp spans its own categories, so a staircase stays a staircase, with no
-# repeated value, on the narrow and the wide items of one battery alike. `start` is a
-# position on the widest item's grid and wraps on the others; it defaults to a random one.
+# The two raw values a diagonal turns between, per item, and how many steps apart they are.
+# `lo` and `hi` are POSITIONS on the widest item's grid and map proportionally into each
+# item's own categories, so an endpoint pair covers the same fraction of every item's scale
+# rather than the same category numbers -- the per-item value rule this file's header
+# states. Unset, they are the scale ends and the walk is the full-range ramp.
+#
+# A pair the widest item separates may COLLAPSE on a narrow one -- positions 2 and 3 of a
+# 7-option grid are both category 2 of a 4-option item -- and that item then holds its single
+# value while the rest walk. Same answer the step guard gives an item whose period the step
+# is a multiple of, and the widest item can never collapse, so no pair freezes the block.
+sim_diagonal_ends <- function(params, n_rows, k_walk, ctx, call) {
+  # The scale ends need no map at all: position 1 IS every item's minimum and k_walk its
+  # maximum, whatever their widths. Taken the long way round this is two products and two
+  # roundings over the whole block, on the path where nothing was asked for.
+  if (is.null(params$lo) && is.null(params$hi)) {
+    return(list(lo = ctx$mins, width = ctx$maxs - ctx$mins))
+  }
+  lo <- sim_resolve_row_param(params$lo %||% 1L, n_rows, lo = 1L, hi = k_walk,
+                              whole = TRUE, arg = "lo", call = call)
+  hi <- sim_resolve_row_param(params$hi %||% k_walk, n_rows, lo = 1L, hi = k_walk,
+                              whole = TRUE, arg = "hi", call = call)
+  if (any(lo >= hi)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg lo} must be below {.arg hi}: a walk turns between two DIFFERENT positions.",
+        "i" = "Leave both unset to turn at the scale ends."),
+      data = list(arg = "lo"), call = call
+    )
+  }
+  lo_v <- sim_ctx_grid((lo - 1L) / (k_walk - 1L), ctx)
+  hi_v <- sim_ctx_grid((hi - 1L) / (k_walk - 1L), ctx)
+  storage.mode(lo_v) <- "integer"
+  storage.mode(hi_v) <- "integer"
+  list(lo = lo_v, width = hi_v - lo_v)
+}
+
+# diagonal: a ramp along the walk -- cyclic (lo_j + t mod (w_j + 1)), or a bounce
+# (triangle-wave) ramp that climbs to the far endpoint and turns back. The walk is per ITEM,
+# so an item's ramp spans its own categories and a staircase stays a staircase, with no
+# repeated value, on the narrow and the wide items of one battery alike.
+#
+# THREE THINGS ARE FREE, AND EACH IS A DIFFERENT WAY OF ANSWERING. `start` is the phase: a
+# position on the widest item's grid, wrapping on the others, defaulting to a random one.
+# `lo` and `hi` are the two positions the walk turns between -- the scale ends give the
+# staircase, two drawn categories a seesaw over part of the scale. `hold` is how many
+# presented positions each category is held for, so the walk advances at t = offset %/% hold:
+# at hold 1 it moves every item and repeats no value at all, and above it every category
+# becomes a run of that length. That is the whole difference between the two for any
+# statistic that reads runs.
 sim_block_diagonal <- function(n_rows, mins, maxs, params = list(),
                                call = rlang::caller_env(),
                                ctx = sim_block_context(n_rows, mins, maxs)) {
@@ -409,11 +499,32 @@ sim_block_diagonal <- function(n_rows, mins, maxs, params = list(),
   check_flag(bounce, "bounce", call = call)
   sim_require_two_categories(ctx, "A diagonal", call)
   k_walk <- sim_walk_length(ctx)
-  # The walk repeats every `period`: k_j for the cyclic ramp, 2*(k_j - 1) for the bounce
-  # triangle wave. A step that is a multiple of EVERY item's period freezes the whole block
-  # (constant columns throughout), so it is rejected; a step freezing only some items is a
-  # walk that stands still on those, which is what a mixed battery makes possible.
-  period <- if (bounce) 2L * (ctx$span - 1L) else ctx$span
+  ends <- sim_diagonal_ends(params, n_rows, k_walk, ctx, call)
+  start <- sim_resolve_row_param(
+    params$start, n_rows, function(n) sample.int(k_walk, n, replace = TRUE),
+    1L, k_walk, TRUE, "start", call
+  )
+  hold <- sim_resolve_row_param(params$hold %||% 1L, n_rows, lo = 1L, hi = Inf,
+                                whole = TRUE, arg = "hold", call = call)
+  # The walk repeats every `period`: w_j + 1 positions for the cyclic ramp, 2*w_j for the
+  # bounce triangle wave, where w_j is the item's own distance between the endpoints. A
+  # collapsed pair takes period 1 and holds its one value.
+  #
+  # `hold` CANNOT FREEZE THE WALK, AND THAT IS WHY THE GUARD DOES NOT READ IT: it rescales
+  # the walk's clock rather than the step taken on each tick. A hold longer than a
+  # respondent's run does leave them on their first category throughout, but that is a
+  # straightliner and a property of where their run fell, so it resolves rather than raising.
+  #
+  # A BOUNCE HAS ONE MORE WAY TO STAND STILL, AND THIS GUARD DOES NOT CATCH IT. The walk
+  # visits period / gcd(step, period) residues; where that is TWO and the pair reflects onto
+  # itself about the turning points -- step half a period, from the mirror phase -- the
+  # triangle folds both to one category. It needs a hand-set `step` of exactly half the
+  # period, so no registered mechanism reaches it. It is left because the phase is `start`,
+  # which is drawn unless a caller sets it: refusing on it would make the same arguments run
+  # or fail by seed, and the package treats a seed-dependent error as worse than the
+  # capability it reports.
+  period <- if (bounce) 2L * ends$width else ends$width + 1L
+  period[period == 0L] <- 1L
   if (all(step %% period == 0L)) {
     cier_abort(
       "cier_error_input",
@@ -423,15 +534,11 @@ sim_block_diagonal <- function(n_rows, mins, maxs, params = list(),
       data = list(arg = "step"), call = call
     )
   }
-  start <- sim_resolve_row_param(
-    params$start, n_rows, function(n) sample.int(k_walk, n, replace = TRUE),
-    1L, k_walk, TRUE, "start", call
-  )
   p <- length(mins)
-  raw <- matrix(start - 1L, n_rows, p) + step * ctx$offset
-  m <- raw %% period
-  pos <- if (bounce) ifelse(m < ctx$span, m + 1L, 2L * ctx$span - 1L - m) else m + 1L
-  out <- ctx$mins + pos - 1L
+  t_walk <- if (all(hold == 1L)) ctx$offset else ctx$offset %/% matrix(hold, n_rows, p)
+  m <- (matrix(start - 1L, n_rows, p) + step * t_walk) %% period
+  pos <- if (bounce) ifelse(m <= ends$width, m, 2L * ends$width - m) else m
+  out <- ends$lo + pos
   storage.mode(out) <- "integer"
   out
 }
@@ -671,13 +778,18 @@ sim_pattern_names <- function() {
 # The accepted per-producer knob names (the pattern_params allowlist). Mirrors each
 # producer's `params$...` reads, so a typo'd knob is a typed error rather than a
 # silently-ignored default. speeder, marginal and donor take no knobs.
+#
+# EVERY NAME HERE IS ONE A PRODUCER READS, and that is what makes the allowlist honest. The
+# contamination layer adds one of its own on top (`break_prob`, R/contaminate-mechanisms.R),
+# because it is applied to whatever the producer wrote rather than by the producer -- listing
+# it here would have cier_simulate() accept it and then ignore it.
 sim_pattern_knob_names <- function() {
   list(
     random       = "range",
     straightline = c("anchor", "q", "value", "switch_prob", "c_dist"),
     midpoint     = "jitter",
     extreme      = "p_high",
-    diagonal     = c("step", "start", "bounce"),
+    diagonal     = c("step", "start", "bounce", "lo", "hi", "hold"),
     alternating  = c("period", "values", "start_offset"),
     markov       = c("transition", "initial"),
     speeder      = character(0L),

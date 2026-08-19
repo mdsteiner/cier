@@ -232,8 +232,9 @@ crossing is doing what it claims. Whether the \emph{values} agree there follows 
 mechanism is defined. One defined on the item -- the random draws, \code{marginal}, the
 straightlines, \code{midpoint}, \code{extreme}, \code{donor} -- writes a byte-identical matrix in every
 layout arm. One that walks the presented sequence -- \code{alternating}, the \verb{adjacent_*} pair,
-\code{staircase}, \code{diagonal}, \code{markov} -- hands a different item at each step, so each arm's row
-is a permutation of the same presented row. That is the manipulation, not an artefact.
+\code{staircase}, \code{seesaw}, \code{moving_straightline}, \code{diagonal}, \code{markov} -- hands a different item
+at each step, so each arm's row is a permutation of the same presented row. That is the
+manipulation, not an artefact.
 
 \strong{What is shared beyond one call.} A respondent's onset, and their mechanism's own
 per-person parameter -- the category a straightliner holds, the phase an alternation starts
@@ -275,8 +276,8 @@ parallelised or resumed loop cannot drift.
 }
 \section{Mechanisms}{
 
-Fifteen named mechanisms, each a fixed way of answering without reading. All but the last
-write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
+Seventeen named mechanisms, each a fixed way of answering without reading. All but the
+last write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
    \code{mechanism} \tab what a careless cell becomes \cr
    \code{"random"} \tab a category drawn uniformly from that item's options \cr
    \code{"marginal"} \tab a category drawn from that item's own distribution in the clean data \cr
@@ -288,8 +289,10 @@ write values; \code{donor} substitutes them from a second matrix of the same peo
    \code{"adjacent_mid"} \tab two neighbouring categories in alternation, straddling the middle \cr
    \code{"adjacent_high"} \tab two neighbouring categories in alternation, at the top \cr
    \code{"staircase"} \tab a step-of-one walk up the categories and back down, from the first \cr
+   \code{"seesaw"} \tab the same walk, turning between two categories drawn for that person \cr
+   \code{"moving_straightline"} \tab the same walk, holding each category for 2 to 10 items \cr
    \code{"mixed"} \tab one of uniform random, uniform straightline or staircase, drawn per person \cr
-   \code{"mixed_family"} \tab one of eleven variants per person, the four behaviours equally likely \cr
+   \code{"mixed_family"} \tab one of thirteen variants per person, the four behaviours equally likely \cr
    \code{"donor"} \tab that respondent's own value in \code{donor} \cr
 }
 
@@ -298,6 +301,18 @@ write values; \code{donor} substitutes them from a second matrix of the same peo
 machinery with its knobs exposed -- \code{"staircase"} is \code{"diagonal"} at \code{step = 1} from
 category 1 with \code{bounce = TRUE}, and \code{"straightline_uniform"} is \code{"straightline"} with the
 repeated category drawn from the category grid rather than continuously.
+
+\strong{A pattern that never fails is easier to catch than any real one.} A perfectly regular
+sequence is separable by anything that reads transitions, so the mechanisms that write one
+take \code{break_prob}: each written cell is replaced by a uniform draw on that item's own
+options with that probability, leaving the pattern recognisable but no longer exact. It is
+available on \code{"straightline"}, \code{"alternating"}, \code{"midpoint"}, \code{"extreme"}, \code{"diagonal"} and
+\code{"markov"} -- the ones that write a sequence, so not on the random draws, \code{"marginal"} or
+\code{"donor"}, which already write values a break could not change -- and defaults to 0. To
+break a registered
+variant, call the producer it wraps with its own parameters: \code{"staircase"} with a break is
+\code{mechanism = "diagonal"}, \verb{mechanism_params = list(diagonal = list(step = 1, start = 1,}
+\verb{bounce = TRUE, break_prob = 0.2))}.
 
 \strong{Every definition holds at both parities of \code{k}, and per item.} A questionnaire may mix
 4- and 7-option items in one sequence, so "the endpoints", "the middle pair" and "the
@@ -316,7 +331,10 @@ sits in IRV's lower tail while endpoint alternation sits in the upper -- and its
 run is one response, invisible to an upper-tail LongString.
 \item \strong{The staircase} has ordinary within-person SD, ordinary run lengths and no repeated
 value, so IRV and LongString are both blind to it while a transition-predictability index
-sees it plainly.
+sees it plainly. \strong{The seesaw} is the same walk over part of the scale, which lowers the
+within-person SD without ever repeating a value either. \strong{The moving straightline} is
+the one walk that does repeat: it holds each category for several items, so it is the
+only member of the family LongString can see.
 \item \strong{Item-marginal random} leaves every item mean and SD intact and destroys only the
 relationships between items, so nothing reading marginals can see it -- and the sequence
 family cannot see random responding of any flavour.
@@ -325,11 +343,12 @@ is often confined to one end of the scale.
 \item \strong{The two mixtures} exist because one mechanism per data set makes every data set
 internally homogeneous, which is where a rule combining several indices has least to
 offer. \code{"mixed"} gives each of its three members one third of the careless set.
-\code{"mixed_family"} reaches all eleven variants and weights them by \emph{behaviour}: it draws
+\code{"mixed_family"} reaches all thirteen variants and weights them by \emph{behaviour}: it draws
 one of the four families -- random, straightline, alternating, staircase -- with equal
-probability, then one of that family's variants uniformly. That gives 1/12 to each of the
-six random and straightline variants, 1/16 to each of the four alternating ones and 1/4
-to the staircase. Weighting the eleven ids equally instead would hand a behaviour a share
+probability, then one of that family's variants uniformly. The staircase family holds the
+three walks. That gives 1/12 to each of the three random, three straightline and three
+walk variants and 1/16 to each of the four alternating
+ones. Weighting the thirteen ids equally instead would hand a behaviour a share
 that follows how many variants it happens to have. \verb{$truth$applied_by} names the variant
 each careless respondent got either way, so the realised shares are always reportable.
 }

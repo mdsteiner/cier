@@ -39,7 +39,7 @@
 #   gnormed-ht        0.23 / 0.04  both nonparametric person-fit, yet they agree barely
 #                                  above chance -> separate votes
 # The `straightlining` label names the group's canonical case; autocorrelation and lazr
-# also fire on seesaw / diagonal patterns.
+# also fire on alternating / diagonal patterns.
 
 .cier_method_specs <- data.frame(
   method = c(

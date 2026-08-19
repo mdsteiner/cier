@@ -9,20 +9,31 @@
 # paper-anchored pins through the shipped indices (cier_lazr / cier_longstring /
 # cier_autocorrelation) are the sole trust, oracle-only like personal reliability.
 
-# Round half UP: floor(x + 0.5). The convention for
-# the position map and the midpoint mutator, so a 4-option midpoint is the upper
-# middle (3), matching the archive ceiling((K+1)/2). Re-derived here independently
-# of sim_round_half_up() -- note this is NOT base R's round() (round half to even),
-# which a mutant might use (round(2.5) == 2 vs ref_round_half_up(2.5) == 3).
+# Round half UP: floor(x + 0.5). The convention for the position map. Re-derived here
+# independently of sim_round_half_up() -- note this is NOT base R's round() (round half to
+# even), which a mutant might use (round(2.5) == 2 vs ref_round_half_up(2.5) == 3).
 ref_round_half_up <- function(x) {
   floor(x + 0.5)
 }
 
-# Per-item position value: round_half_up(min + q * (max - min)). `q` is a relative
-# position in [0, 1] (scalar or length-p); `mins` / `maxs` are per-item. The closed
-# form the straightline-position and the midpoint (q = 0.5) mutators emit.
-ref_position_value <- function(q, mins, maxs) {
-  ref_round_half_up(mins + q * (maxs - mins))
+# Per-item position value: round_half_up(min + q * (max - min)), or the category below it
+# when `down` and the product is an exact half. `q` is a relative position in [0, 1] (scalar
+# or length-p); `mins` / `maxs` are per-item. The closed form the straightline-position and
+# the midpoint (q = 0.5) mutators emit.
+#
+# RE-DERIVED FOR THE SPLIT BOUNDARY. This oracle read round_half_up alone and stated that a
+# 4-option midpoint is the upper middle (3), after the archive's ceiling((K+1)/2). That is a
+# DEFINITION that moved on its own grounds, not an implementation drifting from its oracle:
+# an even-numbered scale has no middle category, and always taking the higher of the two puts
+# every respondent above the centre of the scale, which is a fixed shift in the scale mean
+# rather than a midpoint. The two are now split over respondents, `down` says which side one
+# is on, and the oracle follows the definition. The split is on the BOUNDARY and not on the
+# parity of K: an odd K reaches one at, say, q = 0.125, and the same rounding shifts it the
+# same way. Wherever the product is a whole number `down` changes nothing and the closed form
+# is the one it always was.
+ref_position_value <- function(q, mins, maxs, down = FALSE) {
+  x <- mins + q * (maxs - mins)
+  ref_round_half_up(x) - as.integer(down & (x %% 1 == 0.5))
 }
 
 # Cyclic diagonal POSITION sequence over K categories: pos_j = ((start - 1) +
@@ -56,6 +67,33 @@ ref_diagonal_per_item <- function(start, step, ks, offsets, bounce) {
   vapply(seq_along(ks), function(j) {
     walk <- if (bounce) ref_diagonal_bounce else ref_diagonal_cyclic
     walk(start, step, ks[[j]], offsets[[j]] + 1L)[[offsets[[j]] + 1L]]
+  }, integer(1L))
+}
+
+# The GENERAL walk, written out one cell at a time from its definition rather than folded
+# into the closed forms above: the ramp turns between two drawn positions instead of at the
+# scale ends, and holds each category for `hold` presented positions. Returns raw VALUES for
+# one respondent, per item.
+#
+# `lo` and `hi` are positions in 1..k_walk on the widest item's grid and are mapped into each
+# item's own categories by the same proportional map as every other position (transcribed
+# from that rule, not shared with production). Unset endpoints are 1 and k_walk, which
+# reproduces the full-range ramp; `hold` of 1 advances the walk at every presented position,
+# which reproduces the no-hold ramp. Both closed forms above are therefore the special case
+# lo = 1, hi = k_walk, hold = 1, and they are kept because they are what the paper-anchored
+# pins are written against.
+ref_diagonal_window <- function(start, step, mins, maxs, offsets, bounce,
+                                lo = NULL, hi = NULL, hold = 1L) {
+  k_walk <- max(maxs - mins + 1L)
+  if (is.null(lo)) lo <- 1L
+  if (is.null(hi)) hi <- k_walk
+  vapply(seq_along(mins), function(j) {
+    lo_v <- ref_position_value((lo - 1L) / (k_walk - 1L), mins[[j]], maxs[[j]])
+    hi_v <- ref_position_value((hi - 1L) / (k_walk - 1L), mins[[j]], maxs[[j]])
+    w <- hi_v - lo_v
+    period <- max(if (bounce) 2L * w else w + 1L, 1L)
+    m <- ((start - 1L) + step * (offsets[[j]] %/% hold)) %% period
+    as.integer(lo_v + if (bounce && m > w) 2L * w - m else m)
   }, integer(1L))
 }
 
