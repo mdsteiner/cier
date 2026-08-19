@@ -10,6 +10,7 @@ cier_contaminate(
   prevalence = 0.2,
   mechanism = "random",
   extent = "full",
+  onset = contaminate_onset_shapes(),
   mechanism_params = list(),
   order = NULL,
   donor = NULL,
@@ -36,8 +37,21 @@ realised extent). Returned untouched as \verb{$items}.}
 \item{mechanism}{One or more mechanism ids -- see \strong{Mechanisms} below. More than one
 crosses them.}
 
-\item{extent}{One or both of \code{"full"} (every cell of a selected respondent) and
-\code{"sustained"} (a drawn onset to the end of the presented sequence).}
+\item{extent}{Where each careless respondent's run starts. One or both of the labels
+\code{"full"} (every cell of a selected respondent) and \code{"sustained"} (an onset drawn over
+the presented sequence, and every item from there on) -- naming both crosses them. Or,
+to place the run yourself, a single number in \verb{(0, 1]}, the share of the sequence it
+touches, or one whole starting position per respondent in presented position. A number
+is one \code{"sustained"} arm and draws nothing.}
+
+\item{onset}{How a \strong{drawn} onset is spread over a respondent's positions. \code{"uniform"}
+(default) makes every start equally likely. \code{"linear"} makes a start at position \code{t}
+exactly \code{t} times as likely as a start at the first position, so carelessness sets in
+late far more often than early. Both shapes read the same variate per respondent, so two
+calls at one seed that differ only here are a paired contrast: the same respondents are
+careless, in the same way, and no start moves earlier. Naming a shape beside an \code{extent}
+that already says where the run starts is a typed error, because there is then no draw
+to shape.}
 
 \item{mechanism_params}{Named list of per-mechanism knob lists, e.g.
 \code{list(straightline = list(anchor = "value", value = 5))}. An unknown knob name is a
@@ -159,18 +173,41 @@ slip in \code{perturb}, which can land anywhere and so asks for all of them.
 
 \strong{Extent and the administration order.} At \code{extent = "full"} every cell of a selected
 respondent is affected, so the order is inert. Under \code{extent = "sustained"} an onset is
-drawn uniformly over that respondent's presented positions \strong{up to their last scored
-one}, and every item from there on is affected. The onset stops there because an onset
-past it would corrupt nothing at all -- a contamination that never happened rather than a
-careless respondent to detect -- and the planted share would quietly fall below
-\code{prevalence}. Where the sequence is exactly the scored items and every one was answered,
-the realised per-person extent is then uniform on \verb{1/k, ..., 1} with mean \verb{(k + 1) / 2k};
-where administered slots carry no scored column, or a respondent left items blank, it is
-not, and \verb{$e_person} reports what was realised. A
-per-respondent presentation order is a permutation of the same columns, so it moves which
-cells the run lands on -- and therefore which scales are damaged -- without changing how
-many. An item whose position nobody recorded is never inside a run, which shortens it;
+drawn over that respondent's presented positions \strong{up to their last scored one}, and
+every item from there on is affected. \code{onset} shapes that draw: \code{"uniform"} makes every
+start equally likely, \code{"linear"} makes a start at position \code{t} exactly \code{t} times as
+likely as a start at the first position. The onset stops at the last scored position
+because an onset past it would corrupt nothing at all -- a contamination that never
+happened rather than a careless respondent to detect -- and the planted share would
+quietly fall below \code{prevalence}. Where the sequence is exactly the scored items and every
+one was answered, a uniform onset gives a realised per-person extent uniform on
+\verb{1/k, ..., 1} with mean \verb{(k + 1) / 2k}; where administered slots carry no scored column,
+or a respondent left items blank, it is not, and \verb{$e_person} reports what was realised.
+A per-respondent presentation order is a permutation of the same columns, so it moves
+which cells the run lands on -- and therefore which scales are damaged -- without changing
+how many. An item whose position nobody recorded is never inside a run, which shortens it;
 \verb{$complete} says whether the order left any such gap.
+
+\strong{Planting a run where you choose it.} Give \code{extent} a number instead of a label and the
+onset is fixed rather than drawn. One number in \verb{(0, 1]} is the share of the \strong{presented
+sequence} the run touches. It is resolved for each respondent against their own last
+scored position, and rounded to a whole position, never below one. \code{extent = 0.25} makes
+every run cover the last quarter of the sequence -- a quarter of the answered items too,
+wherever the sequence is exactly the scored items. One whole number per respondent places
+each run yourself, in presented position. Either way it is one \code{"sustained"} arm, and it
+draws nothing. A position past a respondent's last scored one is a typed error, not a
+silent move to a position you did not choose. \verb{$truth$onset} reports what was planted, and
+\verb{$e_person} what it touched.
+
+\strong{A run can only start where a scored item remains.} Many programmes administer more than
+they export: a filler block, an attention check, an item dropped before analysis. Score the
+exported columns alone and the last scored position is the last exported one. A run planted
+a third of the way in then starts a third of the way through the \emph{export}, not through what
+the respondent sat. To get the intended support back, carry the unrecorded slots in \code{order}
+as positions with no scored column. The support is then the sequence as administered, and
+an onset that lands on one of those slots corrupts no scored cell. That is the honest
+answer: the respondent went careless there, and the export has nothing to show for it. It
+beats a support quietly shrunk to what was exported.
 
 \strong{Missing responses stay missing.} A cell nobody answered is left alone by default, and
 enters neither cell mask: filling it in would change the missingness at the same time as
@@ -314,6 +351,11 @@ scores <- cier_score(out$responses, out$items, order = out$order)
 truth <- out$truth
 careless <- rowSums(truth$changed) > 0L
 tapply(scores$value[, "cier_longstring"], careless, median)
+
+# Plant every run over the last third of the sequence, with nothing drawn.
+fixed <- cier_contaminate(clean, items, prevalence = 0.2, mechanism = "straightline",
+                          extent = 1 / 3, seed = 1)
+range(fixed$truth$onset, na.rm = TRUE)
 }
 \seealso{
 \code{\link[=cier_simulate]{cier_simulate()}} to generate a clean matrix first, \code{\link[=cier_prepare]{cier_prepare()}} and

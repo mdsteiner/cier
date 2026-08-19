@@ -64,6 +64,27 @@
 # where L = k and every cell carries a response, which is every generated layout and every
 # fully-answered programme.
 #
+# THREE WAYS TO GET AN ONSET, AND ONLY ONE OF THEM DRAWS. Anyone building a detection
+# benchmark plants a run where they choose it, so `extent` also takes a touched share or one
+# starting position per respondent. A CHOSEN ONSET CONSUMES NO VARIATES -- the draw is
+# skipped rather than made and discarded, so a chosen onset and a drawn one leave every
+# other draw in the plan where it was. A share is resolved against each respondent's OWN
+# last scored position and rounds to a whole position, never below one: a share in (0, 1]
+# that touched nothing would be a careless respondent with nothing careless about them.
+#
+# A SUPPLIED ONSET PAST THAT POSITION IS REFUSED, NOT CLAMPED. Its run covers no scored cell,
+# so the respondent counts as careless, nothing about them moves, and realised prevalence
+# falls below the target with nothing saying so -- and a clamp hides the same thing behind a
+# position nobody chose. Every row is checked, not the selected ones alone, so which
+# respondents the selection drew cannot decide whether the call runs.
+#
+# THE DRAWN SHAPE IS A RE-MAP OF ONE VARIATE PER RESPONDENT, not a second draw. `onset =
+# "linear"` gives P(T = t) proportional to t and inverts it on the DISCRETE distribution;
+# inverting the continuous density instead misses by a slot at both ends, which is where a
+# hazard shape does its work. Reading the same variate is what makes a uniform call and a
+# linear one a paired contrast at one seed: every start moves monotonically up, and nothing
+# else in the plan moves at all.
+#
 # WHAT "THE LAYOUT IS INERT AT FULL EXTENT" DOES AND DOES NOT MEAN, because it is the
 # free null control of a crossed call and reading it too widely would hide a harness bug
 # rather than catch one. Everything that depends on WHICH CELLS were affected is identical
@@ -83,6 +104,12 @@
 # draws an onset and affects every item from there to the end of the presented sequence.
 contaminate_extents <- function() {
   c("full", "sustained")
+}
+
+# How a DRAWN onset is spread over a respondent's positions. "linear" puts P(T = t)
+# proportional to t, so carelessness sets in late far more often than early.
+contaminate_onset_shapes <- function() {
+  c("uniform", "linear")
 }
 
 # The number of arms a single call may build before it refuses. It clears the two crosses a
@@ -299,11 +326,11 @@ contaminate_pool <- function(orders, extents, unrecorded_rows, n, call) {
 }
 
 # Draw the spine: which respondents become careless, and where each one's run starts in the
-# PRESENTED sequence. The onset is uniform on 1..t_max, that respondent's last scored
-# position, and the run reaches the end of the sequence -- so on a mask whose scored columns
-# fill it the realised per-person extent is uniform on {1/k, ..., 1} with mean (k+1)/2k. A
-# per-person presentation order is a permutation of the same columns, so it moves which
-# cells the run lands on and not how many.
+# PRESENTED sequence. The onset comes from one of the three routes above and the run reaches
+# the end of the sequence -- so under a uniform draw, on a mask whose scored columns fill it,
+# the realised per-person extent is uniform on {1/k, ..., 1} with mean (k+1)/2k. A per-person
+# presentation order is a permutation of the same columns, so it moves which cells the run
+# lands on and not how many.
 #
 # THE ONSET TAKES A STREAM OF ITS OWN, and one variate per respondent off it, so respondent
 # i's onset is decided by (seed, replicate, i) and by their own t_max alone. Drawn for the
@@ -311,7 +338,8 @@ contaminate_pool <- function(orders, extents, unrecorded_rows, n, call) {
 # careless set: change the prevalence, the weighting or the anchoring score and the same
 # respondent, still careless, started somewhere else. The guarantee has to hold ACROSS CALLS
 # -- two selection weightings are two calls -- which no in-call sharing can deliver.
-contaminate_spine <- function(n, pool, target, t_max, len, z, link, seed, replicate, call) {
+contaminate_spine <- function(n, pool, target, t_max, len, z, link, chosen, shape,
+                              seed, replicate, call) {
   if (target > length(pool)) {
     cier_abort(
       c("cier_error_prevalence", "cier_error_input"),
@@ -329,14 +357,63 @@ contaminate_spine <- function(n, pool, target, t_max, len, z, link, seed, replic
   careless[rows] <- TRUE
   key <- sprintf("contaminate_onset:%d", as.integer(replicate))
   stream <- if (is.null(seed)) NULL else derive_stream_seed(seed, key)
-  drawn <- with_local_seed(stream, function() {
-    1L + as.integer(floor(stats::runif(n) * t_max))
+  # Resolved inside the thunk, so the substream and the variates it consumes are decided in
+  # one place -- and a chosen onset consumes none of them.
+  start <- with_local_seed(stream, function() {
+    contaminate_onsets(chosen, shape, t_max, n, call)
   })
   onset <- rep(NA_integer_, n)
   offset <- rep(NA_integer_, n)
-  onset[rows] <- drawn[rows]
+  onset[rows] <- start[rows]
   offset[rows] <- len
   list(careless = careless, onset = onset, offset = offset, rows = rows)
+}
+
+# Every respondent's onset, in presented position, for all n rows: drawn, or the one the
+# caller chose. Only the drawn branch consumes variates (see the header).
+contaminate_onsets <- function(chosen, shape, t_max, n, call) {
+  if (is.null(chosen)) {
+    return(contaminate_onset_draw(stats::runif(n), shape, t_max))
+  }
+  if (is.null(chosen$position)) {
+    # `$e_person` reports what the rounding realised.
+    return(t_max - pmax(1L, as.integer(round(t_max * chosen$share))) + 1L)
+  }
+  contaminate_check_onset(chosen$position, t_max, call)
+  chosen$position
+}
+
+# One uniform variate per respondent, mapped to a start. "linear" gives P(T = t) proportional
+# to t on 1..t_max: carelessness sets in late far more often than early.
+contaminate_onset_draw <- function(u, shape, t_max) {
+  if (identical(shape, "linear")) {
+    # The exact inverse of the discrete distribution. pmax guards the first slot alone: u is
+    # strictly inside (0, 1), and the last slot is exact because 1 + 4 * t * (t + 1) is the
+    # square of 2 * t + 1.
+    return(pmax(1L, as.integer(ceiling((sqrt(1 + 4 * u * t_max * (t_max + 1)) - 1) / 2))))
+  }
+  1L + as.integer(floor(u * t_max))
+}
+
+# Refuse a chosen onset past a respondent's last scored position rather than clamp it, and
+# read every row rather than the selected ones (see the header).
+contaminate_check_onset <- function(onset, t_max, call) {
+  past <- which(onset > t_max)
+  if (length(past) == 0L) {
+    return(invisible(NULL))
+  }
+  rows <- utils::head(past, 5L)
+  cier_abort(
+    c("cier_error_onset", "cier_error_input"),
+    c("{length(past)} chosen onset{?s} start{?s/} after the respondent's last scored \\
+       position, so the run touches no scored cell.",
+      "x" = "Affected rows: {.val {rows}}.",
+      "i" = "A run must start at or before the last position where the order records \\
+             a scored column. For {cli::qty(length(rows))}th{?is row/ese rows}: \\
+             {.val {t_max[rows]}}.",
+      "i" = "Crossed layouts take the position that every one of them reaches."),
+    data = list(arg = "extent", observed = past), call = call
+  )
 }
 
 # The digest of the realised draw set. Common random numbers cannot be VERIFIED without
@@ -494,8 +571,9 @@ contaminate_positions <- function(order, n, k) {
 }
 
 # t_max, the last SCORED position in each respondent's sequence: the largest position their
-# mask records, which is L only where nothing non-scored trails. This and not L is what the
-# onset is drawn over (see the header).
+# mask records, which is L only where nothing non-scored trails. This and not L is the onset
+# support -- what a drawn onset is drawn over, what a share is resolved against, and what a
+# supplied onset is refused for going past (see the header).
 #
 # Taken as the MINIMUM over the crossed layouts, because the onset is one presented position
 # shared by every arm: a draw leaving a scored item in one layout and none in another would

@@ -244,6 +244,177 @@ test_that("realised extent is reported under the changed mask as well as the app
   expect_identical(colnames(truth$e_scale_changed), c("A", "B", "C"))
 })
 
+# ---- a chosen onset ----------------------------------------------------------
+
+test_that("a supplied onset is planted exactly, and is indexed by row", {
+  # Every row gets a start, and the careless ones must carry the one supplied for THEM --
+  # not the one supplied for their position in the careless set.
+  starts <- rep(c(3L, 7L, 11L, 15L), length.out = 60L)
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = starts, seed = 21)
+  truth <- contamination_truth(out)
+  expect_identical(truth$onset[truth$careless], starts[truth$careless])
+  expect_true(all(is.na(truth$onset[!truth$careless])))
+  # The run opens at that column and reaches the end of the sequence.
+  for (i in which(truth$careless)) {
+    expect_identical(which(truth$applied[i, ]), seq.int(starts[[i]], 20L))
+  }
+})
+
+test_that("a supplied onset survives the prevalence that selected the respondent", {
+  starts <- rep(c(4L, 9L, 14L), length.out = 60L)
+  runs <- lapply(c(0.2, 0.5, 0.9), function(p) {
+    contamination_truth(cier_contaminate(contam_matrix(), contam_items(), prevalence = p,
+                                         mechanism = "random", extent = starts, seed = 22))
+  })
+  shared <- Reduce(`&`, lapply(runs, function(truth) truth$careless))
+  expect_gt(sum(shared), 0L)
+  expect_length(unique(lapply(runs, function(truth) truth$onset[shared])), 1L)
+})
+
+test_that("a drawn onset supplied back reproduces the call bytewise", {
+  drawn <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                            mechanism = "staircase", extent = "sustained", seed = 23)
+  starts <- contamination_truth(drawn)$onset
+  starts[is.na(starts)] <- 1L
+  replanted <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                                mechanism = "staircase", extent = starts, seed = 23)
+  expect_identical(replanted$responses, drawn$responses)
+  expect_identical(contamination_truth(replanted)$digest,
+                   contamination_truth(drawn)$digest)
+})
+
+test_that("a touched share is a share of the presented sequence, per respondent", {
+  # Where the sequence is exactly the scored items, the share is the realised extent.
+  plain <- contamination_truth(cier_contaminate(contam_matrix(), contam_items(),
+                                                prevalence = 1, mechanism = "random",
+                                                extent = 0.25, seed = 24))
+  expect_identical(plain$onset, rep(16L, 60L))
+  expect_equal(plain$e_person, rep(0.25, 60L))
+  # And it is resolved against each respondent's OWN last scored position: half this sample
+  # saw the twenty scored items in the last twenty slots of a thirty-slot sequence, half in
+  # the first twenty, so a quarter of the sequence starts in a different slot for each half.
+  mask <- matrix(rep(seq_len(20L), each = 60L), 60L, 20L)
+  mask[1:30, ] <- mask[1:30, ] + 10L
+  split <- contamination_truth(cier_contaminate(contam_matrix(), contam_items(),
+                                                prevalence = 1, mechanism = "random",
+                                                extent = 0.25, order = mask, seed = 24))
+  expect_identical(split$onset, ifelse(seq_len(60L) <= 30L, 23L, 16L))
+})
+
+test_that("a share never resolves to a run that touches nothing", {
+  # A quarter of one position rounds to zero, and a careless respondent with nothing
+  # careless about them drags realised prevalence below the target with nothing saying so.
+  out <- cier_contaminate(contam_matrix(n = 20L, k = 4L), contam_items(c(A = 4L)),
+                          prevalence = 1, mechanism = "random", extent = 0.01, seed = 25)
+  truth <- contamination_truth(out)
+  expect_identical(truth$onset, rep(4L, 20L))
+  expect_true(all(truth$e_person > 0))
+})
+
+test_that("a chosen onset past the last scored position is refused, not clamped", {
+  starts <- rep(1L, 60L)
+  starts[[7L]] <- 21L
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3, extent = starts,
+                     seed = 26),
+    class = "cier_error_onset"
+  )
+  # Refused for a row the selection did not pick either, so which respondents were drawn
+  # cannot decide whether the call runs.
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0, extent = starts,
+                     seed = 26),
+    class = "cier_error_onset"
+  )
+  # The bound is the ROW's own last scored position, not the sample's shortest. Here rows
+  # 1:30 saw the twenty scored items in slots 11..30 and the rest in slots 1..20, so an
+  # onset of 21 is legal for the first half and past the end for the second.
+  mask <- matrix(rep(seq_len(20L), each = 60L), 60L, 20L)
+  mask[1:30, ] <- mask[1:30, ] + 10L
+  ragged <- function(row) {
+    starts <- rep(1L, 60L)
+    starts[[row]] <- 21L
+    cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3, extent = starts,
+                     order = mask, seed = 26)
+  }
+  expect_no_error(ragged(1L))
+  expect_error(ragged(60L), class = "cier_error_onset")
+})
+
+test_that("a chosen onset consumes no variates and both shapes consume the same", {
+  # This is what keeps every call that draws its onset byte-identical to what it was before
+  # the caller could choose one. Counted on the plan directly: through the verb, the
+  # mechanism's own draw count moves with the applied-cell count and hides the difference.
+  consumed <- function(chosen, shape = "uniform") {
+    marker <- withr::with_seed(99, {
+      invisible(contaminate_onsets(chosen, shape, rep(20L, 60L), 60L, NULL))
+      stats::runif(1L)
+    })
+    match(marker, withr::with_seed(99, stats::runif(200L))) - 1L
+  }
+  expect_identical(consumed(NULL), 60L)
+  expect_identical(consumed(NULL, "linear"), 60L)
+  expect_identical(consumed(list(position = rep(5L, 60L))), 0L)
+  expect_identical(consumed(list(share = 0.5)), 0L)
+})
+
+test_that("the onset shape re-maps one variate rather than drawing a second", {
+  uniform <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                              mechanism = "random", extent = "sustained", seed = 27)
+  linear <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 1,
+                             mechanism = "random", extent = "sustained",
+                             onset = "linear", seed = 27)
+  # The linear hazard is stochastically larger at every variate, so a re-map moves every
+  # respondent's start later or leaves it. Two independent draws would not.
+  expect_true(all(contamination_truth(linear)$onset >=
+                    contamination_truth(uniform)$onset))
+  expect_identical(contamination_truth(linear)$careless,
+                   contamination_truth(uniform)$careless)
+})
+
+test_that("the linear onset inverts its discrete distribution exactly", {
+  # The continuous inverse ceiling(t * sqrt(u)) misses by a slot at both ends, so the
+  # reference is the tabulated inverse CDF of P(T = t) proportional to t.
+  brute <- function(u, t) {
+    cdf <- cumsum(seq_len(t)) / (t * (t + 1) / 2)
+    vapply(u, function(x) which(cdf >= x)[[1L]], integer(1L))
+  }
+  u <- withr::with_seed(28, stats::runif(2000L))
+  for (t in c(1L, 2L, 3L, 12L, 44L, 200L)) {
+    expect_identical(contaminate_onset_draw(u, "linear", t), brute(u, t), info = t)
+  }
+  # And it is a proper onset for a per-respondent support, first slot to last.
+  t_max <- withr::with_seed(29, sample.int(30L, 2000L, replace = TRUE))
+  drawn <- contaminate_onset_draw(u, "linear", t_max)
+  expect_true(all(drawn >= 1L & drawn <= t_max))
+})
+
+test_that("naming an onset shape beside a chosen onset is refused", {
+  expect_error(
+    cier_contaminate(contam_matrix(), contam_items(), extent = 0.5, onset = "linear",
+                     seed = 30),
+    class = "cier_error_input"
+  )
+  # A drawn arm beside a full one still shapes a real draw, so it runs.
+  expect_no_error(
+    quietly(contam_matrix(), contam_items(), extent = c("full", "sustained"),
+            onset = "linear", seed = 30)
+  )
+})
+
+test_that("extent refuses what is neither a label, a share nor one position per row", {
+  # 2^31 is the one that would otherwise pass every check and coerce to NA with a bare base
+  # warning, planting a careless respondent with nothing careless about them.
+  for (bad in list(0, -0.5, 1.5, c(1, 2, 3), rep(1.5, 60L), rep(0L, 60L), NA_real_,
+                   c(NA, rep(1L, 59L)), TRUE, numeric(0), c(2^31, rep(1L, 59L)))) {
+    expect_error(
+      cier_contaminate(contam_matrix(), contam_items(), extent = bad, seed = 31),
+      class = "cier_error_input"
+    )
+  }
+})
+
 # ---- pre-existing missing responses ------------------------------------------
 
 test_that("a cell nobody answered stays missing and enters neither mask", {

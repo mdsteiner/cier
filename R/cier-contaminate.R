@@ -116,6 +116,49 @@ check_levels <- function(x, allowed, arg, call) {
   x
 }
 
+# `extent` in its two readings: the labels, or the onset itself.
+check_extent <- function(extent, n, call) {
+  if (is.character(extent)) {
+    return(list(levels = check_levels(extent, contaminate_extents(), "extent", call),
+                onset = NULL))
+  }
+  # A number is ONE arm, and what it chooses is where the sustained run starts rather than
+  # whether there is one -- so everything downstream reads the "sustained" level unchanged.
+  list(levels = "sustained", onset = check_chosen_onset(extent, n, call))
+}
+
+# The onset behind a numeric `extent`: one value in (0, 1] is a touched share, n whole numbers
+# are the presented positions themselves. At n = 1 the value 1 is both readings, and both
+# plant the same run.
+check_chosen_onset <- function(extent, n, call) {
+  x <- if (is.numeric(extent)) as.numeric(extent) else NA_real_
+  finite <- all(is.finite(x))
+  if (all(finite, length(x) == 1L, x > 0, x <= 1)) {
+    return(list(share = x))
+  }
+  # The upper bound is what stops an identifier column read as an onset: it passes every
+  # other check, and the coercion below then turns it into NA with a bare base warning.
+  if (!all(finite, length(x) == n, x >= 1, x == trunc(x), x <= .Machine$integer.max)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg extent} must name one or both of {.val {contaminate_extents()}}, or say \\
+         where the careless run starts.",
+        "x" = if (length(extent) == 0L) {
+          "Got no values for {n} respondent{?s}."
+        } else {
+          "Got {length(extent)} value{?s} for {n} respondent{?s}, starting \\
+           {.val {utils::head(extent, 3L)}}."
+        },
+        "i" = "One touched share in (0, 1], or one whole starting position for each row of \\
+               {.arg responses}.",
+        "i" = "A position counts from 1, so a column of identifiers or timestamps read as \\
+               an onset is the usual cause of a refusal here."),
+      data = list(arg = "extent", observed = extent), call = call
+    )
+  }
+  list(position = as.integer(x))
+}
+
 # Crossed layouts must lay the same sequence out differently, not lay out different
 # sequences: the onset is one presented position shared by every arm, so it has to mean the
 # same thing in each.
@@ -217,18 +260,41 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'
 #' **Extent and the administration order.** At `extent = "full"` every cell of a selected
 #' respondent is affected, so the order is inert. Under `extent = "sustained"` an onset is
-#' drawn uniformly over that respondent's presented positions **up to their last scored
-#' one**, and every item from there on is affected. The onset stops there because an onset
-#' past it would corrupt nothing at all -- a contamination that never happened rather than a
-#' careless respondent to detect -- and the planted share would quietly fall below
-#' `prevalence`. Where the sequence is exactly the scored items and every one was answered,
-#' the realised per-person extent is then uniform on `1/k, ..., 1` with mean `(k + 1) / 2k`;
-#' where administered slots carry no scored column, or a respondent left items blank, it is
-#' not, and `$e_person` reports what was realised. A
-#' per-respondent presentation order is a permutation of the same columns, so it moves which
-#' cells the run lands on -- and therefore which scales are damaged -- without changing how
-#' many. An item whose position nobody recorded is never inside a run, which shortens it;
+#' drawn over that respondent's presented positions **up to their last scored one**, and
+#' every item from there on is affected. `onset` shapes that draw: `"uniform"` makes every
+#' start equally likely, `"linear"` makes a start at position `t` exactly `t` times as
+#' likely as a start at the first position. The onset stops at the last scored position
+#' because an onset past it would corrupt nothing at all -- a contamination that never
+#' happened rather than a careless respondent to detect -- and the planted share would
+#' quietly fall below `prevalence`. Where the sequence is exactly the scored items and every
+#' one was answered, a uniform onset gives a realised per-person extent uniform on
+#' `1/k, ..., 1` with mean `(k + 1) / 2k`; where administered slots carry no scored column,
+#' or a respondent left items blank, it is not, and `$e_person` reports what was realised.
+#' A per-respondent presentation order is a permutation of the same columns, so it moves
+#' which cells the run lands on -- and therefore which scales are damaged -- without changing
+#' how many. An item whose position nobody recorded is never inside a run, which shortens it;
 #' `$complete` says whether the order left any such gap.
+#'
+#' **Planting a run where you choose it.** Give `extent` a number instead of a label and the
+#' onset is fixed rather than drawn. One number in `(0, 1]` is the share of the **presented
+#' sequence** the run touches. It is resolved for each respondent against their own last
+#' scored position, and rounded to a whole position, never below one. `extent = 0.25` makes
+#' every run cover the last quarter of the sequence -- a quarter of the answered items too,
+#' wherever the sequence is exactly the scored items. One whole number per respondent places
+#' each run yourself, in presented position. Either way it is one `"sustained"` arm, and it
+#' draws nothing. A position past a respondent's last scored one is a typed error, not a
+#' silent move to a position you did not choose. `$truth$onset` reports what was planted, and
+#' `$e_person` what it touched.
+#'
+#' **A run can only start where a scored item remains.** Many programmes administer more than
+#' they export: a filler block, an attention check, an item dropped before analysis. Score the
+#' exported columns alone and the last scored position is the last exported one. A run planted
+#' a third of the way in then starts a third of the way through the *export*, not through what
+#' the respondent sat. To get the intended support back, carry the unrecorded slots in `order`
+#' as positions with no scored column. The support is then the sequence as administered, and
+#' an onset that lands on one of those slots corrupts no scored cell. That is the honest
+#' answer: the respondent went careless there, and the export has nothing to show for it. It
+#' beats a support quietly shrunk to what was exported.
 #'
 #' **Missing responses stay missing.** A cell nobody answered is left alone by default, and
 #' enters neither cell mask: filling it in would change the missingness at the same time as
@@ -307,8 +373,20 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   typed error, and a mechanism whose parameters are its definition
 #'   (`staircase`, the `adjacent_*` pair, the half-ranges, the skewed straightlines) accepts
 #'   none. See [cier_simulate()] for the knobs the others take.
-#' @param extent One or both of `"full"` (every cell of a selected respondent) and
-#'   `"sustained"` (a drawn onset to the end of the presented sequence).
+#' @param extent Where each careless respondent's run starts. One or both of the labels
+#'   `"full"` (every cell of a selected respondent) and `"sustained"` (an onset drawn over
+#'   the presented sequence, and every item from there on) -- naming both crosses them. Or,
+#'   to place the run yourself, a single number in `(0, 1]`, the share of the sequence it
+#'   touches, or one whole starting position per respondent in presented position. A number
+#'   is one `"sustained"` arm and draws nothing.
+#' @param onset How a **drawn** onset is spread over a respondent's positions. `"uniform"`
+#'   (default) makes every start equally likely. `"linear"` makes a start at position `t`
+#'   exactly `t` times as likely as a start at the first position, so carelessness sets in
+#'   late far more often than early. Both shapes read the same variate per respondent, so two
+#'   calls at one seed that differ only here are a paired contrast: the same respondents are
+#'   careless, in the same way, and no start moves earlier. Naming a shape beside an `extent`
+#'   that already says where the run starts is a typed error, because there is then no draw
+#'   to shape.
 #' @param order The administration order the careless run is planted in: `NULL` (default,
 #'   the stored column order), one position per item as a vector, an `n x k` matrix or a
 #'   data frame of position columns, a
@@ -461,8 +539,14 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' truth <- out$truth
 #' careless <- rowSums(truth$changed) > 0L
 #' tapply(scores$value[, "cier_longstring"], careless, median)
+#'
+#' # Plant every run over the last third of the sequence, with nothing drawn.
+#' fixed <- cier_contaminate(clean, items, prevalence = 0.2, mechanism = "straightline",
+#'                           extent = 1 / 3, seed = 1)
+#' range(fixed$truth$onset, na.rm = TRUE)
 cier_contaminate <- function(responses, items, prevalence = 0.2,
                              mechanism = "random", extent = "full",
+                             onset = contaminate_onset_shapes(),
                              mechanism_params = list(), order = NULL, donor = NULL,
                              anchor = NULL, link = 0, perturb = NULL,
                              preserve_missing = TRUE,
@@ -476,7 +560,21 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   it <- check_items_contaminate(items, k, call = call)
   check_number(prevalence, "prevalence", lower = 0, upper = 1, call = call)
   mechanism <- check_levels(mechanism, contaminate_mechanisms(), "mechanism", call)
-  extent <- check_levels(extent, contaminate_extents(), "extent", call)
+  extent_spec <- check_extent(extent, n, call)
+  extent <- extent_spec$levels
+  chosen <- extent_spec$onset
+  shape <- check_choice(onset[1L], "onset", contaminate_onset_shapes(), call)
+  # `onset` shapes a DRAW. An `extent` that names the onset makes none, so a shape named
+  # beside one asks for a distribution nothing ever samples.
+  if (!is.null(chosen) && !missing(onset)) {
+    cier_abort(
+      "cier_error_input",
+      c("{.arg onset} shapes a drawn onset, but {.arg extent} already says where the run \\
+         starts.",
+        "i" = "Drop {.arg onset}, or give {.arg extent} a label."),
+      data = list(arg = "onset", observed = onset), call = call
+    )
+  }
   sim_check_pattern_params(mechanism_params, mechanism, "mechanism_params",
                            contaminate_knob_names(), call = call)
   producers <- contaminate_producers(mechanism)
@@ -515,7 +613,7 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
     base <- perturbed$responses
     z <- contaminate_anchor(anchor, clean, it, n, link, call)
     spine <- contaminate_spine(n, pool, target, contaminate_t_max(positions, n), len,
-                               z, link, seed, replicate, call)
+                               z, link, chosen, shape, seed, replicate, call)
     # Everything an arm needs that does not vary between arms. Every summary the clean copy
     # alone decides -- its item means and SDs, its item pair correlations, its marginal
     # collision probabilities, which of its cells carry a response -- is taken once here
