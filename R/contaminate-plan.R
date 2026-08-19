@@ -9,16 +9,16 @@
 # summary, so returning an array of them builds a shape that is immediately reduced, at a
 # cost that multiplies with the arm count.
 #
-# FOUR KINDS OF DRAW STREAM, AND THE SPLIT IS THE POINT. The administration orders are drawn
+# FIVE KINDS OF DRAW STREAM, AND THE SPLIT IS THE POINT. The administration orders are drawn
 # on their own substreams, one per layout; each clean-row transformation family (R/perturb.R)
 # on its own, keyed by family and replicate; each mechanism on its own, keyed by mechanism id
-# and replicate; and the SPINE -- the careless set and the per-person onset -- is the only
-# consumer of the main stream. So adding or removing an arm, a layout or a transformation
-# family moves no other one's draws, exactly as adding or removing an index moves no other
-# index's. Off one sequential stream, WHICH ARMS AND FAMILIES WERE REQUESTED would decide the
-# result. A substream is derived from the seed, so all of this holds for a SEEDED call;
-# without a seed every draw comes off the ambient stream in run order, as everywhere else in
-# the package.
+# and replicate; the ONSETS on one of their own, keyed by the replicate; and WHO BECOMES
+# CARELESS is the only consumer of the main stream. So adding or removing an arm, a layout or
+# a transformation family moves no other one's draws, exactly as adding or removing an index
+# moves no other index's. Off one sequential stream, WHICH ARMS AND FAMILIES WERE REQUESTED
+# would decide the result. A substream is derived from the seed, so all of this holds for a
+# SEEDED call; without a seed every draw comes off the ambient stream in run order, as
+# everywhere else in the package.
 #
 # THE MAIN STREAM IS ITSELF KEYED BY THE REPLICATE (replicate_stream_seed(), R/rng.R), so
 # the spine moves from replicate to replicate exactly as the substreams do. It did not once,
@@ -27,9 +27,19 @@
 # measured one draw repeatedly. The replicate is a stream key at EVERY level or the level
 # that misses it silently freezes.
 #
-# THE SPINE IS DRAWN WHETHER OR NOT AN ARM USES IT. The onset is drawn for every careless
-# respondent even in a call whose every arm is at full extent, where it is inert -- so
-# adding a sustained arm to a full-extent call moves nothing.
+# A PER-RESPONDENT QUANTITY IS DRAWN FOR EVERY RESPONDENT AND THEN INDEXED BY ROW -- the
+# onset in contaminate_spine(), each mechanism's own per-person parameter in
+# contaminate_apply(). That is the substream doctrine one level down: a draw is keyed on the
+# member it belongs to, and here the members are the respondents. Drawn for the CARELESS rows
+# only, both quantities took their value from a respondent's POSITION in the selected set. A
+# change of extent, layout, prevalence or selection weighting then re-drew them. That is
+# unbiased. It is also Monte-Carlo noise in the paired contrasts a shared careless set exists
+# to remove. The price is the draws made for respondents an arm never touches, and that price
+# is the guarantee.
+#
+# THE SPINE IS DRAWN WHETHER OR NOT AN ARM USES IT. The onset is drawn even in a call whose
+# every arm is at full extent, where it is inert -- so adding a sustained arm to a
+# full-extent call moves nothing.
 #
 # THE WALK IS OVER PRESENTED POSITIONS, NOT OVER COLUMNS. A sequence-anchored mechanism takes
 # one step per administered slot, so what a cell receives is decided by ITS position in the
@@ -37,28 +47,36 @@
 # covers consecutive slots, which is every fully-scored questionnaire; they part company where
 # non-scored slots sit inside the run, and there the respondent answered those too.
 #
+# THE WALK COVERS THE WHOLE SPAN, INCLUDING THE CELLS NOBODY ANSWERED. Planting stops at the
+# span and the arm decides afterwards whether the gaps are kept (R/cier-contaminate.R), which
+# is the only order that keeps the two apart: a walk that skipped the gaps would re-phase on
+# every one of them, so an alternation or a staircase would write a different pattern into the
+# answered cells of a respondent who left one item blank than into those of one who did not.
+#
 # THE ONSET IS CONDITIONED ON A SCORED ITEM REMAINING, so its support is the respondent's
 # LAST SCORED POSITION and not the administered length L. The two differ exactly when
 # non-scored slots trail the sequence, and there an onset landing among them would corrupt
 # nothing at all: a zero-extent draw is not a careless respondent a detector missed, it is a
 # contamination that never happened, and it drags realised prevalence below the target.
-# Realised e_i is then no longer exactly uniform -- it is the share of scored columns sitting
-# at or past the onset, whose distribution depends on where the non-scored slots sit, and
-# `$e_person` reports it. Uniform on {1/k, ..., 1} with mean (k+1)/2k survives exactly where
-# L = k, which is every generated layout and every fully-scored programme.
+# Realised e_i is then no longer exactly uniform -- it is the share of contaminable columns
+# sitting at or past the onset, whose distribution depends on where the non-scored slots sit,
+# and `$e_person` reports it. Uniform on {1/k, ..., 1} with mean (k+1)/2k survives exactly
+# where L = k and every cell carries a response, which is every generated layout and every
+# fully-answered programme.
 #
 # WHAT "THE LAYOUT IS INERT AT FULL EXTENT" DOES AND DOES NOT MEAN, because it is the
 # free null control of a crossed call and reading it too widely would hide a harness bug
 # rather than catch one. Everything that depends on WHICH CELLS were affected is identical
 # across layout arms there: with e_i = 1 the same cells are affected whatever the order, so
 # the applied mask, both realised extents, the corrupted presented positions and the
-# selected-cell counts all agree exactly. Everything that depends on the VALUES WRITTEN does
-# not, and for the same reason it does not across mechanism arms -- the changed mask is the
-# one to watch, since a mechanism is defined over the presented sequence and a layout that
-# reorders the sequence hands a different item each step of the walk. That is the
-# manipulation rather than an artefact, and forcing the values to agree would redefine the
-# mechanism. The responses themselves therefore agree only where the mechanism writes one
-# value along the whole run.
+# selected-cell counts all agree exactly. The VALUES WRITTEN divide on how the mechanism is
+# defined. One anchored on the ITEM -- a uniform draw over that item's categories, a draw
+# from its own marginal, a second occasion's answer to it -- writes the identical matrix in
+# every layout arm, because reordering the sequence cannot change which item a cell belongs
+# to. One anchored on the SEQUENCE hands a different item each step of the walk, so its
+# values move, and that is the manipulation rather than an artefact: forcing them to agree
+# would redefine the mechanism. Under a sustained onset even the item-anchored mechanisms
+# part company, because the run then covers different items.
 
 # The two within-person extents. "full" affects every cell of a selected respondent, which
 # makes the administration order inert -- there is no run for a layout to move. "sustained"
@@ -286,7 +304,14 @@ contaminate_pool <- function(orders, extents, unrecorded_rows, n, call) {
 # fill it the realised per-person extent is uniform on {1/k, ..., 1} with mean (k+1)/2k. A
 # per-person presentation order is a permutation of the same columns, so it moves which
 # cells the run lands on and not how many.
-contaminate_spine <- function(n, pool, target, t_max, len, z, link, call) {
+#
+# THE ONSET TAKES A STREAM OF ITS OWN, and one variate per respondent off it, so respondent
+# i's onset is decided by (seed, replicate, i) and by their own t_max alone. Drawn for the
+# selected rows only, off the stream the SELECTION had just consumed, it moved with the
+# careless set: change the prevalence, the weighting or the anchoring score and the same
+# respondent, still careless, started somewhere else. The guarantee has to hold ACROSS CALLS
+# -- two selection weightings are two calls -- which no in-call sharing can deliver.
+contaminate_spine <- function(n, pool, target, t_max, len, z, link, seed, replicate, call) {
   if (target > length(pool)) {
     cier_abort(
       c("cier_error_prevalence", "cier_error_input"),
@@ -300,15 +325,16 @@ contaminate_spine <- function(n, pool, target, t_max, len, z, link, call) {
     )
   }
   rows <- contaminate_select(pool, target, z, link)
-  # Drawn here rather than through the generator's span draw, which takes one bound for the
-  # whole sample where t_max is per respondent. One draw each, in row order and off the same
-  # index draw the vectorised call makes -- so a sample whose t_max is one number throughout
-  # takes the identical onsets, and only a sequence with slots past the last scored one moves.
   careless <- logical(n)
   careless[rows] <- TRUE
+  key <- sprintf("contaminate_onset:%d", as.integer(replicate))
+  stream <- if (is.null(seed)) NULL else derive_stream_seed(seed, key)
+  drawn <- with_local_seed(stream, function() {
+    1L + as.integer(floor(stats::runif(n) * t_max))
+  })
   onset <- rep(NA_integer_, n)
   offset <- rep(NA_integer_, n)
-  onset[rows] <- vapply(t_max[rows], function(bound) sample.int(bound, 1L), integer(1L))
+  onset[rows] <- drawn[rows]
   offset[rows] <- len
   list(careless = careless, onset = onset, offset = offset, rows = rows)
 }
@@ -490,17 +516,19 @@ contaminate_t_max <- function(positions, n) {
 
 # ---- planting ----------------------------------------------------------------
 
-# The columns an arm affects in respondent i, in the order they were PRESENTED -- which is
-# the order a sequence-anchored mechanism walks. A column whose position was not recorded
-# sorts last and keeps its stored order: it was affected (at full extent every cell is), but
-# nothing says where in the walk it sat.
+# The columns a careless span covers in respondent i, in the order they were PRESENTED --
+# which is the order a sequence-anchored pattern walks. A column whose position was not
+# recorded sorts last and keeps its stored order: it was covered, but nothing says where in
+# the walk it sat. The simulator plants span by span and reads this; the contamination verb
+# plants the whole battery at once and does not.
 contaminate_row_columns <- function(applied_row, position_row) {
   cols <- which(applied_row)
   cols[order(position_row[cols], na.last = TRUE)]
 }
 
-# Each affected cell's step along the walk: its presented position, counted from the first
-# position this run touched. Where the run covers consecutive slots this is 0, 1, 2, ... and
+# Each cell's step along the walk: its presented position, counted from the first position
+# this run touched -- `applied` says which cells those are, and NULL says the block IS the
+# run. Where the run covers consecutive slots this is 0, 1, 2, ... and
 # the block is written exactly as a column-order walk would write it -- but where non-scored
 # slots sit INSIDE the run, the respondent answered them too, so the walk moved on while this
 # battery's columns did not, and an alternation resumes out of phase. Reading the offsets
@@ -516,8 +544,19 @@ contaminate_row_columns <- function(applied_row, position_row) {
 # somewhere else depending on where the onset landed -- so the sequence it writes on the
 # scored items would no longer be one sequence, and a reference value computed for it would
 # no longer be one number.
-contaminate_walk_offset <- function(block) {
-  offset <- block - suppressWarnings(matrixStats::rowMins(block, na.rm = TRUE))
+#
+# A CELL OUTSIDE THE RUN TAKES STEP 0, so every step is non-negative as the producers expect.
+# Its value is discarded, and the walk it would belong to has not started yet.
+contaminate_walk_offset <- function(block, applied = NULL) {
+  # A mask covering everything says the same as no mask, so the full-extent arm skips the copy.
+  touched <- if (is.null(applied) || all(applied)) {
+    block
+  } else {
+    replace(block, !applied, NA_integer_)
+  }
+  origin <- suppressWarnings(matrixStats::rowMins(touched, na.rm = TRUE))
+  origin[!is.finite(origin)] <- 1L
+  offset <- block - origin
   gaps <- is.na(offset)
   if (any(gaps)) {
     largest <- suppressWarnings(matrixStats::rowMaxs(offset, na.rm = TRUE))
@@ -525,15 +564,30 @@ contaminate_walk_offset <- function(block) {
     filled <- largest + matrixStats::rowCumsums(gaps + 0L)
     offset[gaps] <- filled[gaps]
   }
+  offset[offset < 0] <- 0L
   storage.mode(offset) <- "integer"
   offset
 }
 
 # Write each affected respondent's run with the arm's mechanism, and report which mechanism
-# each of them got -- one id for everybody except a mixture, which draws one per person.
-# Rows whose affected column vector and mechanism are identical are produced together: on a
-# shared order that is every row sharing an onset, and on a per-respondent order it is
-# usually one row, which is the cost of a design that gives everybody their own sequence.
+# each respondent was given -- one id for everybody except a mixture, which draws one per
+# person.
+#
+# THE BLOCK IS THE WHOLE SAMPLE OVER THE WHOLE BATTERY, and only the cells the arm selected
+# are kept. That is how the header's per-respondent rule is met here: a block cut to the
+# affected rows and columns addressed a variate by a respondent's rank inside it, so the arm
+# decided it.
+#
+# EACH PRODUCER IS THEN KEYED ON THE SPACE IT IS ANCHORED TO, which is what a block in item
+# space carrying the steps alongside it means. An item-anchored mechanism draws on the item's
+# own categories, so its variate belongs to (respondent, item) and every layout arm at full
+# extent writes the identical matrix -- the null control it should always have been. A
+# sequence-anchored one walks steps, so its variate belongs to (respondent, step) and each
+# layout arm writes the same pattern onto different items, which is the manipulation.
+#
+# A MIXTURE GROUPS THE ROWS, by member and by nothing else. The member is drawn for all n rows
+# on the same stream, so the grouping is identical in every arm and in every call at one
+# seed.
 #
 # THE MECHANISM READS THE CLEAN COPY, NEVER THE MATRIX IT IS WRITING. An item-anchored
 # mechanism draws from its item's own marginal, and estimating that from the partly-written
@@ -544,33 +598,25 @@ contaminate_walk_offset <- function(block) {
 # THE STORAGE MODE OF THE CLEAN COPY IS KEPT. Forcing the result to integer would make the
 # restoration identity -- put the changed cells back and the clean copy returns -- fail on a
 # double matrix for a reason that has nothing to do with contamination.
-contaminate_apply <- function(clean, items, applied, rows, position, mechanism, params,
+contaminate_apply <- function(clean, items, applied, position, mechanism, params,
                               donor, call) {
+  n <- nrow(clean)
+  assigned <- contaminate_draw_mixture(mechanism, n)
+  offset <- contaminate_walk_offset(position, applied)
   x <- clean
-  if (length(rows) == 0L) {
-    return(list(responses = x, mechanism = character(0L)))
-  }
-  columns <- lapply(rows, function(i) {
-    contaminate_row_columns(applied[i, ], position[i, ])
-  })
-  # Drawn over the affected rows in one call, before anything is grouped, so which respondent
-  # gets which member does not depend on how the run happened to split into blocks.
-  assigned <- contaminate_draw_mixture(mechanism, length(rows))
-  key <- paste(vapply(columns, paste, character(1L), collapse = ","), assigned, sep = "\r")
   # First-appearance level order, not split()'s locale-sorted default: each group consumes
   # RNG, so a sorted order would make seeded output differ across machines.
-  groups <- split(seq_along(rows), factor(key, levels = unique(key)))
-  for (grp in groups) {
-    cols <- columns[[grp[[1L]]]]
+  for (grp in split(seq_len(n), factor(assigned, levels = unique(assigned)))) {
     spec <- contaminate_resolve_mechanism(assigned[[grp[[1L]]]], params,
-                                          items$min[cols], items$max[cols])
-    ctx <- sim_block_context(
-      length(grp), items$min[cols], items$max[cols], columns = cols, source = clean,
-      rows = rows[grp], donor = donor,
-      offset = contaminate_walk_offset(position[rows[grp], cols, drop = FALSE])
-    )
-    x[rows[grp], cols] <- spec$producer(length(grp), items$min[cols], items$max[cols],
-                                        spec$params, call, ctx)
+                                          items$min, items$max)
+    ctx <- sim_block_context(length(grp), items$min, items$max, source = clean,
+                             rows = grp, donor = donor,
+                             offset = offset[grp, , drop = FALSE])
+    block <- spec$producer(length(grp), items$min, items$max, spec$params, call, ctx)
+    cells <- applied[grp, , drop = FALSE]
+    chunk <- x[grp, , drop = FALSE]
+    chunk[cells] <- block[cells]
+    x[grp, ] <- chunk
   }
   list(responses = x, mechanism = assigned)
 }

@@ -674,6 +674,26 @@ test_that("a layout moves which columns a partial span lands on, not how many", 
   expect_s3_class(prepared, "cier_data")
 })
 
+test_that("a supplied order with gaps steps the walk over the slots it does not score", {
+  # The generator plants through the same producers the contamination verb does, and they
+  # read each cell's step rather than its column. An order recording every other administered
+  # slot is where the two part company: the respondent answered the slots between, so a chain
+  # advances over them and a scored item takes the state it reached there.
+  items <- data.frame(scale = rep("A", 4L), max = 5L)
+  gapped <- matrix(c(1L, 3L, 5L, 7L), 20L, 4L, byrow = TRUE)
+  walk <- function(position, length) {
+    s <- cier_simulate(20L, items, prevalence = 1, patterns = c(markov = 1),
+                       order = list(position = position, length = length), seed = 61L)
+    s$responses[s$truth$onset_item == 1L, , drop = FALSE]
+  }
+  contiguous <- walk(matrix(seq_len(4L), 20L, 4L, byrow = TRUE), 4L)
+  # A chain reaching a scored item two steps later is a different row, not a relabelled one.
+  expect_false(identical(walk(gapped, 8L), contiguous))
+  # And the default column order still writes exactly what a contiguous walk writes.
+  plain <- cier_simulate(20L, items, prevalence = 1, patterns = c(markov = 1), seed = 61L)
+  expect_identical(plain$responses[plain$truth$onset_item == 1L, , drop = FALSE], contiguous)
+})
+
 test_that("a lost order is refused: a span cannot be planted in a sequence you will not name", {
   expect_error(cier_simulate(20L, it10, order = "lost"), class = "cier_error_order_lost")
 })

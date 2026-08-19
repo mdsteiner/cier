@@ -11,6 +11,14 @@
 # the clean copy -- the two cell masks, the realised extents, the damage block, the clean
 # copy itself -- is in the truth container and nothing on the workflow path refers to it.
 #
+# A CELL NOBODY ANSWERED IS NOT CONTAMINABLE BY DEFAULT. `preserve_missing = TRUE` leaves the
+# gaps in the clean copy alone, even where a careless run covers them, and keeps them out
+# of both cell masks: writing there changes the missingness at the same time as the
+# carelessness, so no comparison can separate the two afterwards. The mechanism still writes
+# over the whole span and the gaps go back after, which is what keeps an answered cell's value
+# independent of where the gaps sit. R/contaminate-truth.R owns the reasoning and the realised
+# denominators this decides.
+#
 # THE CLEAN COPY IS THE PERTURBED ONE. `perturb` applies response styles and intermittent
 # inattention to CLEAN rows, before careless selection, so what the truth container calls the
 # clean copy is the matrix after those transformations -- that is the baseline a detector is
@@ -140,28 +148,37 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
   key <- sprintf("contaminate_mechanism:%s:%d", row$mechanism,
                  as.integer(shared$replicate))
   stream <- if (is.null(shared$seed)) NULL else derive_stream_seed(shared$seed, key)
-  affected <- which(rowSums(applied) > 0L)
   planted <- with_local_seed(stream, function() {
-    contaminate_apply(clean, it, applied, affected, pos$position, row$mechanism,
+    contaminate_apply(clean, it, applied, pos$position, row$mechanism,
                       params[[row$mechanism]] %||% list(), shared$donor, call)
   })
   contaminated <- planted$responses
+  # The gaps go back, and out of both masks. The mechanism wrote over the whole span first,
+  # so an answered cell carries the value it would carry wherever the gaps sit -- and the
+  # span is what the walk is counted over, so preserving a gap cannot move the pattern the
+  # respondent's other cells receive.
+  if (length(shared$gaps) > 0L) {
+    contaminated[shared$gaps] <- NA
+    applied[shared$gaps] <- FALSE
+  }
   changed <- contaminate_changed(applied, clean, contaminated)
   counts <- truth_counts(applied, changed)
-  e_scale <- truth_e_scale(applied, it$scales)
+  e_scale <- truth_e_scale(applied, changed, shared$contaminable$scale, it$scales)
   # Per cell rather than per arm, because a mixture arm plants a different mechanism in
   # different respondents and an arm labelled "mixed" would not say which one hit whom.
-  per_row <- rep(NA_character_, nrow(clean))
-  per_row[affected] <- planted$mechanism
   applied_by <- matrix(NA_character_, nrow(clean), k, dimnames = dimnames(clean))
-  applied_by[applied] <- matrix(per_row, nrow(clean), k)[applied]
+  applied_by[applied] <- matrix(planted$mechanism, nrow(clean), k)[applied]
   list(
     public = list(responses = contaminated, order = orders[[row$layout]],
                   mechanism = row$mechanism, extent = row$extent, layout = row$layout),
     truth = list(mechanism = row$mechanism, extent = row$extent, layout = row$layout,
                  order = orders[[row$layout]], applied = applied, changed = changed,
-                 applied_by = applied_by, e_person = truth_e_person(counts, k),
-                 e_scale = e_scale$value, e_scale_reason = e_scale$reason,
+                 applied_by = applied_by,
+                 e_person = truth_e_person(counts$applied, shared$contaminable$person),
+                 e_person_changed = truth_e_person(counts$changed,
+                                                   shared$contaminable$person),
+                 e_scale = e_scale$applied, e_scale_changed = e_scale$changed,
+                 e_scale_reason = e_scale$reason,
                  selected = truth_selected(applied, counts, shared$baseline$collision),
                  prevalence = truth_prevalence(counts, shared$target, nrow(clean), k),
                  damage = truth_damage(shared$baseline, contaminated))
@@ -204,17 +221,23 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' one**, and every item from there on is affected. The onset stops there because an onset
 #' past it would corrupt nothing at all -- a contamination that never happened rather than a
 #' careless respondent to detect -- and the planted share would quietly fall below
-#' `prevalence`. Where the sequence is exactly the scored items the realised per-person
-#' extent is then uniform on `1/k, ..., 1` with mean `(k + 1) / 2k`; where administered slots
-#' carry no scored column it is not, and `$e_person` reports what was realised. A
+#' `prevalence`. Where the sequence is exactly the scored items and every one was answered,
+#' the realised per-person extent is then uniform on `1/k, ..., 1` with mean `(k + 1) / 2k`;
+#' where administered slots carry no scored column, or a respondent left items blank, it is
+#' not, and `$e_person` reports what was realised. A
 #' per-respondent presentation order is a permutation of the same columns, so it moves which
 #' cells the run lands on -- and therefore which scales are damaged -- without changing how
 #' many. An item whose position nobody recorded is never inside a run, which shortens it;
 #' `$complete` says whether the order left any such gap.
 #'
-#' **Missing responses.** A mechanism writes into the cells its span covers whether or not a
-#' response was recorded there, so a missing cell inside a careless run becomes an observed
-#' one. That counts as a change, as does the reverse; missing to missing does not.
+#' **Missing responses stay missing.** A cell nobody answered is left alone by default, and
+#' enters neither cell mask: filling it in would change the missingness at the same time as
+#' the carelessness, so the two could no longer be told apart. It also manufactures
+#' respondents with complete data -- on one archived battery the listwise-complete row count
+#' moved from three to twenty-seven -- which breaks any comparison of the same sample before
+#' and after. Set `preserve_missing = FALSE` for the wider reading, where a careless
+#' respondent answers every item its run covers; `missing -> value` is a change there, as is
+#' the reverse, and missing to missing never is.
 #'
 #' **Crossed arms.** `mechanism`, `extent` and `order` each accept more than one value, and
 #' the arms then share one clean copy, one careless set, one set of onsets and one draw
@@ -226,13 +249,21 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' At `extent = "full"` the layout is inert for everything that depends on *which* cells were
 #' affected -- `$applied`, both realised extents, the corrupted presented positions and the
 #' selected-cell count all agree exactly across layout arms, which is a free check that the
-#' crossing is doing what it claims. It is not inert for the *values*: a mechanism runs along
-#' the presented sequence, so a layout that reorders the sequence hands a different item each
-#' step of the walk. Layout arms are byte-identical only where the mechanism writes one value
-#' along the whole run (the straightlines, `midpoint`); elsewhere each arm's row is a
-#' permutation of the same presented row. Realised values are never forced to agree -- a
-#' mechanism drawing from an item's own marginal necessarily draws different values through a
-#' different item.
+#' crossing is doing what it claims. Whether the *values* agree there follows from how the
+#' mechanism is defined. One defined on the item -- the random draws, `marginal`, the
+#' straightlines, `midpoint`, `extreme`, `donor` -- writes a byte-identical matrix in every
+#' layout arm. One that walks the presented sequence -- `alternating`, the `adjacent_*` pair,
+#' `staircase`, `diagonal`, `markov` -- hands a different item at each step, so each arm's row
+#' is a permutation of the same presented row. That is the manipulation, not an artefact.
+#'
+#' **What is shared beyond one call.** A respondent's onset, and their mechanism's own
+#' per-person parameter -- the category a straightliner holds, the phase an alternation starts
+#' on, which behaviour a mixture gave them -- are drawn for every respondent from `seed` and
+#' `replicate` alone. They therefore survive a change of `prevalence`, of `extent`, of layout
+#' and of selection weighting: at one seed, anybody careless in two calls is careless in the
+#' same way and from the same point in their sequence. That is what makes two calls a paired
+#' contrast, and it is the only way to pair the selection weightings, which are separate calls
+#' rather than arms.
 #'
 #' The full factorial of the three axes is not the intended use, and above `max_arms` it is
 #' a typed error rather than a silent allocation: cross one axis at a time against a
@@ -303,6 +334,12 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' @param perturb Optional [cier_perturb()] spec: transformations applied to **clean**
 #'   rows -- response styles and intermittent inattention. They are never counted as
 #'   careless, and the clean copy the truth container carries is the perturbed matrix.
+#' @param preserve_missing `TRUE` (default) leaves a cell nobody answered missing, even where
+#'   the careless run covers it, and keeps it out of both cell masks. `FALSE` lets the
+#'   mechanism write there, so a missing response comes back observed. The choice is inert on
+#'   a matrix with no missing responses, and it can move the seeded result on one that has
+#'   them -- but only in the cells that were missing: what an answered cell receives never
+#'   depends on where the gaps sit.
 #' @param donor Optional second response matrix for `mechanism = "donor"`: the same
 #'   respondents' answers on another occasion, one row per respondent **in the same row
 #'   order** as `responses`, and the same number of columns. Row `i` must be the same person
@@ -330,7 +367,12 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   `$mechanism`, `$extent` and `$layout`), and
 #'   `$truth` -- a `cier_truth` container holding the clean copy (perturbed, where `perturb`
 #'   was given), the careless set, the per-person onset, the `$applied` and `$changed` cell
-#'   masks, the per-cell mechanism identifier, the realised per-person and per-scale extents,
+#'   masks, the per-cell mechanism identifier, the realised per-person and per-scale extents
+#'   under each mask (`$e_person` and `$e_scale` over the applied cells,
+#'   `$e_person_changed` and `$e_scale_changed` over the cells that moved) with the
+#'   `$contaminable` cell counts they divide by -- where the gaps are preserved, a respondent
+#'   who answered nothing at all, or nothing on one scale, has no extent there and reports
+#'   `NA` --
 #'   the realised prevalences and selection counts, `$selection` (how the careless set was
 #'   drawn, with the realised point-biserial where an `anchor` was named), `$perturb` (one
 #'   record per clean-row transformation family, or `NULL`), the draw digest, and a
@@ -342,8 +384,8 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   against.
 #'
 #' @section Mechanisms:
-#' Fourteen named mechanisms, each a fixed way of answering without reading. The first
-#' thirteen write values; `donor` substitutes them from a second matrix of the same people.
+#' Fifteen named mechanisms, each a fixed way of answering without reading. All but the last
+#' write values; `donor` substitutes them from a second matrix of the same people.
 #'
 #' | `mechanism` | what a careless cell becomes |
 #' |---|---|
@@ -358,6 +400,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' | `"adjacent_high"` | two neighbouring categories in alternation, at the top |
 #' | `"staircase"` | a step-of-one walk up the categories and back down, from the first |
 #' | `"mixed"` | one of uniform random, uniform straightline or staircase, drawn per person |
+#' | `"mixed_family"` | one of eleven variants per person, the four behaviours equally likely |
 #' | `"donor"` | that respondent's own value in `donor` |
 #'
 #' `"straightline"`, `"midpoint"`, `"extreme"`, `"diagonal"` and `"markov"` are the same
@@ -388,8 +431,16 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   family cannot see random responding of any flavour.
 #' - **The half-ranges** are a realism level rather than a blind spot: real careless responding
 #'   is often confined to one end of the scale.
-#' - **The mixture** exists because one mechanism per data set makes every data set internally
-#'   homogeneous, which is where a rule combining several indices has least to offer.
+#' - **The two mixtures** exist because one mechanism per data set makes every data set
+#'   internally homogeneous, which is where a rule combining several indices has least to
+#'   offer. `"mixed"` gives each of its three members one third of the careless set.
+#'   `"mixed_family"` reaches all eleven variants and weights them by *behaviour*: it draws
+#'   one of the four families -- random, straightline, alternating, staircase -- with equal
+#'   probability, then one of that family's variants uniformly. That gives 1/12 to each of the
+#'   six random and straightline variants, 1/16 to each of the four alternating ones and 1/4
+#'   to the staircase. Weighting the eleven ids equally instead would hand a behaviour a share
+#'   that follows how many variants it happens to have. `$truth$applied_by` names the variant
+#'   each careless respondent got either way, so the realised shares are always reportable.
 #'
 #' @seealso [cier_simulate()] to generate a clean matrix first, [cier_prepare()] and
 #'   [cier_score()] for the workflow the result feeds.
@@ -414,6 +465,7 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
                              mechanism = "random", extent = "full",
                              mechanism_params = list(), order = NULL, donor = NULL,
                              anchor = NULL, link = 0, perturb = NULL,
+                             preserve_missing = TRUE,
                              unrecorded_rows = c("error", "exclude"),
                              replicate = 1L, max_arms = contaminate_max_arms(),
                              seed = NULL) {
@@ -430,6 +482,7 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
   producers <- contaminate_producers(mechanism)
   sim_check_lattice(producers, it$min, it$max, "mechanism", call)
   donor <- check_donor(donor, clean, producers, call)
+  check_flag(preserve_missing, "preserve_missing", call = call)
   unrecorded_rows <- check_choice(unrecorded_rows[1L], "unrecorded_rows",
                                   c("error", "exclude"), call)
   check_count(replicate, "replicate", call = call)
@@ -462,13 +515,21 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
     base <- perturbed$responses
     z <- contaminate_anchor(anchor, clean, it, n, link, call)
     spine <- contaminate_spine(n, pool, target, contaminate_t_max(positions, n), len,
-                               z, link, call)
+                               z, link, seed, replicate, call)
     # Everything an arm needs that does not vary between arms. Every summary the clean copy
     # alone decides -- its item means and SDs, its item pair correlations, its marginal
-    # collision probabilities -- is taken once here rather than once per arm.
+    # collision probabilities, which of its cells carry a response -- is taken once here
+    # rather than once per arm.
+    observed <- if (preserve_missing && anyNA(base)) !is.na(base)
     shared <- list(target = target, baseline = truth_baseline(base),
                    replicate = replicate, seed = seed, donor = donor,
-                   substituted = "donor" %in% producers)
+                   substituted = "donor" %in% producers,
+                   # The cells to put back after each arm has planted, as positions rather
+                   # than a second mask: an arm then restores them and clears them from its
+                   # applied mask in place, instead of building two more n x k logicals.
+                   gaps = if (is.null(observed)) integer(0L) else which(!observed),
+                   preserve_missing = preserve_missing,
+                   contaminable = contaminate_contaminable(base, observed, it$scales))
     arms <- lapply(seq_len(nrow(grid)), function(i) {
       contaminate_arm(grid[i, ], base, it, spine, positions, orders, mechanism_params,
                       shared, call)
@@ -562,6 +623,8 @@ contamination_assemble <- function(clean, it, items, grid, built, shared, call) 
   truth <- new_cier_truth(
     list(clean = clean, careless = spine$careless, onset = spine$onset,
          offset = spine$offset, length = built$len, complete = complete,
+         preserve_missing = shared$preserve_missing,
+         contaminable = shared$contaminable,
          selection = built$selection, perturb = built$perturb,
          # `donor` where a mechanism substituted somebody's own answers from a second
          # matrix, `self` where every planted value was written from nothing.

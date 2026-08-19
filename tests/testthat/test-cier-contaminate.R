@@ -6,6 +6,15 @@ contam_matrix <- function(n = 60L, k = 20L, seed = 1L) {
   withr::with_seed(seed, matrix(sample.int(5L, n * k, replace = TRUE), n, k))
 }
 
+# The same matrix carrying both shapes of gap a real export has: scattered skipped items,
+# and one respondent who answered nothing at all.
+gapped_matrix <- function() {
+  x <- contam_matrix()
+  x[cbind(1:10, 3:12)] <- NA_integer_
+  x[7L, ] <- NA_integer_
+  x
+}
+
 # Crossed calls report their arm count before they build; that message is not what these
 # tests are about.
 quietly <- function(...) suppressMessages(cier_contaminate(...))
@@ -46,14 +55,18 @@ test_that("the per-cell mechanism identifier marks exactly the applied cells", {
 })
 
 test_that("the cell masks carry the response column names", {
-  x <- contam_matrix()
-  colnames(x) <- paste0("q", seq_len(ncol(x)))
-  out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
-                          extent = "sustained", seed = 4)
-  truth <- contamination_truth(out)
-  expect_identical(colnames(truth$applied), colnames(x))
-  expect_identical(colnames(truth$changed), colnames(x))
-  expect_identical(colnames(truth$applied_by), colnames(x))
+  # ON A MATRIX WITH GAPS TOO, because the applied mask is narrowed there and a narrowing
+  # that dropped the dimnames would lose the names on exactly the data that has them.
+  for (x in list(contam_matrix(), gapped_matrix())) {
+    colnames(x) <- paste0("q", seq_len(ncol(x)))
+    out <- cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "random",
+                            extent = "sustained", seed = 4)
+    truth <- contamination_truth(out)
+    expect_identical(colnames(truth$applied), colnames(x))
+    expect_identical(colnames(truth$changed), colnames(x))
+    expect_identical(colnames(truth$applied_by), colnames(x))
+    expect_identical(colnames(truth$contaminable$scale), c("A", "B", "C"))
+  }
 })
 
 test_that("realised prevalence is reported at both levels and meets its target", {
@@ -214,6 +227,152 @@ test_that("blocking concentrates the per-scale extent and interleaving spreads i
   }, numeric(1L))
   expect_gt(spread[["random/sustained/blocked"]], spread[["random/sustained/permuted"]])
   expect_equal(spread[["random/sustained/permuted"]], 1, tolerance = 0.15)
+})
+
+test_that("realised extent is reported under the changed mask as well as the applied one", {
+  # A deletion rule scored against cells a mechanism rewrote to their own value is scored
+  # against work no index could see, so the changed extent is the one such a benchmark ranks
+  # on -- and at k = 5 a uniform replacement reproduces the response about one time in five,
+  # so the two figures must not coincide.
+  out <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
+                          mechanism = "random", extent = "full", seed = 12)
+  truth <- contamination_truth(out)
+  expect_true(all(truth$e_person_changed <= truth$e_person))
+  expect_lt(mean(truth$e_person_changed[truth$careless]), 1)
+  expect_identical(dim(truth$e_scale_changed), dim(truth$e_scale))
+  expect_true(all(truth$e_scale_changed <= truth$e_scale))
+  expect_identical(colnames(truth$e_scale_changed), c("A", "B", "C"))
+})
+
+# ---- pre-existing missing responses ------------------------------------------
+
+test_that("a cell nobody answered stays missing and enters neither mask", {
+  x <- gapped_matrix()
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "full", seed = 40)
+  truth <- contamination_truth(out)
+  gaps <- is.na(x)
+  expect_identical(is.na(out$responses), gaps)
+  expect_false(any(truth$applied[gaps]))
+  expect_false(any(truth$changed[gaps]))
+  expect_true(all(is.na(truth$applied_by[gaps])))
+  # Non-vacuous: the run covered every one of those cells, and would have written there.
+  expect_true(all(truth$careless))
+  expect_gt(sum(gaps), 0L)
+})
+
+test_that("preserving the gaps leaves what an answered cell receives alone", {
+  # The mechanism writes over the whole span and the gaps go back after, so a walk cannot
+  # re-phase on a skipped item: every answered cell carries the value it carries under the
+  # wider reading, and only the gaps differ between the two.
+  x <- gapped_matrix()
+  plant <- function(preserve) {
+    cier_contaminate(x, contam_items(), prevalence = 0.5, mechanism = "alternating",
+                     extent = "sustained", preserve_missing = preserve, seed = 41)
+  }
+  keep <- plant(TRUE)
+  overwrite <- plant(FALSE)
+  observed <- !is.na(x)
+  expect_identical(keep$responses[observed], overwrite$responses[observed])
+  expect_identical(contamination_truth(keep)$careless,
+                   contamination_truth(overwrite)$careless)
+})
+
+test_that("preserve_missing = FALSE writes into the gaps and counts that as a change", {
+  x <- gapped_matrix()
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "full", preserve_missing = FALSE, seed = 40)
+  truth <- contamination_truth(out)
+  gaps <- is.na(x)
+  expect_false(anyNA(out$responses))
+  expect_true(all(truth$applied[gaps]))
+  expect_true(all(truth$changed[gaps]))
+  # Which is what preserving them prevents: the run manufactures respondents with complete
+  # data, so the same sample before and after no longer holds the same N.
+  expect_gt(sum(stats::complete.cases(out$responses)),
+            sum(stats::complete.cases(x)))
+})
+
+test_that("preserving the gaps is exactly the wider run with the gaps put back", {
+  # The whole default, as one identity: run it wide, restore the gaps in the responses and
+  # take them out of both masks, and that IS what the default returns -- cell for cell, at
+  # the same seed. Anything the preservation did on its own, to a value or to a mask, breaks
+  # it.
+  x <- gapped_matrix()
+  plant <- function(preserve) {
+    cier_contaminate(x, contam_items(), prevalence = 0.6, mechanism = "staircase",
+                     extent = "sustained", preserve_missing = preserve, seed = 45)
+  }
+  keep <- plant(TRUE)
+  wide <- plant(FALSE)
+  observed <- !is.na(x)
+  restored <- wide$responses
+  restored[!observed] <- NA_integer_
+  expect_identical(keep$responses, restored)
+  expect_identical(contamination_truth(keep)$applied,
+                   contamination_truth(wide)$applied & observed)
+  expect_identical(contamination_truth(keep)$changed,
+                   contamination_truth(wide)$changed & observed)
+})
+
+test_that("the two readings are recorded, and the gaps move the seeded result", {
+  x <- gapped_matrix()
+  plant <- function(preserve, responses = x) {
+    cier_contaminate(responses, contam_items(), prevalence = 0.5, mechanism = "random",
+                     extent = "sustained", preserve_missing = preserve, seed = 42)
+  }
+  expect_true(contamination_truth(plant(TRUE))$preserve_missing)
+  expect_false(contamination_truth(plant(FALSE))$preserve_missing)
+  expect_false(identical(plant(TRUE)$responses, plant(FALSE)$responses))
+  # And on a matrix with no gap at all the choice is inert, bytewise.
+  complete <- contam_matrix()
+  expect_identical(plant(TRUE, complete)$responses, plant(FALSE, complete)$responses)
+  expect_identical(contamination_truth(plant(TRUE, complete))$e_person,
+                   contamination_truth(plant(FALSE, complete))$e_person)
+})
+
+test_that("realised extent divides by the cells the run could have reached", {
+  # Dividing by the column count would report a full-extent run as less than full on a
+  # respondent who skipped an item, which reads as an extent the call never asked for.
+  x <- gapped_matrix()
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "full", seed = 43)
+  truth <- contamination_truth(out)
+  answered <- rowSums(!is.na(x))
+  expect_identical(truth$contaminable$person, answered)
+  expect_identical(truth$e_person[answered > 0L], rep(1, sum(answered > 0L)))
+  expect_identical(truth$e_scale[answered > 0L, ],
+                   matrix(1, sum(answered > 0L), 3L,
+                          dimnames = list(NULL, c("A", "B", "C"))))
+  # A respondent who answered nothing has no extent: a share of no cells is not a number,
+  # and a zero would report how much of data that is not there the run reached.
+  expect_identical(truth$contaminable$person[[7L]], 0)
+  expect_identical(truth$e_person[[7L]], NA_real_)
+  expect_true(all(is.na(truth$e_scale[7L, ])))
+  # Overwriting the gaps makes every column contaminable again, so the denominator is k.
+  wide <- contamination_truth(
+    cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                     extent = "full", preserve_missing = FALSE, seed = 43)
+  )
+  expect_identical(unique(wide$contaminable$person), as.double(ncol(x)))
+  expect_identical(unique(wide$e_person), 1)
+})
+
+test_that("the per-scale denominator is the scale's own answered cells", {
+  x <- contam_matrix()
+  x[1L, 1:4] <- NA_integer_                  # half of scale A's eight items
+  x[2L, 17:20] <- NA_integer_                # the whole of scale C's four
+  out <- cier_contaminate(x, contam_items(), prevalence = 1, mechanism = "random",
+                          extent = "full", seed = 44)
+  truth <- contamination_truth(out)
+  # A full-extent run reaches all of every scale, so dividing by the scale's item count
+  # instead would report scale A at one half for the first respondent.
+  expect_identical(truth$contaminable$scale[1L, ], c(A = 4, B = 8, C = 4))
+  expect_identical(truth$e_scale[1L, ], c(A = 1, B = 1, C = 1))
+  # A scale they answered nothing on has no extent, and only that scale.
+  expect_identical(truth$contaminable$scale[2L, ], c(A = 8, B = 8, C = 0))
+  expect_identical(truth$e_scale[2L, ], c(A = 1, B = 1, C = NA_real_))
+  expect_false(anyNA(truth$e_scale[-2L, ]))
 })
 
 # ---- crossed arms ------------------------------------------------------------
@@ -814,6 +973,27 @@ test_that("print renders the contaminated data set and its truth container", {
   single <- cier_contaminate(contam_matrix(), contam_items(), prevalence = 0.3,
                              mechanism = "random", extent = "full", seed = 39)
   expect_snapshot(print(single))
+})
+
+test_that("the truth summary says which reading a matrix with gaps was contaminated under", {
+  skip_on_cran()
+  # The reading decides the applied cell count, and no cell total says which was used.
+  shown <- function(responses, preserve = TRUE, prevalence = 0.3) {
+    out <- cier_contaminate(responses, contam_items(), prevalence = prevalence,
+                            mechanism = "random", extent = "full",
+                            preserve_missing = preserve, seed = 39)
+    paste(utils::capture.output(print(contamination_truth(out))), collapse = " ")
+  }
+  x <- gapped_matrix()
+  expect_match(shown(x), sprintf("Missing responses: %d cells", sum(is.na(x))))
+  expect_match(shown(x), "outside both cell masks", fixed = TRUE)
+  expect_match(shown(x, preserve = FALSE), "overwritten", fixed = TRUE)
+  # And nothing is said where there was no gap to report.
+  expect_no_match(shown(contam_matrix()), "Missing responses", fixed = TRUE)
+  # The arm line still reports a mean extent with a careless respondent who answered
+  # nothing in the sample: their share of no cells is NA, and averaging it in would print
+  # the whole arm as NA.
+  expect_match(shown(x, prevalence = 1), "mean extent 1.00", fixed = TRUE)
 })
 
 test_that("a link with nothing to link to is refused rather than silently uniform", {

@@ -13,6 +13,8 @@
 # it did before the context existed. An item-anchored mechanism needs the columns and the
 # source (it draws from that item's own marginal); a sequence-anchored one needs the offsets,
 # because a randomised presentation means column order is NOT the order the walk was walked.
+# NO producer reads the block's column order -- every walk, chain and toggle is indexed by
+# its own cell's offset -- so a caller may hand the columns over in any order at all.
 #
 # EVERY VALUE SET IS DEFINED PER ITEM, because response width varies WITHIN a battery and not
 # only between batteries -- real questionnaires mix 4- and 7-option items in one sequence. A
@@ -35,7 +37,9 @@
 # endpoint, midpoint pair, half-range or walk is one broadcast rather than a loop; `span` is
 # each item's own category count. `columns` indexes `source` (and `donor`) in item space,
 # `rows` indexes them in respondent space, and `offset` is each cell's step along the walk,
-# defaulting to the column index because with no order recorded that is all there is.
+# defaulting to the column index because with no order recorded that is all there is. A step
+# is a non-negative whole number and need not be contiguous: the respondent may have answered
+# slots this battery does not score, and the walk moved on over those too.
 sim_block_context <- function(n_rows, mins, maxs, columns = seq_along(mins),
                               source = NULL, rows = NULL, offset = NULL, donor = NULL) {
   p <- length(mins)
@@ -186,18 +190,22 @@ sim_resolve_value <- function(value, n_rows, mins, maxs, call) {
   as.integer(rep_len(value, n_rows))
 }
 
-# The n_rows x p switched-state grid for the straightline toggle: column 1 never
-# switched; each later column flips when an independent Bernoulli toggle fires, so the
-# held position PERSISTS between switches (cumulative parity, not a per-column coin).
-# switch_prob = 1 alternates F, T, F, T ...; 0 never switches.
-sim_switch_states <- function(n_rows, p, switch_prob) {
-  if (p == 1L || switch_prob == 0) {
-    return(matrix(FALSE, n_rows, p))
+# The switched-state grid for the straightline toggle: an independent Bernoulli toggle at
+# each STEP of the walk, with the held position PERSISTING between switches (cumulative
+# parity, not a per-cell coin). A cell's state is the parity of the toggles up to its own
+# step, so a respondent switches where they switched rather than where a column happens to
+# sit. switch_prob = 1 alternates along the walk; 0 never switches.
+sim_switch_states <- function(ctx, switch_prob) {
+  steps <- max(ctx$offset)
+  n_rows <- nrow(ctx$offset)
+  if (steps < 1L || switch_prob == 0) {
+    return(array(FALSE, dim(ctx$offset)))
   }
-  toggles <- matrix(stats::rbinom(n_rows * (p - 1L), 1L, switch_prob),
-                    n_rows, p - 1L)
-  parity <- matrixStats::rowCumsums(toggles) %% 2L == 1L
-  cbind(matrix(FALSE, n_rows, 1L), parity)
+  toggles <- matrix(stats::rbinom(n_rows * steps, 1L, switch_prob), n_rows, steps)
+  parity <- cbind(0L, matrixStats::rowCumsums(toggles)) %% 2L == 1L
+  array(parity[cbind(rep(seq_len(n_rows), ncol(ctx$offset)),
+                     as.vector(ctx$offset) + 1L)],
+        dim(ctx$offset))
 }
 
 # ---- Block producers --------------------------------------------------------
@@ -339,7 +347,7 @@ sim_block_straightline <- function(n_rows, mins, maxs, params = list(),
     base <- matrix(v, n_rows, p)
     refl <- matrix(mins + maxs, n_rows, p, byrow = TRUE) - base
   }
-  switched <- sim_switch_states(n_rows, p, switch_prob)
+  switched <- sim_switch_states(ctx, switch_prob)
   base[switched] <- refl[switched]
   storage.mode(base) <- "integer"
   base
@@ -586,7 +594,10 @@ sim_markov_validate_initial <- function(initial, k, call) {
 }
 
 # markov: a first-order chain over positions 1..K governed by `transition` (the first item
-# drawn from `initial`), offset to min_j + state - 1.
+# drawn from `initial`), offset to min_j + state - 1. The chain steps along the PRESENTED
+# sequence, so a cell takes the state the chain reached at that cell's own step -- a
+# randomised layout hands a different item each step rather than re-ordering the chain, and
+# a step the respondent answered outside this battery still advances it.
 #
 # IT REFUSES A BATTERY WHOSE ITEMS DIFFER IN WIDTH, and that is a real loss of capability
 # rather than an oversight. One K x K transition matrix is one chain; making it per item
@@ -626,13 +637,21 @@ sim_block_markov <- function(n_rows, mins, maxs, params = list(),
   trans_cdf[, k] <- 1
   init_cdf <- cumsum(initial)
   init_cdf[k] <- 1
-  states <- matrix(0L, n_rows, p)
+  # The cells sitting at each step, gathered in one pass rather than by rescanning the whole
+  # block once per step. Every step from 0 to the last is a level, so a step no cell sits at
+  # is an empty entry that still advances the chain -- which is what a slot outside this
+  # battery is.
+  by_step <- split(seq_along(ctx$offset),
+                   factor(ctx$offset, levels = 0:max(ctx$offset)))
+  states <- matrix(1L, n_rows, p)
   current <- findInterval(stats::runif(n_rows), init_cdf) + 1L
-  states[, 1L] <- current
-  for (j in seq_len(p)[-1L]) {
-    current <- max.col(stats::runif(n_rows) < trans_cdf[current, , drop = FALSE],
-                       ties.method = "first")
-    states[, j] <- current
+  for (s in seq_along(by_step)) {
+    if (s > 1L) {
+      current <- max.col(stats::runif(n_rows) < trans_cdf[current, , drop = FALSE],
+                         ties.method = "first")
+    }
+    cells <- by_step[[s]]
+    states[cells] <- current[(cells - 1L) %% n_rows + 1L]
   }
   out <- matrix(mins, n_rows, p, byrow = TRUE) + states - 1L
   storage.mode(out) <- "integer"

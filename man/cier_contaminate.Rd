@@ -16,6 +16,7 @@ cier_contaminate(
   anchor = NULL,
   link = 0,
   perturb = NULL,
+  preserve_missing = TRUE,
   unrecorded_rows = c("error", "exclude"),
   replicate = 1L,
   max_arms = contaminate_max_arms(),
@@ -78,6 +79,13 @@ moves the mean in opposite directions.}
 rows -- response styles and intermittent inattention. They are never counted as
 careless, and the clean copy the truth container carries is the perturbed matrix.}
 
+\item{preserve_missing}{\code{TRUE} (default) leaves a cell nobody answered missing, even where
+the careless run covers it, and keeps it out of both cell masks. \code{FALSE} lets the
+mechanism write there, so a missing response comes back observed. The choice is inert on
+a matrix with no missing responses, and it can move the seeded result on one that has
+them -- but only in the cells that were missing: what an answered cell receives never
+depends on where the gaps sit.}
+
 \item{unrecorded_rows}{What to do with a respondent whose supplied order records fewer
 positions than the rest of the sample, and who therefore cannot carry a sustained run
 over their whole sequence: \code{"error"} (default) names them, \code{"exclude"} drops them from
@@ -104,7 +112,12 @@ A \code{cier_contamination} object: \verb{$responses} (the contaminated matrix),
 \verb{$mechanism}, \verb{$extent} and \verb{$layout}), and
 \verb{$truth} -- a \code{cier_truth} container holding the clean copy (perturbed, where \code{perturb}
 was given), the careless set, the per-person onset, the \verb{$applied} and \verb{$changed} cell
-masks, the per-cell mechanism identifier, the realised per-person and per-scale extents,
+masks, the per-cell mechanism identifier, the realised per-person and per-scale extents
+under each mask (\verb{$e_person} and \verb{$e_scale} over the applied cells,
+\verb{$e_person_changed} and \verb{$e_scale_changed} over the cells that moved) with the
+\verb{$contaminable} cell counts they divide by -- where the gaps are preserved, a respondent
+who answered nothing at all, or nothing on one scale, has no extent there and reports
+\code{NA} --
 the realised prevalences and selection counts, \verb{$selection} (how the careless set was
 drawn, with the realised point-biserial where an \code{anchor} was named), \verb{$perturb} (one
 record per clean-row transformation family, or \code{NULL}), the draw digest, and a
@@ -150,17 +163,23 @@ drawn uniformly over that respondent's presented positions \strong{up to their l
 one}, and every item from there on is affected. The onset stops there because an onset
 past it would corrupt nothing at all -- a contamination that never happened rather than a
 careless respondent to detect -- and the planted share would quietly fall below
-\code{prevalence}. Where the sequence is exactly the scored items the realised per-person
-extent is then uniform on \verb{1/k, ..., 1} with mean \verb{(k + 1) / 2k}; where administered slots
-carry no scored column it is not, and \verb{$e_person} reports what was realised. A
+\code{prevalence}. Where the sequence is exactly the scored items and every one was answered,
+the realised per-person extent is then uniform on \verb{1/k, ..., 1} with mean \verb{(k + 1) / 2k};
+where administered slots carry no scored column, or a respondent left items blank, it is
+not, and \verb{$e_person} reports what was realised. A
 per-respondent presentation order is a permutation of the same columns, so it moves which
 cells the run lands on -- and therefore which scales are damaged -- without changing how
 many. An item whose position nobody recorded is never inside a run, which shortens it;
 \verb{$complete} says whether the order left any such gap.
 
-\strong{Missing responses.} A mechanism writes into the cells its span covers whether or not a
-response was recorded there, so a missing cell inside a careless run becomes an observed
-one. That counts as a change, as does the reverse; missing to missing does not.
+\strong{Missing responses stay missing.} A cell nobody answered is left alone by default, and
+enters neither cell mask: filling it in would change the missingness at the same time as
+the carelessness, so the two could no longer be told apart. It also manufactures
+respondents with complete data -- on one archived battery the listwise-complete row count
+moved from three to twenty-seven -- which breaks any comparison of the same sample before
+and after. Set \code{preserve_missing = FALSE} for the wider reading, where a careless
+respondent answers every item its run covers; \code{missing -> value} is a change there, as is
+the reverse, and missing to missing never is.
 
 \strong{Crossed arms.} \code{mechanism}, \code{extent} and \code{order} each accept more than one value, and
 the arms then share one clean copy, one careless set, one set of onsets and one draw
@@ -172,13 +191,21 @@ arms move which columns the run lands on, and therefore \verb{$e_scale}.
 At \code{extent = "full"} the layout is inert for everything that depends on \emph{which} cells were
 affected -- \verb{$applied}, both realised extents, the corrupted presented positions and the
 selected-cell count all agree exactly across layout arms, which is a free check that the
-crossing is doing what it claims. It is not inert for the \emph{values}: a mechanism runs along
-the presented sequence, so a layout that reorders the sequence hands a different item each
-step of the walk. Layout arms are byte-identical only where the mechanism writes one value
-along the whole run (the straightlines, \code{midpoint}); elsewhere each arm's row is a
-permutation of the same presented row. Realised values are never forced to agree -- a
-mechanism drawing from an item's own marginal necessarily draws different values through a
-different item.
+crossing is doing what it claims. Whether the \emph{values} agree there follows from how the
+mechanism is defined. One defined on the item -- the random draws, \code{marginal}, the
+straightlines, \code{midpoint}, \code{extreme}, \code{donor} -- writes a byte-identical matrix in every
+layout arm. One that walks the presented sequence -- \code{alternating}, the \verb{adjacent_*} pair,
+\code{staircase}, \code{diagonal}, \code{markov} -- hands a different item at each step, so each arm's row
+is a permutation of the same presented row. That is the manipulation, not an artefact.
+
+\strong{What is shared beyond one call.} A respondent's onset, and their mechanism's own
+per-person parameter -- the category a straightliner holds, the phase an alternation starts
+on, which behaviour a mixture gave them -- are drawn for every respondent from \code{seed} and
+\code{replicate} alone. They therefore survive a change of \code{prevalence}, of \code{extent}, of layout
+and of selection weighting: at one seed, anybody careless in two calls is careless in the
+same way and from the same point in their sequence. That is what makes two calls a paired
+contrast, and it is the only way to pair the selection weightings, which are separate calls
+rather than arms.
 
 The full factorial of the three axes is not the intended use, and above \code{max_arms} it is
 a typed error rather than a silent allocation: cross one axis at a time against a
@@ -211,8 +238,8 @@ parallelised or resumed loop cannot drift.
 }
 \section{Mechanisms}{
 
-Fourteen named mechanisms, each a fixed way of answering without reading. The first
-thirteen write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
+Fifteen named mechanisms, each a fixed way of answering without reading. All but the last
+write values; \code{donor} substitutes them from a second matrix of the same people.\tabular{ll}{
    \code{mechanism} \tab what a careless cell becomes \cr
    \code{"random"} \tab a category drawn uniformly from that item's options \cr
    \code{"marginal"} \tab a category drawn from that item's own distribution in the clean data \cr
@@ -225,6 +252,7 @@ thirteen write values; \code{donor} substitutes them from a second matrix of the
    \code{"adjacent_high"} \tab two neighbouring categories in alternation, at the top \cr
    \code{"staircase"} \tab a step-of-one walk up the categories and back down, from the first \cr
    \code{"mixed"} \tab one of uniform random, uniform straightline or staircase, drawn per person \cr
+   \code{"mixed_family"} \tab one of eleven variants per person, the four behaviours equally likely \cr
    \code{"donor"} \tab that respondent's own value in \code{donor} \cr
 }
 
@@ -257,8 +285,16 @@ relationships between items, so nothing reading marginals can see it -- and the 
 family cannot see random responding of any flavour.
 \item \strong{The half-ranges} are a realism level rather than a blind spot: real careless responding
 is often confined to one end of the scale.
-\item \strong{The mixture} exists because one mechanism per data set makes every data set internally
-homogeneous, which is where a rule combining several indices has least to offer.
+\item \strong{The two mixtures} exist because one mechanism per data set makes every data set
+internally homogeneous, which is where a rule combining several indices has least to
+offer. \code{"mixed"} gives each of its three members one third of the careless set.
+\code{"mixed_family"} reaches all eleven variants and weights them by \emph{behaviour}: it draws
+one of the four families -- random, straightline, alternating, staircase -- with equal
+probability, then one of that family's variants uniformly. That gives 1/12 to each of the
+six random and straightline variants, 1/16 to each of the four alternating ones and 1/4
+to the staircase. Weighting the eleven ids equally instead would hand a behaviour a share
+that follows how many variants it happens to have. \verb{$truth$applied_by} names the variant
+each careless respondent got either way, so the realised shares are always reportable.
 }
 }
 

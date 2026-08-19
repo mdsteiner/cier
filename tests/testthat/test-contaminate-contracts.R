@@ -1,4 +1,4 @@
-# The three properties whose violation leaves every other test in the suite green and
+# The four properties whose violation leaves every other test in the suite green and
 # every number a reader takes from the contamination verb wrong. Each is named by what it
 # asserts.
 
@@ -92,16 +92,24 @@ test_that("restoration identity fails on a responses matrix routed through the s
 })
 
 test_that("restoration identity holds on a matrix carrying missing responses", {
+  # BOTH READINGS OF A PRE-EXISTING GAP, because they put the identity under different
+  # pressure: preserved, a gap must stay out of the changed mask AND stay missing in the
+  # responses; overwritten, `missing -> value` must be IN the changed mask, so restoring it
+  # has to put an NA back into an otherwise complete matrix.
   x <- contract_matrix()
   x[cbind(1:6, 3:8)] <- NA_integer_
-  out <- cier_contaminate(x, contract_items(), prevalence = 0.5,
-                          mechanism = "random", extent = "sustained", seed = 6)
-  truth <- contamination_truth(out)
-  restored <- out$responses
-  restored[truth$changed] <- truth$clean[truth$changed]
-  expect_identical(restored, truth$clean)
-  # missing -> observed is a change; the applied mask is wider than the changed one.
-  expect_true(sum(truth$applied) >= sum(truth$changed))
+  for (preserve in c(TRUE, FALSE)) {
+    out <- cier_contaminate(x, contract_items(), prevalence = 0.5,
+                            mechanism = "random", extent = "sustained",
+                            preserve_missing = preserve, seed = 6)
+    truth <- contamination_truth(out)
+    restored <- out$responses
+    restored[truth$changed] <- truth$clean[truth$changed]
+    expect_identical(restored, truth$clean)
+    # Non-vacuous, and the applied mask is wider than the changed one either way.
+    expect_gt(sum(truth$changed), 0L)
+    expect_true(sum(truth$applied) >= sum(truth$changed))
+  }
 })
 
 # Mutants: each flips exactly one line of the bookkeeping and must fail the identity.
@@ -271,4 +279,144 @@ test_that("no truth leakage: one replicate scored twice keeps the order out of t
     expect_false(reaches_object(list(record), truth$applied))
     expect_false(reaches_object(list(record), truth$clean))
   }
+})
+
+# ---- one respondent, one draw ------------------------------------------------
+
+# A larger sample, so a 5% prevalence still selects several respondents and a shared
+# careless set is big enough to compare on.
+pairing_matrix <- function(n = 80L) {
+  contract_matrix(n = n, k = 12L, seed = 21L)
+}
+
+pairing_layouts <- function() {
+  list(fixed = NULL,
+       block_randomized = list(rule = "permute", per = "respondent",
+                               blocks = contract_items()$scale),
+       item_randomized = list(rule = "permute", per = "respondent"))
+}
+
+# The two mechanisms carrying a per-respondent parameter the run's opening value shows, plus
+# the one that carries none.
+pairing_mechanisms <- c("straightline_uniform", "alternating", "staircase")
+
+# The mixture is crossed in beside them, because WHICH BEHAVIOUR a respondent was given is a
+# per-respondent draw as much as a straightliner's category is.
+pairing_arms <- c(pairing_mechanisms, "mixed_family")
+
+# A mixture respondent's own parameter is the member they were given, and it is read off the
+# container rather than off the opening value: a member may be item-anchored, and then the
+# value the run opens on moves with the arm even where the draw does not.
+pairing_member <- function(out, arm) {
+  applied_by <- contamination_truth(out)$arms[[arm]]$applied_by
+  apply(applied_by, 1L, function(row) {
+    given <- unique(row[!is.na(row)])
+    if (length(given) == 1L) given else NA_character_
+  })
+}
+
+test_that("one respondent's onset and parameter survive the extent they are planted at", {
+  out <- suppressMessages(cier_contaminate(
+    pairing_matrix(), contract_items(), prevalence = 0.2,
+    mechanism = pairing_arms, extent = contaminate_extents(), seed = 41
+  ))
+  careless <- which(contamination_truth(out)$careless)
+  expect_gt(length(careless), 5L)
+  for (mechanism in pairing_mechanisms) {
+    arms <- paste0(mechanism, "/", contaminate_extents(), "/columns")
+    openings <- lapply(arms, run_opening, out = out)
+    expect_identical(openings[[1L]][careless], openings[[2L]][careless],
+                     label = mechanism)
+  }
+  members <- lapply(paste0("mixed_family/", contaminate_extents(), "/columns"),
+                    pairing_member, out = out)
+  expect_identical(members[[1L]][careless], members[[2L]][careless])
+  expect_gt(length(unique(members[[1L]][careless])), 1L)   # the mixture did mix
+  # Not vacuous: the two arms do plant different cells, and the parameter does vary
+  # between respondents wherever the mechanism has one.
+  full <- contamination_truth(out)$arms[["alternating/full/columns"]]$applied
+  sustained <- contamination_truth(out)$arms[["alternating/sustained/columns"]]$applied
+  expect_false(identical(full, sustained))
+  expect_length(unique(run_opening(out, "alternating/full/columns")[careless]), 2L)
+  # The staircase restarts at the bottom category at the onset, so it carries no
+  # respondent-level phase to share -- and every run opens the same way in consequence.
+  expect_identical(unique(run_opening(out, "staircase/full/columns")[careless]), 1L)
+})
+
+test_that("one respondent's onset and parameter survive the layout they are shown", {
+  out <- suppressMessages(cier_contaminate(
+    pairing_matrix(), contract_items(), prevalence = 0.2,
+    mechanism = pairing_arms, extent = "sustained",
+    order = pairing_layouts(), seed = 42
+  ))
+  truth <- contamination_truth(out)
+  careless <- which(truth$careless)
+  layouts <- names(pairing_layouts())
+  for (mechanism in pairing_mechanisms) {
+    openings <- lapply(paste0(mechanism, "/sustained/", layouts), run_opening, out = out)
+    expect_length(unique(lapply(openings, `[`, careless)), 1L)
+  }
+  members <- lapply(paste0("mixed_family/sustained/", layouts), pairing_member, out = out)
+  expect_length(unique(lapply(members, `[`, careless)), 1L)
+  expect_gt(length(unique(members[[1L]][careless])), 1L)
+  # Not vacuous: the run landed on different items in each layout.
+  applied <- lapply(truth$arms[grepl("^alternating/", names(truth$arms))], `[[`, "applied")
+  expect_length(unique(applied), 3L)
+})
+
+test_that("one respondent's onset and parameter survive the prevalence they were drawn at", {
+  runs <- lapply(c(0.05, 0.10, 0.20), function(prevalence) {
+    suppressMessages(cier_contaminate(
+      pairing_matrix(), contract_items(), prevalence = prevalence,
+      mechanism = pairing_arms, extent = "sustained", seed = 43
+    ))
+  })
+  sets <- lapply(runs, function(out) which(contamination_truth(out)$careless))
+  expect_true(all(sets[[1L]] %in% sets[[2L]]) && all(sets[[2L]] %in% sets[[3L]]))
+  # Not vacuous: three prevalences drew three different careless sets, so the nesting above
+  # is a nesting rather than an identity and the sharing below is asserted across it.
+  expect_identical(lengths(sets), c(4L, 8L, 16L))
+  shared <- sets[[1L]]
+  onsets <- lapply(runs, function(out) contamination_truth(out)$onset[shared])
+  expect_length(unique(onsets), 1L)
+  for (mechanism in pairing_arms) {
+    arm <- paste0(mechanism, "/sustained/columns")
+    # The whole planted run, not only what it opens on.
+    planted <- lapply(runs, function(out) out$arms[[arm]]$responses[shared, ])
+    expect_length(unique(planted), 1L)
+  }
+  members <- lapply(runs, pairing_member, arm = "mixed_family/sustained/columns")
+  expect_length(unique(lapply(members, `[`, shared)), 1L)
+})
+
+test_that("one respondent's onset and parameter survive the weighting that selected them", {
+  # THE ONE NO IN-CALL MECHANISM CAN DELIVER. A selection weighting is not an arm -- both
+  # link signs and the unweighted draw are three separate calls -- so the sharing has to
+  # come from the seed and the respondent alone.
+  anchor <- withr::with_seed(5L, stats::rnorm(80L))
+  runs <- lapply(c(0, log(2), -log(2)), function(link) {
+    suppressMessages(cier_contaminate(
+      pairing_matrix(), contract_items(), prevalence = 0.3,
+      mechanism = pairing_arms, extent = "sustained",
+      anchor = anchor, link = link, seed = 44
+    ))
+  })
+  sets <- lapply(runs, function(out) which(contamination_truth(out)$careless))
+  shared <- Reduce(intersect, sets)
+  expect_gt(length(shared), 2L)
+  # The weighting did move who was drawn, in both directions.
+  expect_length(unique(sets), 3L)
+  biserial <- vapply(runs, function(out) {
+    contamination_truth(out)$selection$point_biserial
+  }, numeric(1L))
+  expect_gt(biserial[[2L]], biserial[[3L]])
+  onsets <- lapply(runs, function(out) contamination_truth(out)$onset[shared])
+  expect_length(unique(onsets), 1L)
+  for (mechanism in pairing_arms) {
+    arm <- paste0(mechanism, "/sustained/columns")
+    planted <- lapply(runs, function(out) out$arms[[arm]]$responses[shared, ])
+    expect_length(unique(planted), 1L)
+  }
+  members <- lapply(runs, pairing_member, arm = "mixed_family/sustained/columns")
+  expect_length(unique(lapply(members, `[`, shared)), 1L)
 })

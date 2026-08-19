@@ -36,16 +36,21 @@ test_that("every mechanism resolves to a producer, and the registered ones take 
   expect_true(all(c("random", "marginal", "random_upper", "random_lower",
                     "straightline_uniform", "straightline_low", "straightline_high",
                     "alternating", "adjacent_low", "adjacent_mid", "adjacent_high",
-                    "staircase", "mixed", "donor") %in% ids))
+                    "staircase", "mixed", "mixed_family", "donor") %in% ids))
   knobs <- contaminate_knob_names()
   expect_identical(names(knobs), ids)
-  for (id in setdiff(ids, "mixed")) {
+  # A mixture resolves one member at a time and has no producer of its own, so the set of
+  # mixtures is read off the registry rather than listed here, where it would go stale.
+  mixtures <- names(Filter(function(entry) !is.null(entry$mixture),
+                           contaminate_mechanism_table()))
+  expect_setequal(mixtures, c("mixed", "mixed_family"))
+  for (id in setdiff(ids, mixtures)) {
     spec <- contaminate_resolve_mechanism(id, list(), rep(1L, 4L), rep(5L, 4L))
     expect_true(is.function(spec$producer), info = id)
   }
   # A registered parameterisation IS its parameters, so a knob would produce something else
   # under its name.
-  for (id in c("staircase", "adjacent_mid", "random_upper", "straightline_low", "mixed")) {
+  for (id in c("staircase", "adjacent_mid", "random_upper", "straightline_low", mixtures)) {
     expect_length(knobs[[id]], 0L)
   }
   expect_setequal(knobs$alternating, c("period", "values", "start_offset"))
@@ -178,6 +183,65 @@ test_that("the mixture draws one member per person and records which", {
   # And it is a mixture rather than a relabelling: the three members plant differently.
   straight <- rowSums(truth$applied_by == "straightline_uniform") > 0L
   expect_true(all(matrixStats::rowSds(out$responses[straight, , drop = FALSE]) == 0))
+})
+
+test_that("the uniform mixture draws over its member ids and carries no weights", {
+  # The oracle IS the unweighted draw, so this pins that nothing about `mixed` moved when a
+  # weighted mixture joined the registry.
+  members <- contaminate_mechanism_table()$mixed$mixture
+  expect_null(contaminate_mechanism_table()$mixed$weights)
+  drawn <- withr::with_seed(31L, contaminate_draw_mixture("mixed", 2000L))
+  oracle <- withr::with_seed(31L, {
+    members[sample.int(length(members), 2000L, replace = TRUE)]
+  })
+  expect_identical(drawn, oracle)
+})
+
+test_that("the family mixture weights the behaviours equally, not the member ids", {
+  entry <- contaminate_mechanism_table()$mixed_family
+  families <- contaminate_mechanism_families()
+  expect_identical(entry$mixture, unlist(families, use.names = FALSE))
+  # Six random and straightline variants at 1/12, four alternating ones at 1/16, the
+  # staircase at 1/4: four equally likely behaviours, whatever the number of variants in each.
+  expect_equal(entry$weights, c(rep(1 / 12, 6L), rep(1 / 16, 4L), 1 / 4))
+  expect_equal(sum(entry$weights), 1)
+  expect_equal(as.numeric(tapply(entry$weights, rep(names(families), lengths(families)),
+                                 sum)),
+               rep(0.25, 4L))
+  # The grouping is the argument, not a hard-coded table: halve one family's weight and its
+  # variants halve with it, which is what a caller-supplied grouping would need.
+  tilted <- contaminate_family_mixture(families, c(1, 1, 1, 0.5))
+  expect_equal(tilted$weights[[11L]], 1 / 7)
+  expect_equal(sum(tilted$weights), 1)
+})
+
+test_that("the family mixture plants its members in those proportions", {
+  # A binomial band on the realised share rather than a chosen tolerance: at 200,000 draws
+  # three SE on the rarest member is about 0.002, so the assertion is about the weights and
+  # not about which draw the seed gave.
+  n_draws <- 200000L
+  drawn <- withr::with_seed(32L, contaminate_draw_mixture("mixed_family", n_draws))
+  entry <- contaminate_mechanism_table()$mixed_family
+  realised <- as.numeric(table(drawn)[entry$mixture]) / n_draws
+  band <- 3 * sqrt(entry$weights * (1 - entry$weights) / n_draws)
+  expect_true(all(abs(realised - entry$weights) < band))
+})
+
+test_that("the family mixture records the variant it planted in each respondent", {
+  # A per-person label naming only the FAMILY would leave the variant shares unrecoverable,
+  # so the whole point of weighting by family would be unreportable. The shares themselves are
+  # pinned on the draw above; here the claim is that every one of them reaches the container.
+  out <- cier_contaminate(mech_matrix(n = 400L), mech_items(), prevalence = 1,
+                          mechanism = "mixed_family", extent = "full", seed = 19)
+  truth <- contamination_truth(out)
+  members <- contaminate_mechanism_table()$mixed_family$mixture
+  expect_setequal(unique(truth$applied_by[truth$applied]), members)
+  # One member per PERSON, not per cell.
+  per_row <- apply(truth$applied_by, 1L, function(row) length(unique(row)))
+  expect_true(all(per_row == 1L))
+  families <- contaminate_mechanism_families()
+  family <- rep(names(families), lengths(families))[match(truth$applied_by[, 1L], members)]
+  expect_setequal(unique(family), names(families))
 })
 
 # ---- a battery whose items differ in width -----------------------------------
@@ -426,4 +490,31 @@ test_that("a walking mechanism steps along the presented sequence, not the colum
   # Two administered slots per scored item, so the endpoint seesaw is back at the same
   # endpoint every time a scored item comes round: the same walk, sampled every other step.
   expect_identical(walk(gapped), c(5L, 5L, 5L, 5L))
+})
+
+test_that("a chain and a toggle step along the presented sequence too", {
+  # The two producers that used to read the block's column order rather than each cell's
+  # step. They agree with the column index only where the run covers consecutive slots, and
+  # a battery scoring every other administered slot is where the two come apart.
+  items <- mech_items(p = 4L, scales = 1L)
+  x <- matrix(1L, 4L, 4L)
+  gapped <- matrix(c(1L, 3L, 5L, 7L), 4L, 4L, byrow = TRUE)
+  contiguous <- matrix(c(1L, 2L, 3L, 4L), 4L, 4L, byrow = TRUE)
+  walk <- function(position, mechanism, params) {
+    out <- cier_contaminate(x, items, prevalence = 1, mechanism = mechanism,
+                            mechanism_params = params, extent = "full",
+                            order = list(position = position, length = 8L), seed = 19)
+    as.integer(out$responses[1L, ])
+  }
+  # A chain that always advances one state: the state at step t is (t mod 5) + 1, so the
+  # scored items read off the steps they actually sat at.
+  ramp <- list(markov = list(transition = diag(5L)[c(2:5, 1L), ],
+                             initial = c(1, 0, 0, 0, 0)))
+  expect_identical(walk(contiguous, "markov", ramp), 1:4)
+  expect_identical(walk(gapped, "markov", ramp), c(1L, 3L, 5L, 2L))
+  # A toggle that fires at every step: the mirrored response at every second one. Two slots
+  # per scored item puts every scored item back on the same side of the mirror.
+  toggle <- list(straightline = list(q = 0, switch_prob = 1))
+  expect_identical(walk(contiguous, "straightline", toggle), c(1L, 5L, 1L, 5L))
+  expect_identical(walk(gapped, "straightline", toggle), rep(1L, 4L))
 })

@@ -18,7 +18,7 @@
       Careless: 8 of 40 respondents (20.0%), replicate 1.
       Sequence: 10 presented positions, fully recorded.
       Arms (1):
-      * random/full/columns: 80 cells applied, 67 changed, mean extent 1.00.
+      * random/full/columns: 80 cells applied, 65 changed, mean extent 1.00.
       Clean-row transformations (not careless), respondents carrying each: slip 4 --
       masks in $perturb.
       Cell truth: $applied (the mechanism ran here), $changed (and the value moved).

@@ -24,6 +24,35 @@
 # two. Both are recorded; $selected reports the realised counts and the realised
 # sum(p_hat_c^2) so the gap is measured on the data rather than assumed.
 #
+# A CELL THAT WAS ALREADY MISSING IS OUTSIDE BOTH MASKS BY DEFAULT, because writing into it
+# is a SECOND manipulation. It changes the missingness mechanism at the same time as the
+# carelessness, and the two are then confounded: the run hands back observed cells that were
+# never answered, the listwise-complete row count moves with prevalence (measured: three rows
+# to twenty-seven on one archived-shaped battery), and because missing -> observed counts as
+# changed it moves the changed-cell prevalence, the changed-person set and every recall figure
+# built on them. `preserve_missing = FALSE` lets the mechanism write there, for a caller who
+# wants a careless respondent to answer every item its run covers, and $preserve_missing
+# records which reading was used. The mechanism writes over the whole span either way and the
+# gaps are put back after, so an answered cell carries the value the mechanism would have
+# written wherever the gaps sit. The clean-row transformations (R/perturb.R) have always
+# skipped a gap, so the default is also what makes the two layers agree.
+#
+# THE REALISED EXTENTS DIVIDE BY THE CELLS THAT CARRY A RESPONSE, not by the column count:
+# the respondent's answered cells where the gaps are preserved, every column where they are
+# overwritten. Dividing by the column count would report a full-extent run as less than full
+# on a battery with gaps, which confounds the extent manipulation with the missingness -- and
+# the denominator is a per-respondent quantity, so it is recorded ($contaminable) rather than
+# left to be re-derived. A COLUMN NO ADMINISTRATION ORDER RECORDS IS A DIFFERENT GAP and is
+# NOT taken out of the denominator: it shortens the run for everyone equally, and reporting
+# that in the realised extent is what the layout contract asks for. The two cell PREVALENCES
+# keep the n x k denominator: they describe a share of the matrix a reader holds, where an
+# extent is the realised level of a per-respondent manipulation.
+#
+# BOTH EXTENTS ARE REPORTED UNDER BOTH MASKS. Extent is the manipulation, so the unqualified
+# name is the applied one. The `_changed` counterpart is the share that left a trace, and it
+# is what a truth-informed benchmark ranks on: a rule scored against cells the mechanism
+# rewrote to their own value is scored against work no index could see.
+#
 # THE PERTURBATION MASKS ARE HERE AND ARE NOT PART OF EITHER CELL MASK. A response style or
 # a slip is something a CLEAN respondent did, so it belongs to the baseline rather than to the
 # contamination: $clean is the perturbed matrix, both cell masks are computed against it, and
@@ -61,13 +90,15 @@ new_cier_truth <- function(spine, arms) {
 # Cross-check a truth container. Raises cier_error_input on a violation; returns the
 # container invisibly.
 validate_cier_truth <- function(x, call = rlang::caller_env()) {
-  expected <- c("clean", "careless", "onset", "offset", "length", "complete", "selection",
-                "perturb", "rows", "scales", "digest", "replicate", "seed", "grid", "arms")
+  expected <- c("clean", "careless", "onset", "offset", "length", "complete",
+                "preserve_missing", "contaminable", "selection", "perturb", "rows",
+                "scales", "digest", "replicate", "seed", "grid", "arms")
   if (length(x$arms) == 1L) {
     expected <- c(expected,
                   c("mechanism", "extent", "layout", "order", "applied", "changed",
-                    "applied_by", "e_person", "e_scale", "e_scale_reason", "selected",
-                    "prevalence", "damage"))
+                    "applied_by", "e_person", "e_person_changed", "e_scale",
+                    "e_scale_changed", "e_scale_reason", "selected", "prevalence",
+                    "damage"))
   }
   if (!inherits(x, "cier_truth") || !identical(names(x), expected)) {
     cier_abort(
@@ -133,29 +164,66 @@ truth_counts <- function(applied, changed) {
   list(applied = rowSums(applied), changed = rowSums(changed))
 }
 
-# Realised per-person extent: the share of scored columns the run reached. Zero on a
-# respondent nobody planted anything in, which is a fact about them rather than a value
-# nothing could be computed for.
-truth_e_person <- function(counts, k) {
-  counts$applied / k
+# The cells a mechanism could have written in each respondent, at both grains: the columns
+# they answered, or every column where `observed` is NULL because the gaps are being
+# overwritten. It is the denominator of every realised extent (see the header), it does not
+# vary between arms, and the container reports it as $contaminable.
+contaminate_contaminable <- function(clean, observed, scales) {
+  n <- nrow(clean)
+  person <- if (is.null(observed)) rep.int(as.double(ncol(clean)), n) else rowSums(observed)
+  names(person) <- rownames(clean)
+  scale <- if (is.null(scales)) {
+    NULL
+  } else if (is.null(observed)) {
+    # Every column is contaminable, so the scale's item count stands for every respondent.
+    matrix(rep(lengths(scales), each = n), n, length(scales),
+           dimnames = list(rownames(clean), names(scales)))
+  } else {
+    scale_row_counts(observed, scales)
+  }
+  list(person = person, scale = scale)
 }
 
-# Realised per-scale extent, one column per scale. This is the quantity a scale-level
-# screening decision acts on and the one a presentation layout moves: blocking lands the
-# whole run inside a scale or two, interleaving spreads it over all of them at an identical
-# total. NULL with a reason where the items declare no scale key -- never an error, because
-# a battery of unlabelled columns is a battery this can say nothing about, not a mistake.
-truth_e_scale <- function(applied, scales) {
+# One matrix's per-scale row counts, respondent by scale, carrying the scale names.
+scale_row_counts <- function(m, scales) {
+  counts <- vapply(scales, function(cols) {
+    as.numeric(rowSums(m[, cols, drop = FALSE]))
+  }, numeric(nrow(m)))
+  matrix(counts, nrow(m), length(scales),
+         dimnames = list(rownames(m), names(scales)))
+}
+
+# Realised per-person extent, under one mask: the share of the respondent's contaminable
+# cells the run reached. Zero on a respondent nobody planted anything in, which is a fact
+# about them rather than a value nothing could be computed for -- but NA on one who answered
+# nothing at all, since a share of no cells is not a number.
+truth_e_person <- function(count, contaminable) {
+  out <- count / contaminable
+  out[contaminable == 0] <- NA_real_
+  out
+}
+
+# Realised per-scale extent under each mask, one column per scale. This is the quantity a
+# scale-level screening decision acts on and the one a presentation layout moves: blocking
+# lands the whole run inside a scale or two, interleaving spreads it over all of them at an
+# identical total. NULL with a reason where the items declare no scale key -- never an error,
+# because a battery of unlabelled columns is a battery this can say nothing about, not a
+# mistake.
+truth_e_scale <- function(applied, changed, contaminable, scales) {
   if (is.null(scales)) {
-    return(list(value = NULL,
+    return(list(applied = NULL, changed = NULL,
                 reason = "The `items` frame declares no usable `scale` column."))
   }
-  out <- vapply(scales, function(cols) {
-    as.numeric(rowSums(applied[, cols, drop = FALSE])) / length(cols)
-  }, numeric(nrow(applied)))
-  list(value = matrix(out, nrow(applied), length(scales),
-                      dimnames = list(rownames(applied), names(scales))),
+  list(applied = truth_scale_share(applied, contaminable, scales),
+       changed = truth_scale_share(changed, contaminable, scales),
        reason = NA_character_)
+}
+
+# One mask's per-scale share of the contaminable cells, respondent by scale.
+truth_scale_share <- function(mask, contaminable, scales) {
+  out <- scale_row_counts(mask, scales) / contaminable
+  out[contaminable == 0] <- NA_real_
+  out
 }
 
 # Realised prevalence at both levels, and under both masks. The person-level figure under C
@@ -289,11 +357,18 @@ truth_print_arms <- function(x) {
     label <- names(x$arms)[[i]]
     applied <- arm$selected$cells
     changed <- arm$selected$changed
-    # A mean over nobody is not a number: at zero prevalence there is no extent to report.
-    extent <- if (any(x$careless)) {
-      sprintf("mean extent %.2f", round(mean(arm$e_person[x$careless]), 2))
-    } else {
+    # A mean over nobody is not a number, and there are two ways to have nobody. At zero
+    # prevalence there is no extent to report at all. Where everybody careless answered
+    # nothing there is none either -- a respondent with no contaminable cell has no share to
+    # take -- and the average is over the ones who do have one, since without the `na.rm` a
+    # single unanswered row printed the whole arm as NA.
+    reached <- arm$e_person[x$careless]
+    extent <- if (!any(x$careless)) {
       "nobody careless"
+    } else if (any(is.finite(reached))) {
+      sprintf("mean extent %.2f", round(mean(reached, na.rm = TRUE), 2))
+    } else {
+      "nobody with a contaminable cell"
     }
     cli::cli_li("{label}: {applied} cells applied, {changed} changed, {extent}.")
   }
@@ -319,6 +394,18 @@ print.cier_truth <- function(x, ...) {
     cli::cli_text("Careless: {n_careless} of {n} respondents ({pct}%), \\
                    replicate {x$replicate}.")
     cli::cli_text("Sequence: {x$length} presented positions, {coverage}.")
+    # Said only where there were gaps, and said at all because the reading decides the
+    # applied count printed below it: a reader cannot see which one was used from a cell
+    # total alone.
+    gaps <- sum(is.na(x$clean))
+    if (gaps > 0L) {
+      reading <- if (x$preserve_missing) {
+        "left missing and outside both cell masks"
+      } else {
+        "overwritten wherever a run covered them"
+      }
+      cli::cli_text("Missing responses: {gaps} cell{?s} in the clean copy, {reading}.")
+    }
     cli::cli_text("Arms ({n_arms}):")
     cli::cli_ul()
     truth_print_arms(x)
