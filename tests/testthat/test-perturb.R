@@ -115,7 +115,7 @@ test_that("the perturbation masks are truth and are not carelessness", {
   expect_true(any(rec$changed[quiet, ]))
   expect_false(any(truth$applied[quiet, ]))
   expect_false(any(truth$changed[quiet, ]))
-  # And the slip is in the BASELINE rather than in the damage: the clean copy carries it, so
+  # And the slip is in the BASELINE rather than in the cell masks: the clean copy carries it, so
   # the cell is not a difference for anything downstream to read as contamination.
   expect_identical(truth$clean[quiet, ], out$responses[quiet, ])
   expect_false(identical(truth$clean[quiet, ], clean[quiet, ]))

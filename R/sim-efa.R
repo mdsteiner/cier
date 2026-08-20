@@ -66,6 +66,12 @@ sim_efa_reject_grm_args <- function(thresholds, trait_distribution, trait_params
 # against a TRUE population parameter needs: the population correlation matrix the data was
 # drawn from, and the realised model-error fit.
 #
+# NO LATENT TRAITS COME BACK FROM THIS ROUTE, and the field says so rather than going absent.
+# `EFAtools::efa_simulate()` returns the data and the population matrix; the factor scores it
+# drew are not among its return values, so there is nothing here to hand on. An absent field
+# would read as an oversight, and a caller comparing a screened estimate against the true
+# trait would have to work out which route can answer them from which fields happen to exist.
+#
 # The loadings handed over are the EFFECTIVE ones -- reverse-keyed rows negated -- so the
 # matrix is raw as-clicked and a keying-sensitive index reverse-scores it itself, exactly as
 # on the GRM route. `categories` is the per-item target proportion vector `marginals` already
@@ -99,5 +105,10 @@ sim_efa_with_metadata <- function(n, items, loadings, factor_cor, marginals,
                        effective_loadings = effective,
                        factor_cor = inputs$factor_cor, categories = categories,
                        population = out$population, model_error = out$model_error,
-                       generator_params = knobs))
+                       generator_params = knobs,
+                       traits = NULL,
+                       traits_reason = paste(
+                         "EFAtools::efa_simulate() returns the data and the population",
+                         "correlation matrix, not the factor scores it drew from."
+                       )))
 }

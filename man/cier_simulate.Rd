@@ -154,7 +154,7 @@ and \verb{$truth} -- one row per respondent with \code{careless}, \code{pattern}
 on attentive rows), \code{speeded} (carries careless times -- see \code{prop_speeded}),
 and \code{params} (applied pattern knobs, a list-column: drop or serialize before
 \code{write.csv()}). Generator metadata (the engine that drew the responses in
-\verb{$generator}, plus loadings, thresholds, residual variances,
+\verb{$generator}, plus loadings, thresholds, residual variances, the latent traits,
 resolved timing, failure probabilities, how the careless set was selected, the
 replicate, the seed) is attached as the \code{"generator"} attribute.
 }
@@ -193,6 +193,25 @@ defined against a true population parameter rather than a sample estimate. It ta
 \code{thresholds}, \code{trait_distribution} and \code{trait_params}, which it does not read. EFAtools is
 a suggested package: install it, or stay on \code{"grm"}.
 
+\strong{The latent traits come back, so you can ask what screening cost the estimate.}
+\code{attr(x, "generator")$traits} is an n x factors matrix -- one row per respondent in the
+order \verb{$responses} carries them, one column per column of \code{loadings}. The column names come
+from that matrix: the default gives one factor per scale and names each column after its
+scale, so \code{traits[, "E"]} finds that scale's trait. A \code{loadings} matrix you supply keeps
+your own column names -- or \code{factor_cor}'s, if only that one is named -- and carries none
+if you named neither, in which case index it by position: a name the package invented
+would not be one you could trust.
+Careless respondents have a trait like anybody else: it is what they would have
+answered from, so the correlation between it and a scale score taken on their overwritten
+row is exactly the question a screening study asks. Compare that correlation before and
+after dropping the flagged rows and you have measured what the screen recovered, against
+truth rather than against a second estimate.
+\code{generator = "efa"} cannot answer it -- \code{EFAtools::efa_simulate()} returns the data and
+the population matrix but not the factor scores it drew -- so there the field is \code{NULL}
+and \verb{$traits_reason} says why. It is on the attribute and not a slot on purpose: the slot
+set is the validated contract the scoring workflow reads, and a true trait is generator
+record rather than data to score.
+
 \strong{A factor correlation is not a scale-score correlation, and the gap is not a constant.}
 \code{factor_cor} sets the correlation between the \emph{latent factors}. What you observe between
 two scale scores is attenuated by categorising the responses and by finite scale
@@ -218,6 +237,29 @@ probability vectors; default \code{"peaked"}, an as-clicked target) or raw \code
 \link{cier_psychsyn} / \link{cier_psychant}'s \code{critical_r}; raise \code{loadings} toward 0.8 or lower
 \code{critical_r}.
 
+\strong{Thresholds cut the raw response, so a shift meant to move a keyed score must be signed.}
+Reverse-keyed loadings are negated \emph{before} the categories are cut, so a threshold is a
+cut-point on what the respondent clicked. Lowering a reverse-keyed item's thresholds
+therefore raises its raw response and \emph{lowers} its keyed one: an unsigned shift on every
+item moves the two keying halves in opposite directions. On a scale with balanced keying
+the keyed \strong{mean} then does not move at all -- measured on 24 items with 12 reverse, a
+flat \code{+0.30} moved the raw item mean by \code{-0.33} and the keyed mean by nothing -- though
+a third of the cells changed and the keyed item means split by \verb{+/-0.33}. Sign the shift by
+\code{reverse_keyed} to move the keyed distribution (same design: keyed \code{-0.33}, raw
+unmoved). Where the keying is \emph{not} balanced inside the scale you are averaging, or the
+two halves differ in thresholds or in number of categories, the cancellation is partial and
+an unsigned shift moves the keyed mean by an amount you did not choose.
+
+\strong{Declaring \code{reverse_keyed} regenerates; it does not re-encode.} Negating a loading negates
+the item's signal but not its residual, so a reverse-keyed item's responses are not
+\code{max + min - x} of the forward ones. Two calls at one seed differing only in the keying
+column are byte-identical on the forward items and effectively independent on the reverse
+ones. To hold everything but the keying fixed, generate all-forward at \code{prevalence = 0} and
+re-encode each reverse item yourself as \code{min + max - x}. That reproduces this model only
+under a symmetric \code{marginals} preset (\code{"uniform"}, \code{"peaked"}, \code{"bimodal"}), because the
+thresholds ignore keying. Never re-encode a \emph{contaminated} matrix: the planted careless
+block is keying-blind, and reflecting it destroys the raw pattern an index reads.
+
 \strong{Patterns.} \code{patterns} weights the eight styles: \code{random}, \code{straightline}, \code{midpoint},
 \code{extreme}, \code{diagonal} (with a bounce option), \code{alternating}, \code{markov}, and \code{speeder}
 (attentive content but careless times); the default weights all equally. Per-style knobs
@@ -232,7 +274,11 @@ the central category where it has one).
 \code{q} (relative position 0..1), \code{value} (a whole number in every item's
 range), \code{switch_prob} (0..1, default 0), \code{c_dist} (\code{"uniform"}, \code{"low"} or \code{"high"} --
 draws the repeated category from the category grid instead of continuously, so it
-cannot be combined with \code{q} or with the value anchor).
+cannot be combined with \code{q} or with the value anchor). Left unset, the repeated category
+comes from a \strong{continuous} position that is discretised afterwards, which gives each of
+the two extreme categories half the weight of an interior one; \code{c_dist = "uniform"} is
+the flat draw. Endpoint straightlining is what most indices are tuned to, so the two
+produce data of different difficulty.
 \item \code{midpoint}: \code{jitter} (non-negative whole number, default 0).
 \item \code{extreme}: \code{p_high} (0..1, default 0.5).
 \item \code{diagonal}: \code{step} (positive whole number, default 1), \code{start} (1..K),
@@ -280,6 +326,22 @@ fail at \code{p_fail_careless}.
 
 \strong{Reproducibility.} With \code{seed}, the generator runs on a local RNG state (the session
 stream is saved and restored); the same seed reproduces the object bytewise.
+
+\strong{One seed and two sample sizes are two data sets, not one nested inside the other.} The
+traits and the residuals are drawn column by column, so where a respondent sits in the
+stream depends on \code{n}: three calls at three sizes give three data sets that do not
+correspond row for row, and respondent 7 is a different person in each. For a
+nested series, draw \strong{once at the largest \code{n}} and read the leading rows -- the attentive
+layer is row-local and nothing it resolves depends on \code{n}. The careless set and the
+\code{perturb} carriers are not row-local: each is drawn once over all \code{n} rows, so a prefix
+carries a random share of them rather than the share you asked for.
+
+\strong{A null-selection arm is \verb{anchor = <score>, link = 0}, not \code{anchor = NULL}.} Naming an
+\code{anchor} switches the careless set from a plain sample to a weighted race, so an anchored
+call and an unanchored one are two different draws and pick the same respondents only by
+chance. At \code{link = 0} the race has flat weights and is a uniform sample, so it and a
+\code{link != 0} arm run off the same uniforms and differ by \code{link} alone -- which is what makes
+the pair a contrast rather than two runs at one seed.
 }
 \examples{
 items <- data.frame(scale = rep(c("E", "A", "C"), each = 4L), max = 5)
@@ -292,6 +354,17 @@ sim
 scores <- cier_score(sim$responses, sim$items, order = sim$order,
                      seconds = sim$seconds)
 tapply(scores$value[, "cier_longstring"], sim$truth$careless, median)
+
+# The generator kept every respondent's true trait, so you can ask what the screen
+# RECOVERED and not only whom it flagged. A logical keep vector, never `-drop`:
+# a run that flags nobody would empty the matrix instead of keeping it whole.
+traits <- attr(sim, "generator")$traits
+cuts <- suppressWarnings(cier_find_cutoff(scores, method = "percentile"))
+drop <- cier_flagged_cases(cier_flag(scores, cuts, kappa = 1))
+keep <- !(seq_len(nrow(traits)) \%in\% drop)
+e_score <- rowMeans(sim$responses[, items$scale == "E"])
+c(unscreened = cor(traits[, "E"], e_score),
+  screened = cor(traits[keep, "E"], e_score[keep]))
 
 # Randomise the layout per respondent, and the same call still measures real runs.
 rotated <- cier_simulate(n = 120, items, prevalence = 0.2, seed = 2026,

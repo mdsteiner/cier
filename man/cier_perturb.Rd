@@ -75,7 +75,10 @@ families at once cannot tell you which one an index reacted to.
 \strong{What it does to the rest of the call.} The transformation runs after the clean data
 exists and before careless selection, so the clean copy in the truth container is the
 \emph{perturbed} matrix -- that is the baseline every detector is scored against -- and the
-per-family masks sit beside it. Draws are independent across families and across
+per-family masks sit beside it. \code{\link[=cier_contaminate]{cier_contaminate()}}'s \verb{$truth$damage} block is taken
+against the matrix you supplied instead, so there it reports the transformation and the
+contamination together.
+Draws are independent across families and across
 carelessness: a respondent may be both acquiescent and slip-prone, and a perturbed
 respondent may also be selected as careless, which under a partial extent is realistic
 because their uncorrupted prefix is real behaviour. Each family draws on its own

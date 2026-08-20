@@ -24,6 +24,18 @@
 # reports a design sitting exactly on its own randomisation expectation as one that failed to
 # randomise.
 #
+# THE INTERLEAVING FIGURE IS A STATEMENT ABOUT AN ORDER AND A GROUPING TOGETHER. It is
+# computed over `items$scale`: the labels decide what a run is, and K enters
+# (runs - K)/(J - K) directly, so ONE administration order over ONE item set spans the whole
+# range under different groupings -- twelve items in stored order score 0.000 grouped into
+# four consecutive three-item scales and 1.000 grouped into four scales that take every
+# fourth item, at the same K and the same scale lengths. The statistic is behaving correctly:
+# "how far apart are the scales presented" is only a question once the scales are named. The
+# consequence is for whoever quotes it. The print keeps the scale count and both recomputed
+# reference points on the line, so the figure IS readable where it stands; what it does not
+# record is which items sit in which scale, so the number cannot be compared across designs
+# or carried away from the `items$scale` it was taken under.
+#
 # There is NO exported constructor, and that is a decision rather than an omission. The one
 # order error no validator can catch is the ORIENTATION FLIP: a caller hands "position p
 # held item q" where cier expects "item j was shown at position p", and when both are

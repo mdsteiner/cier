@@ -1,8 +1,15 @@
 # The cier_sim object from cier_simulate(): a classed list whose slots feed cier_score()
 # (the responses and items, the administration order, the two timing payloads) and whose
 # check columns a caller scores with their own rule, all against x$truth. Plus its validator
-# and print method. Generator metadata (the model structure, timing, failure probabilities,
-# how the careless set was selected, seed) rides along as the "generator" attribute.
+# and print method. Generator metadata (the model structure, the latent traits, timing,
+# failure probabilities, how the careless set was selected, seed) rides along as the
+# "generator" attribute.
+#
+# THE LATENT TRAITS ARE ON THE ATTRIBUTE AND NOT IN A SLOT. The slot set is a validated
+# firewall -- validate_cier_sim() rejects an object whose slots changed -- and it holds what
+# the scoring workflow consumes plus the truth it is scored against. A respondent's true
+# trait is neither: it is what the generator drew them from, so it belongs with the rest of
+# the generator record.
 #
 # $perturb IS TRUTH AND IS NOT CARELESSNESS. It records the clean-row transformations
 # (R/perturb.R) per family: who carried one, and which of their cells it ran on and moved. It

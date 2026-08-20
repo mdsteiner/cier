@@ -1042,6 +1042,54 @@ test_that("the damage block reports five clean-versus-contaminated quantities", 
   expect_gt(damage[["inter_item_r_change"]], 0)
 })
 
+test_that("the damage block is measured against the matrix as supplied", {
+  # At prevalence 0 nothing is contaminated, so damage against the PERTURBED copy would be
+  # exactly zero on every quantity. The block answers what the whole call did to the matrix
+  # the caller handed in, so a response style that moves every clean row is damage.
+  x <- contam_matrix()
+  style <- cier_perturb(acquiescent = list(prevalence = 1, prob = 0.9))
+  out <- cier_contaminate(x, contam_items(), prevalence = 0, mechanism = "random",
+                          extent = "full", perturb = style, seed = 91)
+  truth <- contamination_truth(out)
+  expect_identical(out$responses, truth$clean)          # nothing was contaminated
+  expect_false(identical(truth$clean, x))               # but every clean row moved
+  expect_gt(truth$damage[["mean_shift_mean"]], 0)
+  # The cell masks stay on the perturbed copy: a response style is not carelessness.
+  expect_false(any(truth$applied))
+  expect_false(any(truth$changed))
+})
+
+test_that("dropping the perturb spec reads the contamination alone, paired", {
+  x <- contam_matrix()
+  style <- cier_perturb(acquiescent = list(prevalence = 1, prob = 0.9))
+  with_style <- cier_contaminate(x, contam_items(), prevalence = 0.3,
+                                 mechanism = "straightline_uniform", extent = "full",
+                                 perturb = style, seed = 92)
+  without <- cier_contaminate(x, contam_items(), prevalence = 0.3,
+                              mechanism = "straightline_uniform", extent = "full",
+                              seed = 92)
+  a <- contamination_truth(with_style)
+  b <- contamination_truth(without)
+  # Same careless set, same onsets, same planted cells -- so the two damage blocks differ by
+  # the transformation layer and by nothing else.
+  expect_identical(a$careless, b$careless)
+  expect_identical(a$onset, b$onset)
+  expect_identical(a$applied, b$applied)
+  expect_gt(a$damage[["mean_shift_mean"]], b$damage[["mean_shift_mean"]])
+  # Paired on who and where, not always on what: a mechanism reading the clean copy reads the
+  # PERTURBED one, so it plants different values in the two runs.
+  expect_identical(with_style$responses[a$applied], without$responses[a$applied])
+  drawn <- function(spec) {
+    cier_contaminate(x, contam_items(), prevalence = 0.3, mechanism = "marginal",
+                     extent = "full", perturb = spec, seed = 92)
+  }
+  m_with <- drawn(style)
+  m_without <- drawn(NULL)
+  planted <- contamination_truth(m_with)$applied
+  expect_identical(planted, contamination_truth(m_without)$applied)
+  expect_gt(sum(m_with$responses[planted] != m_without$responses[planted]), 0L)
+})
+
 test_that("the mean absolute correlation change is not the change in the mean", {
   # Signed changes cancel, so the signed mean understates a mechanism that raises as many
   # pairs as it lowers -- which is every alternating and every straightlining pattern once

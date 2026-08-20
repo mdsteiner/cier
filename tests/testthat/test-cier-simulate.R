@@ -156,6 +156,44 @@ test_that("checks default to NULL and the generator metadata rides along", {
   expect_null(attr(s2, "generator")$seed)
 })
 
+test_that("the latent traits ride along and answer the recovery question", {
+  it <- it20
+  it$reverse_keyed <- rep(c(FALSE, TRUE), 10L)
+  s <- cier_simulate(300L, it, prevalence = 0.3, seed = 5L)
+  traits <- attr(s, "generator")$traits
+  expect_identical(dim(traits), c(300L, 2L))
+  # The literal, not sort(unique(...)): the radix order is what makes a seed reproduce
+  # bytewise on every machine, and re-deriving it here would pass under any collation.
+  expect_identical(colnames(traits), c("A", "E"))
+  expect_identical(attr(s, "generator")$traits_reason, NA_character_)
+  # The names come from `loadings` and are never invented -- but an unnamed one keeps what
+  # the draw already carried, so a caller who named only `factor_cor` does not lose it.
+  own <- matrix(0, nrow = 20L, ncol = 2L)
+  own[1:10, 1] <- 0.7
+  own[11:20, 2] <- 0.7
+  named <- function(l, phi = NULL) {
+    colnames(attr(cier_simulate(20L, it, seed = 5L, loadings = l, factor_cor = phi),
+                  "generator")$traits)
+  }
+  expect_null(named(own))
+  phi <- diag(2)
+  dimnames(phi) <- list(c("Ex", "Ag"), c("Ex", "Ag"))
+  expect_identical(named(own, phi), c("Ex", "Ag"))
+  colnames(own) <- c("F1", "F2")
+  expect_identical(named(own, phi), c("F1", "F2"))
+  # On the attribute and never a slot: the slot set is the validated firewall.
+  expect_false("traits" %in% names(s))
+  expect_identical(validate_cier_sim(s), s)
+  # One row per respondent in the order $responses carries them, careless rows included --
+  # which is what makes the screening question answerable at all: a score taken on the
+  # overwritten rows recovers the trait worse than one taken on the clean rows alone.
+  keyed <- s$responses
+  keyed[, it$reverse_keyed] <- 6L - keyed[, it$reverse_keyed]
+  score <- rowMeans(keyed[, it$scale == "E", drop = FALSE])
+  clean <- !s$truth$careless
+  expect_gt(cor(traits[clean, "E"], score[clean]), cor(traits[, "E"], score))
+})
+
 test_that("validate_cier_sim returns its input and rejects a tampered object", {
   s <- cier_simulate(12L, it10, seed = 1L)
   expect_identical(validate_cier_sim(s), s)
@@ -751,6 +789,11 @@ test_that("the efa route generates through EFAtools and returns the population m
   expect_identical(dim(gen$population), c(10L, 10L))       # the population-parameter outcome
   expect_identical(gen$generator_params$model_error, "CB")
   expect_identical(gen$generator_params$target_rmsea, 0.05)
+  # The engine returns no factor scores, so the field is present and NULL with a reason --
+  # an absent field would read as an oversight rather than as a route that cannot answer.
+  expect_true("traits" %in% names(gen))
+  expect_null(gen$traits)
+  expect_match(gen$traits_reason, "factor scores")
   # It reproduces bytewise and leaves the caller's stream alone, like every other route.
   expect_identical(quiet_efa(cier_simulate(80L, it10, prevalence = 0.2, generator = "efa",
                                            seed = 55L))$responses, s$responses)

@@ -225,6 +225,14 @@ design_scores_from_record <- function(scores, n, call) {
 #' adjacent; on a fixed order it is the unconstrained value, and reads as a counterfactual
 #' rather than as a null your data failed.
 #'
+#' The figure is computed over the `scale` column of your `items`, so it describes an order
+#' **and a grouping** together: twelve items in one fixed order score 0.000 grouped into four
+#' consecutive three-item scales and 1.000 grouped into four scales that take every fourth
+#' item -- same order, same scale count, same scale lengths. The printed line carries the
+#' scale count and both reference points recomputed for it, so it reads correctly where it
+#' stands -- but it does not record which items sit in which scale, so quote the figure with
+#' its grouping and do not compare it across designs that group differently.
+#'
 #' `$design$layout_e_share` is `E[e_s]`, the share of each scale a careless span is expected
 #' to corrupt under an onset uniform over each respondent's positions up to their last scored
 #' one; the assumption it is exact under is on `$design$layout_onset`. The two statistics are

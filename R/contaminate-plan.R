@@ -259,7 +259,9 @@ contaminate_scale_score <- function(anchor, unperturbed, items, call) {
 # THE TWO RULES ARE NOT THE SAME DRAW. At link = 0 the race is a uniform sample without
 # replacement, so the two agree in distribution -- but the race consumes one variate per
 # eligible respondent and the simple sample consumes `target` indices, so a call that names an
-# anchor never reproduces one that does not, at any seed.
+# anchor does not reproduce one that does not. The two pick the same rows only by chance, or
+# where the count leaves no choice: at target 0 neither draws, and at target = length(pool)
+# both take the whole pool.
 contaminate_select <- function(pool, target, z, link) {
   if (target <= 0L) {
     return(integer(0L))

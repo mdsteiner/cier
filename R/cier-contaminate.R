@@ -7,9 +7,9 @@
 #
 # WHAT THE PUBLIC OBJECT HOLDS, AND WHAT IT DELIBERATELY DOES NOT. `$responses`, `$order`
 # and `$items` are exactly the three inputs the scoring workflow consumes, so a contaminated
-# replicate flows straight back into it with nothing re-declared. Everything derived from
-# the clean copy -- the two cell masks, the realised extents, the damage block, the clean
-# copy itself -- is in the truth container and nothing on the workflow path refers to it.
+# replicate flows straight back into it with nothing re-declared. Everything else the call
+# produced -- the two cell masks, the realised extents, the damage block, the clean copy
+# itself -- is in the truth container and nothing on the workflow path refers to it.
 #
 # A CELL NOBODY ANSWERED IS NOT CONTAMINABLE BY DEFAULT. `preserve_missing = TRUE` leaves the
 # gaps in the clean copy alone, even where a careless run covers them, and keeps them out
@@ -56,7 +56,7 @@ validate_cier_contamination <- function(x, call = rlang::caller_env()) {
       "cier_error_input",
       c("Invalid {.cls cier_contamination} object: the slot set changed.",
         "i" = "The public half carries the responses, the administration order and the \\
-               items, and nothing else. Everything derived from the clean copy belongs \\
+               items, and nothing else. Everything else the call produced belongs \\
                in the truth container."),
       data = list(arg = "x"), call = call
     )
@@ -313,19 +313,22 @@ contaminate_check_lengths <- function(orders, call) {
 # it did. The mechanism draws on a substream keyed by its own id and the replicate, so the
 # same mechanism draws the same variates in every arm it appears in -- common random numbers
 # across layouts -- and adding or dropping a mechanism moves no other arm's draws.
-contaminate_arm <- function(row, clean, it, spine, positions, orders, params, shared,
+# `base` is the copy every arm is BUILT from -- the perturbed one where a `perturb` spec was
+# given. It is deliberately not called `clean`: the caller's own `clean` is the matrix as
+# supplied, which only the damage block and the anchoring score read.
+contaminate_arm <- function(row, base, it, spine, positions, orders, params, shared,
                             call) {
-  k <- ncol(clean)
+  k <- ncol(base)
   pos <- positions[[row$layout]]
   applied <- contaminate_applied(spine$careless, spine$onset, spine$offset,
-                                 pos$position, row$extent, dimnames(clean))
+                                 pos$position, row$extent, dimnames(base))
   # A caller-supplied mixture has no registered name to key on -- every one of them is
   # spelt `mixture` -- so it keys on its own members and weights instead.
   id <- if (identical(row$mechanism, "mixture")) shared$mixture$id else row$mechanism
   key <- sprintf("contaminate_mechanism:%s:%d", id, as.integer(shared$replicate))
   stream <- if (is.null(shared$seed)) NULL else derive_stream_seed(shared$seed, key)
   planted <- with_local_seed(stream, function() {
-    contaminate_apply(clean, it, applied, pos$position, row$mechanism,
+    contaminate_apply(base, it, applied, pos$position, row$mechanism,
                       params[[row$mechanism]] %||% list(), shared$mixture,
                       shared$donor, call)
   })
@@ -338,13 +341,13 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
     contaminated[shared$gaps] <- NA
     applied[shared$gaps] <- FALSE
   }
-  changed <- contaminate_changed(applied, clean, contaminated)
+  changed <- contaminate_changed(applied, base, contaminated)
   counts <- truth_counts(applied, changed)
   e_scale <- truth_e_scale(applied, changed, shared$contaminable$scale, it$scales)
   # Per cell rather than per arm, because a mixture arm plants a different mechanism in
   # different respondents and an arm labelled "mixed" would not say which one hit whom.
-  applied_by <- matrix(NA_character_, nrow(clean), k, dimnames = dimnames(clean))
-  applied_by[applied] <- matrix(planted$mechanism, nrow(clean), k)[applied]
+  applied_by <- matrix(NA_character_, nrow(base), k, dimnames = dimnames(base))
+  applied_by[applied] <- matrix(planted$mechanism, nrow(base), k)[applied]
   list(
     public = list(responses = contaminated, order = orders[[row$layout]],
                   mechanism = row$mechanism, extent = row$extent, layout = row$layout),
@@ -356,9 +359,9 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
                                                    shared$contaminable$person),
                  e_scale = e_scale$applied, e_scale_changed = e_scale$changed,
                  e_scale_reason = e_scale$reason,
-                 selected = truth_selected(applied, counts, shared$baseline$collision),
-                 prevalence = truth_prevalence(counts, shared$target, nrow(clean), k),
-                 damage = truth_damage(shared$baseline, contaminated))
+                 selected = truth_selected(applied, counts, shared$collision),
+                 prevalence = truth_prevalence(counts, shared$target, nrow(base), k),
+                 damage = truth_damage(shared$supplied, contaminated))
   )
 }
 
@@ -477,8 +480,11 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' opposite directions. The draw is probability-proportional-to-size without replacement at a
 #' fixed count, so `link` is a log relative selection-weight coefficient and not a logistic
 #' odds ratio -- read the realised association off `$truth$selection$point_biserial` rather
-#' than off `link`. Naming an `anchor` changes which variates the draw consumes, so it never
-#' reproduces an unanchored call at the same seed.
+#' than off `link`. Naming an `anchor` switches the draw to a weighted race, so an anchored
+#' call and an unanchored one are two different draws and pick the same careless set only by
+#' chance. Write the null arm of a selection contrast as `anchor = <score>, link = 0`, not
+#' `anchor = NULL`: flat weights make the race a uniform sample that runs off the same
+#' uniforms as the weighted arm, so the pair differs by `link` and by nothing else.
 #'
 #' **Never impute before screening.** Fill in missing responses and you manufacture or erase
 #' the very patterns an index reads -- mean substitution writes a straight line, and a model
@@ -544,8 +550,10 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' @param anchor Optional anchoring score relating carelessness to something the data
 #'   measures: one finite number per respondent, or the name(s) of a scale in `items`,
 #'   whose mean **keyed** response is then used. `NULL` (default) selects carelessness at
-#'   random. Taken on `responses` as supplied -- before any `perturb` transformation -- so
-#'   selection cannot be contaminated by the shift it is selecting for.
+#'   random -- and a different draw from an anchored one, so the null arm of a selection
+#'   contrast is `anchor = <score>, link = 0` rather than `NULL`. Taken on `responses` as
+#'   supplied -- before any `perturb` transformation -- so selection cannot be contaminated
+#'   by the shift it is selecting for.
 #' @param link Number (default 0): how strongly carelessness relates to `anchor`. It is a
 #'   **log relative selection-weight coefficient**, not a logistic odds ratio -- respondent
 #'   `i` is drawn with weight proportional to `exp(link * z_i)` in a fixed-size sample, so
@@ -557,7 +565,9 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   moves the mean in opposite directions.
 #' @param perturb Optional [cier_perturb()] spec: transformations applied to **clean**
 #'   rows -- response styles and intermittent inattention. They are never counted as
-#'   careless, and the clean copy the truth container carries is the perturbed matrix.
+#'   careless, and the clean copy the truth container carries is the perturbed matrix. The
+#'   `$damage` block is taken against `responses` as you supplied it, so with a spec here it
+#'   reports both layers together.
 #' @param preserve_missing `TRUE` (default) leaves a cell nobody answered missing, even where
 #'   the careless run covers it, and keeps it out of both cell masks. `FALSE` lets the
 #'   mechanism write there, so a missing response comes back observed. The choice is inert on
@@ -601,8 +611,15 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   the realised prevalences and selection counts, `$selection` (how the careless set was
 #'   drawn, with the realised point-biserial where an `anchor` was named), `$perturb` (one
 #'   record per clean-row transformation family, or `NULL`), the draw digest, and a
-#'   descriptive clean-versus-contaminated `$damage` block. On a crossed call `$responses`
-#'   and `$order` are `NULL` and the arms carry them.
+#'   descriptive `$damage` block -- how far the item means, the item SDs and the item pair
+#'   correlations moved, measured against `responses` **as you supplied it**, so it reports
+#'   what the whole call did rather than the contamination alone. Where a `perturb` spec was
+#'   given, it therefore covers both layers; run the same call without one to read the
+#'   contamination on its own, against a bit-identical careless set and the same planted
+#'   cells. `"marginal"` and `"permute"` draw from the clean copy, which is the perturbed one,
+#'   so those two -- and any `mixture` holding either -- write different values in the two
+#'   runs, and the pair is not exact there. On a crossed call `$responses` and `$order` are
+#'   `NULL` and the arms carry them.
 #'
 #'   **The truth container is not an input to anything that scores.** Hand
 #'   `$responses`, `$items` and `$order` onward; keep the container to score the answers
@@ -616,7 +633,7 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #' | `mechanism` | what a careless cell becomes |
 #' |---|---|
 #' | `"random"` | a category drawn uniformly from that item's options |
-#' | `"marginal"` | a category drawn from that item's own distribution in the clean data |
+#' | `"marginal"` | drawn with replacement from that item's distribution in the clean data |
 #' | `"permute"` | one of the careless answers to that same item, shuffled among them |
 #' | `"random_upper"` / `"random_lower"` | uniform over that item's upper / lower half |
 #' | `"straightline_uniform"` | one category, the same in every item, drawn uniformly |
@@ -635,8 +652,17 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'
 #' `"straightline"`, `"midpoint"`, `"extreme"`, `"diagonal"` and `"markov"` are the same
 #' machinery with its knobs exposed -- `"staircase"` is `"diagonal"` at `step = 1` from
-#' category 1 with `bounce = TRUE`, and `"straightline_uniform"` is `"straightline"` with the
-#' repeated category drawn from the category grid rather than continuously.
+#' category 1 with `bounce = TRUE`.
+#'
+#' **`"straightline"` and `"straightline_uniform"` do not hold the same category, and the
+#' difference is not a rounding detail.** Bare `"straightline"` draws the repeated category
+#' as a *continuous* position on the scale and discretises it afterwards, which gives each of
+#' the two **extreme** categories half the weight of an interior one -- the two ends each
+#' catch half a category's worth of the position range. `"straightline_uniform"` draws the
+#' category itself, so every category is equally likely. Since endpoint straightlining is the
+#' pattern most indices are tuned to, the choice moves how hard the data is to screen: take
+#' `"straightline_uniform"` unless you specifically want the interior tilt. It is also why the
+#' registered mixtures and the behaviour families hold the grid-drawn variants and not this one.
 #'
 #' **A pattern that never fails is easier to catch than any real one.** A perfectly regular
 #' sequence is separable by anything that reads transitions, so the mechanisms that write one
@@ -671,12 +697,15 @@ contaminate_arm <- function(row, clean, it, spine, positions, orders, params, sh
 #'   within-person SD without ever repeating a value either. **The moving straightline** is
 #'   the one walk that does repeat: it holds each category for several items, so it is the
 #'   only member of the family LongString can see.
-#' - **Item-marginal random** leaves every item mean and SD intact and destroys only the
-#'   relationships between items, so nothing reading marginals can see it -- and the sequence
-#'   family cannot see random responding of any flavour. **The within-item permutation** is
-#'   the exact form of the same idea: it shuffles the careless respondents' own clean answers
-#'   inside each item instead of drawing from that item's distribution, so the item's
-#'   realised distribution does not move at all rather than only on average. Use it where an
+#' - **Item-marginal random** leaves every item mean and SD intact **in expectation** and
+#'   destroys only the relationships between items, so nothing reading marginals can see it
+#'   -- and the sequence family cannot see random responding of any flavour. In expectation is
+#'   not exactly: the draw is **with replacement**, so a realised item mean does move -- by
+#'   more the wider that item's spread and the higher the prevalence, and by less the larger
+#'   the sample. **The within-item permutation** is the exact form of the same idea: it
+#'   shuffles the careless respondents' own clean answers inside each item instead of drawing
+#'   from that item's distribution, so the item's realised distribution does not move at all
+#'   rather than only on average. Use it where an
 #'   estimate is being compared against a fixed set of item marginals; use `"marginal"` where
 #'   the careless rows have to be independent of one another. It needs two careless
 #'   respondents to move anything, because one can only take their own answers back. It
@@ -803,12 +832,16 @@ cier_contaminate <- function(responses, items, prevalence = 0.2,
     z <- contaminate_anchor(anchor, clean, it, n, link, call)
     spine <- contaminate_spine(n, pool, target, contaminate_t_max(positions, n), len,
                                z, link, chosen, shape, seed, replicate, call)
-    # Everything an arm needs that does not vary between arms. Every summary the clean copy
-    # alone decides -- its item means and SDs, its item pair correlations, its marginal
-    # collision probabilities, which of its cells carry a response -- is taken once here
-    # rather than once per arm.
+    # Everything an arm needs that does not vary between arms -- the item means and SDs, the
+    # item pair correlations, the marginal collision probabilities, which cells carry a
+    # response -- taken once here rather than once per arm. The moments and the collision
+    # probabilities come off DIFFERENT matrices: the damage block asks what the call did to
+    # the data the caller handed in, so it compares against that matrix, while the collision
+    # probabilities describe the distribution a replacement was drawn from, which is the
+    # perturbed copy the arms are built from.
     observed <- if (preserve_missing && anyNA(base)) !is.na(base)
-    shared <- list(target = target, baseline = truth_baseline(base),
+    shared <- list(target = target,
+                   supplied = truth_moments(clean), collision = truth_collision(base),
                    replicate = replicate, seed = seed, donor = donor,
                    mixture = mixture,
                    substituted = "donor" %in% producers,

@@ -4,6 +4,33 @@
 # reverse-keyed items load negatively. Trait draws are standardised to mean 0 / unit variance
 # before factor_cor is imposed, so the categorised marginal matches the target pmf under normal
 # traits.
+#
+# THE THRESHOLDS CUT THE RAW RESPONSE. sim_effective_loadings() negates the reverse-keyed rows
+# BEFORE eta reaches sim_grm_categorise(), and neither function reads the keying, so a
+# threshold is a cut-point on what the respondent clicked. Anything that introduced a keyed
+# intermediate on this path, or moved the negation after the cut, would silently redefine what
+# every threshold means -- and a caller shifting thresholds to move a keyed distribution has
+# to sign the shift by the keying, because the two halves move in opposite directions there.
+# An unsigned shift cancels on the MEAN alone, and only inside a balanced unit: the cells
+# still move, and a keyed SCALE mean moves by the full shift wherever keying is confounded
+# with the scale.
+#
+# KEYING IS PART OF THE DRAW, NOT AN ENCODING OF IT. Negating a loading row negates
+# eta_j's SIGNAL only; the residual, the traits and the thresholds are keying-invariant, so a
+# reverse-keyed item's eta is not the negation of the forward one's and its categories are not
+# min_j + max_j - x of them. Reusing a forward run for a reverse-keyed one is therefore wrong,
+# not merely unseeded.
+#
+# THE DRAWS ARE COLUMN-MAJOR -- matrix(rnorm(n * m)) for the traits, matrix(rnorm(n * p)) for
+# the residuals -- so a respondent's stream position depends on n, and two sample sizes at one
+# seed do not correspond row for row. On the normal route trait column 2 starts at offset n
+# and the residual block after n * m draws; the other three trait distributions add blocks of
+# their own -- a trailing chi-square over respondents, a second n * m normal, an n * m
+# component assignment -- so the layout generalises and the offsets do not. Only the normal
+# route shares its first trait column across sample sizes.
+# This layer is row-local and resolves nothing from n, so
+# the leading rows of a large draw ARE a smaller sample from the same population; the careless
+# set and the perturbation carriers are not row-local and do not nest with it.
 
 # ---- Items contract ---------------------------------------------------------
 
@@ -454,7 +481,17 @@ sim_offset_to_range <- function(categories, mins) {
 # layer). The route names itself, as the EFAtools route does: a reader of `$generator` must
 # be able to tell which engine drew the data without inferring it from which fields are
 # absent.
+#
+# THE LATENT TRAITS ARE CARRIED, one row per respondent and one column per factor, careless
+# respondents included -- their trait is what they would have answered from, and comparing it
+# against a score taken on their overwritten row is the whole question a screening study
+# asks. The columns are labelled from the loading matrix -- a trait column no reader can map
+# to a scale answers nothing -- and never invented: an unnamed loading matrix keeps whatever
+# the draw already carried, which is `factor_cor`'s labels where the caller named those and
+# nothing where they named neither.
 sim_attentive_metadata <- function(latent) {
+  traits <- latent$traits
+  colnames(traits) <- colnames(latent$loadings) %||% colnames(traits)
   list(generator = "grm",
        loadings = latent$loadings,
        effective_loadings = latent$effective_loadings,
@@ -462,7 +499,8 @@ sim_attentive_metadata <- function(latent) {
        thresholds = latent$thresholds,
        residual_variance = latent$residual_variance,
        trait_distribution = latent$trait_distribution,
-       trait_params = latent$trait_params)
+       trait_params = latent$trait_params,
+       traits = traits, traits_reason = NA_character_)
 }
 
 sim_attentive_with_metadata <- function(n, items, loadings = NULL,

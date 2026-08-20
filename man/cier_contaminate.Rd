@@ -91,8 +91,10 @@ variation as damage. Row names, where both matrices carry them, must match.}
 \item{anchor}{Optional anchoring score relating carelessness to something the data
 measures: one finite number per respondent, or the name(s) of a scale in \code{items},
 whose mean \strong{keyed} response is then used. \code{NULL} (default) selects carelessness at
-random. Taken on \code{responses} as supplied -- before any \code{perturb} transformation -- so
-selection cannot be contaminated by the shift it is selecting for.}
+random -- and a different draw from an anchored one, so the null arm of a selection
+contrast is \verb{anchor = <score>, link = 0} rather than \code{NULL}. Taken on \code{responses} as
+supplied -- before any \code{perturb} transformation -- so selection cannot be contaminated
+by the shift it is selecting for.}
 
 \item{link}{Number (default 0): how strongly carelessness relates to \code{anchor}. It is a
 \strong{log relative selection-weight coefficient}, not a logistic odds ratio -- respondent
@@ -106,7 +108,9 @@ moves the mean in opposite directions.}
 
 \item{perturb}{Optional \code{\link[=cier_perturb]{cier_perturb()}} spec: transformations applied to \strong{clean}
 rows -- response styles and intermittent inattention. They are never counted as
-careless, and the clean copy the truth container carries is the perturbed matrix.}
+careless, and the clean copy the truth container carries is the perturbed matrix. The
+\verb{$damage} block is taken against \code{responses} as you supplied it, so with a spec here it
+reports both layers together.}
 
 \item{preserve_missing}{\code{TRUE} (default) leaves a cell nobody answered missing, even where
 the careless run covers it, and keeps it out of both cell masks. \code{FALSE} lets the
@@ -151,8 +155,15 @@ who answered nothing at all, or nothing on one scale, has no extent there and re
 the realised prevalences and selection counts, \verb{$selection} (how the careless set was
 drawn, with the realised point-biserial where an \code{anchor} was named), \verb{$perturb} (one
 record per clean-row transformation family, or \code{NULL}), the draw digest, and a
-descriptive clean-versus-contaminated \verb{$damage} block. On a crossed call \verb{$responses}
-and \verb{$order} are \code{NULL} and the arms carry them.
+descriptive \verb{$damage} block -- how far the item means, the item SDs and the item pair
+correlations moved, measured against \code{responses} \strong{as you supplied it}, so it reports
+what the whole call did rather than the contamination alone. Where a \code{perturb} spec was
+given, it therefore covers both layers; run the same call without one to read the
+contamination on its own, against a bit-identical careless set and the same planted
+cells. \code{"marginal"} and \code{"permute"} draw from the clean copy, which is the perturbed one,
+so those two -- and any \code{mixture} holding either -- write different values in the two
+runs, and the pair is not exact there. On a crossed call \verb{$responses} and \verb{$order} are
+\code{NULL} and the arms carry them.
 
 \strong{The truth container is not an input to anything that scores.} Hand
 \verb{$responses}, \verb{$items} and \verb{$order} onward; keep the container to score the answers
@@ -272,8 +283,11 @@ scorers under a positive link and low scorers under a negative one, moving the m
 opposite directions. The draw is probability-proportional-to-size without replacement at a
 fixed count, so \code{link} is a log relative selection-weight coefficient and not a logistic
 odds ratio -- read the realised association off \verb{$truth$selection$point_biserial} rather
-than off \code{link}. Naming an \code{anchor} changes which variates the draw consumes, so it never
-reproduces an unanchored call at the same seed.
+than off \code{link}. Naming an \code{anchor} switches the draw to a weighted race, so an anchored
+call and an unanchored one are two different draws and pick the same careless set only by
+chance. Write the null arm of a selection contrast as \verb{anchor = <score>, link = 0}, not
+\code{anchor = NULL}: flat weights make the race a uniform sample that runs off the same
+uniforms as the weighted arm, so the pair differs by \code{link} and by nothing else.
 
 \strong{Never impute before screening.} Fill in missing responses and you manufacture or erase
 the very patterns an index reads -- mean substitution writes a straight line, and a model
@@ -297,7 +311,7 @@ value; \code{permute} and \code{donor} move one that is already there, and the t
 whatever the member a respondent drew would have written.\tabular{ll}{
    \code{mechanism} \tab what a careless cell becomes \cr
    \code{"random"} \tab a category drawn uniformly from that item's options \cr
-   \code{"marginal"} \tab a category drawn from that item's own distribution in the clean data \cr
+   \code{"marginal"} \tab drawn with replacement from that item's distribution in the clean data \cr
    \code{"permute"} \tab one of the careless answers to that same item, shuffled among them \cr
    \code{"random_upper"} / \code{"random_lower"} \tab uniform over that item's upper / lower half \cr
    \code{"straightline_uniform"} \tab one category, the same in every item, drawn uniformly \cr
@@ -318,8 +332,17 @@ whatever the member a respondent drew would have written.\tabular{ll}{
 
 \code{"straightline"}, \code{"midpoint"}, \code{"extreme"}, \code{"diagonal"} and \code{"markov"} are the same
 machinery with its knobs exposed -- \code{"staircase"} is \code{"diagonal"} at \code{step = 1} from
-category 1 with \code{bounce = TRUE}, and \code{"straightline_uniform"} is \code{"straightline"} with the
-repeated category drawn from the category grid rather than continuously.
+category 1 with \code{bounce = TRUE}.
+
+\strong{\code{"straightline"} and \code{"straightline_uniform"} do not hold the same category, and the
+difference is not a rounding detail.} Bare \code{"straightline"} draws the repeated category
+as a \emph{continuous} position on the scale and discretises it afterwards, which gives each of
+the two \strong{extreme} categories half the weight of an interior one -- the two ends each
+catch half a category's worth of the position range. \code{"straightline_uniform"} draws the
+category itself, so every category is equally likely. Since endpoint straightlining is the
+pattern most indices are tuned to, the choice moves how hard the data is to screen: take
+\code{"straightline_uniform"} unless you specifically want the interior tilt. It is also why the
+registered mixtures and the behaviour families hold the grid-drawn variants and not this one.
 
 \strong{A pattern that never fails is easier to catch than any real one.} A perfectly regular
 sequence is separable by anything that reads transitions, so the mechanisms that write one
@@ -354,12 +377,15 @@ sees it plainly. \strong{The seesaw} is the same walk over part of the scale, wh
 within-person SD without ever repeating a value either. \strong{The moving straightline} is
 the one walk that does repeat: it holds each category for several items, so it is the
 only member of the family LongString can see.
-\item \strong{Item-marginal random} leaves every item mean and SD intact and destroys only the
-relationships between items, so nothing reading marginals can see it -- and the sequence
-family cannot see random responding of any flavour. \strong{The within-item permutation} is
-the exact form of the same idea: it shuffles the careless respondents' own clean answers
-inside each item instead of drawing from that item's distribution, so the item's
-realised distribution does not move at all rather than only on average. Use it where an
+\item \strong{Item-marginal random} leaves every item mean and SD intact \strong{in expectation} and
+destroys only the relationships between items, so nothing reading marginals can see it
+-- and the sequence family cannot see random responding of any flavour. In expectation is
+not exactly: the draw is \strong{with replacement}, so a realised item mean does move -- by
+more the wider that item's spread and the higher the prevalence, and by less the larger
+the sample. \strong{The within-item permutation} is the exact form of the same idea: it
+shuffles the careless respondents' own clean answers inside each item instead of drawing
+from that item's distribution, so the item's realised distribution does not move at all
+rather than only on average. Use it where an
 estimate is being compared against a fixed set of item marginals; use \code{"marginal"} where
 the careless rows have to be independent of one another. It needs two careless
 respondents to move anything, because one can only take their own answers back. It

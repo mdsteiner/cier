@@ -62,6 +62,11 @@
 # scores a detector reads $perturb, and the separation is structural for the same reason the
 # rest of this container is: there is one slot to not read.
 #
+# $damage does not read $clean, and truth_damage() below owns why: it answers what the call
+# did to the data the CALLER handed in, and a transformation is part of what the call did.
+# $selection$anchor is taken on that same supplied matrix, for its own reason (R/cier-
+# contaminate.R): selection must not be contaminated by the shift it is selecting for.
+#
 # THE PLANTING ORDER IS A TRUTH OBJECT. One replicate is scored twice, once with the
 # administration order recovered and once with it lost, and in the lost pass the order on
 # the public return says only that it is gone. The realised extents must not be recoverable
@@ -238,12 +243,12 @@ truth_prevalence <- function(counts, target, n, k) {
     cell_changed = sum(counts$changed) / cells)
 }
 
-# The per-item collision probability sum_c p_hat_c^2 on the clean copy: the share of
-# selected cells a replacement drawn from that item's own marginal would leave unchanged. It
+# The per-item collision probability sum_c p_hat_c^2 on the matrix a replacement is drawn
+# from: the share of selected cells such a replacement would leave unchanged. It
 # is the quantity that decides how far C falls short of B, and it rises sharply on a peaked
 # item, which is exactly the shape a floor-heavy symptom item has.
-truth_collision <- function(clean) {
-  apply(clean, 2L, function(column) {
+truth_collision <- function(drawn_from) {
+  apply(drawn_from, 2L, function(column) {
     observed <- column[!is.na(column)]
     if (length(observed) == 0L) {
       return(NA_real_)
@@ -273,7 +278,7 @@ truth_selected <- function(applied, counts, collision) {
 
 # ---- the damage block --------------------------------------------------------
 
-# What the contamination did to the data, clean copy against contaminated copy, in five
+# What the call did to the data, the matrix as supplied against the contaminated copy, in five
 # descriptive quantities: how far the item means moved, how far the item SDs moved, how the
 # mean inter-item correlation moved, how far the item pair correlations moved on average
 # REGARDLESS OF SIGN, and the worst single pairwise correlation change. It is what makes
@@ -296,13 +301,24 @@ truth_selected <- function(applied, counts, collision) {
 # It stops at these five. A single compressed damage scalar would be a package invention
 # competing with the outcomes a study registers for itself.
 #
-# The clean copy's own half of every comparison is taken ONCE for the whole call
-# (truth_baseline) and handed in: it is the same matrix in every arm, and its pairwise
+# IT COMPARES AGAINST THE MATRIX AS SUPPLIED, which is the one comparison here NOT taken
+# against the clean copy the two cell masks are computed against. A caller asking what the
+# call did to their data means from where they started, so the block answers for the whole
+# call -- the clean-row transformations and the contamination together. Against the perturbed
+# copy a transformation that rewrote every clean answer would report no damage at all, since
+# the copy already carries what it wrote. To read the contamination alone, run the same call
+# with no `perturb`: the substreams keep the careless set, the onsets and the applied mask
+# bit-identical, so the two damage blocks are a paired contrast. That pairs WHO and WHERE, not
+# always WHAT: `marginal` and `permute` draw from the clean copy, which IS the perturbed one,
+# so those two -- and any mixture holding one -- plant different values in the two runs.
+#
+# The supplied matrix's own half of every comparison is taken ONCE for the whole call
+# (truth_moments) and handed in: it is the same matrix in every arm, and its pairwise
 # correlation matrix is the most expensive thing the block computes.
-truth_damage <- function(baseline, new) {
-  means <- abs_shift(matrixStats::colMeans2(new, na.rm = TRUE) - baseline$mean)
-  sds <- abs_shift(matrixStats::colSds(new, na.rm = TRUE) - baseline$sd)
-  r_shift <- truth_correlation_shift(baseline, new)
+truth_damage <- function(supplied, new) {
+  means <- abs_shift(matrixStats::colMeans2(new, na.rm = TRUE) - supplied$mean)
+  sds <- abs_shift(matrixStats::colSds(new, na.rm = TRUE) - supplied$sd)
+  r_shift <- truth_correlation_shift(supplied, new)
   c(mean_shift_max = means[["max"]], mean_shift_mean = means[["mean"]],
     sd_shift_max = sds[["max"]], sd_shift_mean = sds[["mean"]],
     inter_item_r_change = r_shift[["mean"]],
@@ -310,16 +326,17 @@ truth_damage <- function(baseline, new) {
     pairwise_r_change_max = r_shift[["max"]])
 }
 
-# Everything the damage block and the selection counts read off the clean copy alone: the
-# item means and SDs, the item pair correlations, and the per-item marginal collision
-# probability. Identical in every arm, so it is computed once per call.
-truth_baseline <- function(clean) {
-  pairs <- upper.tri(matrix(0, ncol(clean), ncol(clean)))
-  list(mean = matrixStats::colMeans2(clean, na.rm = TRUE),
-       sd = matrixStats::colSds(clean, na.rm = TRUE),
+# The damage block's half of the comparison: item means and SDs, and the item pair
+# correlations. Identical in every arm, so it is computed once per call. It is kept apart
+# from truth_collision() because the two are taken on DIFFERENT matrices -- these moments on
+# the matrix as supplied, the collision probabilities on the copy a replacement was actually
+# drawn from.
+truth_moments <- function(supplied) {
+  pairs <- upper.tri(matrix(0, ncol(supplied), ncol(supplied)))
+  list(mean = matrixStats::colMeans2(supplied, na.rm = TRUE),
+       sd = matrixStats::colSds(supplied, na.rm = TRUE),
        pairs = pairs,
-       r = suppressWarnings(stats::cor(clean, use = "pairwise.complete.obs"))[pairs],
-       collision = truth_collision(clean))
+       r = suppressWarnings(stats::cor(supplied, use = "pairwise.complete.obs"))[pairs])
 }
 
 # The worst and the typical absolute shift over the items one could be taken on. An item
@@ -336,9 +353,9 @@ abs_shift <- function(x) {
 # with no complete case left -- drops out of all three summaries rather than propagating NA
 # through the block, and a call whose every pair drops out reports NA rather than a number
 # over nothing.
-truth_correlation_shift <- function(baseline, new) {
-  new_r <- suppressWarnings(stats::cor(new, use = "pairwise.complete.obs"))[baseline$pairs]
-  delta <- new_r - baseline$r
+truth_correlation_shift <- function(supplied, new) {
+  new_r <- suppressWarnings(stats::cor(new, use = "pairwise.complete.obs"))[supplied$pairs]
+  delta <- new_r - supplied$r
   delta <- delta[is.finite(delta)]
   if (length(delta) == 0L) {
     return(c(mean = NA_real_, abs_mean = NA_real_, max = NA_real_))
