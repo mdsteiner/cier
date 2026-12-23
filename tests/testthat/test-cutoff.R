@@ -1,0 +1,249 @@
+reference <- new.env()
+for (file in c("chord-biemann-2025", "kneedle-satopaa-2011")) {
+  sys.source(test_path("..", "reference", paste0("ref-", file, ".R")), reference)
+}
+
+# A cier_score object with given values: one argument per index.
+scored <- function(..., by = "person", n_items = 10L) {
+  values <- data.frame(...)
+  n <- nrow(values) / length(n_items)
+  units <- data.frame(person = rep(seq_len(n), length(n_items)))
+  if (by != "person") {
+    units[[by]] <- rep(seq_along(n_items), each = n)
+  }
+  reasons <- ifelse(is.na(as.matrix(values)), "a reason", NA)
+  new_cier_score(cbind(units, values), reasons, by, n_items)
+}
+find_quietly <- function(...) suppressMessages(cier_find_cutoff(...))
+flagged <- function(scores, rule) cier_flag(find_quietly(scores, list(r = rule)))$flags$r
+
+test_that("elbow and kneedle equal the oracles, position to share to quantile", {
+  samples <- with_local_seed(1, function() {
+    c(lapply(c(30, 101, 500), function(n) rexp(n)),
+      lapply(c(30, 101, 500), function(n) c(rnorm(n), rnorm(n %/% 10, 5))),
+      list(rnorm(200), runif(50), sqrt(runif(80)), rgeom(300, .4), c(rgeom(300, .4), rep(20, 40))))
+  })
+  for (x in samples) {
+    for (name in c("irv", "lazr")) { # low and high scores suspicious
+      sign <- if (name == "irv") -1 else 1
+      s <- do.call(scored, stats::setNames(list(sign * x), name))
+      for (rule in c("chord", "kneedle")) {
+        expected <- reference[[paste0("ref_", rule)]](round(x, 10))
+        cut <- if (rule == "chord") cut_elbow(name) else cut_kneedle(name)
+        k <- cier_find_cutoff(s, cut)
+        expect_equal(k$cutoffs$cutoff, sign * expected$cutoff, tolerance = 1e-9)
+        expect_equal(k$cutoffs$nominal, as.numeric(expected$share), tolerance = 1e-12)
+        expect_identical(cier_flag(k)$flags[[2]], round(x, 10) > expected$cutoff)
+      }
+    }
+  }
+})
+
+test_that("elbow by hand: ties at the knee are not flagged", {
+  # Sorted 10 2 1 1 1 0, line 10 8 6 4 2 0: farthest apart at position 2 of 6
+  k <- cier_find_cutoff(scored(lazr = c(1, 0, 2, 10, 1, 1)), cut_elbow("lazr"))
+  # quantile at 4/6: between the 4th (1) and the 5th (2) smallest, 1 + 1/3 * 1
+  expect_equal(k$cutoffs$cutoff, 4 / 3)
+  expect_equal(k$cutoffs$nominal, 1 / 3)
+  expect_identical(cier_flag(k)$flags$elbow, c(FALSE, FALSE, TRUE, TRUE, FALSE, FALSE))
+  # 3 of 10 share the top score and the knee lies among the tied scores below them
+  tied <- c(9, 9, 9, 1, 1, 1, 1, 1, 1, 0)
+  k <- cier_find_cutoff(scored(lazr = tied), cut_elbow("lazr"))
+  expect_equal(k$cutoffs$nominal, .4)
+  expect_equal(k$cutoffs$cutoff, 1)
+  expect_identical(cier_flag(k)$flags$elbow, tied > 1)
+})
+
+test_that("share: k = ceiling(share x n) of those with a score, ties flagged too", {
+  x <- c(NA, 1:19, NA)
+  expect_identical(which(flagged(scored(lazr = x), cut_share(.10, "lazr"))), 19:20)
+  expect_identical(which(flagged(scored(irv = x), cut_share(.10, "irv"))), 2:3)
+  expect_identical(which(flagged(scored(lazr = x), cut_share(.11, "lazr"))), 18:20)
+  # .07 * 100 > 7 in floating point
+  expect_identical(sum(flagged(scored(lazr = 1:100), cut_share(.07, "lazr"))), 7L)
+  # the most suspicious 5 % are 1 of 20, but 4 share its score
+  tied <- c(rep(9, 4), 1:8, 1:8)
+  f <- cier_flag(cier_find_cutoff(scored(longstring = tied), cut_share(index = "longstring")))
+  expect_identical(which(f$flags$share), 1:4)
+  expect_equal(f$rates[c("evaluated", "flagged", "nominal", "realised")],
+               data.frame(evaluated = 20, flagged = 4, nominal = .05, realised = .2))
+})
+
+test_that("share: at least one is flagged, and never everybody", {
+  expect_identical(which(flagged(scored(lazr = 1:9), cut_share(1e-13, "lazr"))), 9L)
+  # 2 of 20 wanted, but only one is above the lowest score
+  few <- scored(longstring = c(2, rep(1, 19)))
+  expect_identical(flagged(few, cut_share(.1, "longstring")), rep(NA, 20))
+  expect_identical(which(flagged(few, cut_share(.05, "longstring"))), 1L)
+  expect_identical(flagged(few, cut_share(.1)), rep(NA, 20))
+})
+
+test_that("the default share is .025 per composite and .05 for an index", {
+  s <- scored(lazr = 1:100, rpr = 1:100 / 100)
+  f <- cier_flag(cier_find_cutoff(s, list(two = cut_share(), one = cut_share(index = "rpr"))))
+  expect_identical(which(f$flags$two), c(1:3, 98:100))
+  expect_identical(which(f$flags$one), 1:5)
+})
+
+test_that("ties are not broken by floating-point noise", {
+  # .1 + .2 > .3 in floating point
+  noisy <- scored(lazr = c(.1 + .2, .3, .1, .2))
+  expect_identical(which(flagged(noisy, cut_share(.1, "lazr"))), 1:2)
+  # 1 and 3 have the same mean of z values, added up in a different order
+  z_ties <- scored(longstring = c(4, 5, 4, 5, 5, 4), irv = -c(4, 2, 5, 1, 4, 5),
+                   lazr = c(2, 2, 1, 5, 1, 4))
+  k <- cier_find_cutoff(z_ties, cut_share(.1))
+  expect_identical(sum(cier_flag(k)$flags$share), 2L)
+  # sorted 9 6 5 4 3 3 2 2, line 9 8 ... 2: positions 2 to 5 are equally far, the first counts
+  k <- cier_find_cutoff(scored(lazr = c(4, 6, 5, 2, 3, 2, 3, 9)), cut_elbow("lazr"))
+  expect_equal(k$cutoffs$nominal, 1 / 4)
+})
+
+test_that("composites by hand, with NA, and a flag from either one", {
+  s <- scored(longstring = c(2, 4, 6), irv = c(2, 1, 0), lazr = c(NA, .2, .4),
+              rpr = c(.9, .5, NA), person_total = c(.5, NA, NA))
+  k <- cier_find_cutoff(s, cut_share(.3))
+  half <- sqrt(.5)
+  expect_equal(k$values$invariability, c(-1, mean(c(0, 0, -half)), mean(c(1, 1, half))))
+  # one person_total cannot be standardised, so only rpr counts
+  expect_equal(k$values$inconsistency, c(-half, half, NA))
+  expect_equal(k$cutoffs$indices, c("longstring, irv, lazr", "rpr"))
+  expect_equal(unname(k$n_indices), cbind(c(2, 3, 3), c(1, 1, 0)))
+  expect_equal(k$cutoffs$cutoff, c(mean(c(1, 1, half)), half))
+  f <- cier_flag(k)
+  expect_identical(f$flags$share, c(FALSE, TRUE, TRUE))
+  expect_identical(unname(f$n_indices[, "share"]), c(3L, 4L, 3L))
+  expect_equal(f$rates$evaluated, c(3, 2, 3))
+  expect_equal(f$rates$flagged, c(1, 1, 2))
+  expect_equal(f$rates$realised, c(1 / 3, 1 / 2, 2 / 3))
+})
+
+test_that("conventions: limits included or not as in the sources, by hand", {
+  s <- scored(longstring = c(5, 4, 1, 1, 1, NA), irv = 1:6, rpr = c(1, .3, .29, 1, NA, NA),
+              person_total = c(1, 0, 1, -.01, NA, NA), time = c(9, 2, 9, 9, 1.99, NA))
+  f <- cier_flag(cier_find_cutoff(s, list(all = cut_convention(), one = cut_convention("each"))))
+  expect_identical(f$flags$all, c(TRUE, FALSE, TRUE, TRUE, TRUE, NA))
+  expect_identical(unname(f$n_indices[, "all"]), c(4L, 4L, 4L, 4L, 2L, 0L))
+  expect_identical(f$flags$one_longstring, c(TRUE, FALSE, FALSE, FALSE, FALSE, NA))
+  expect_identical(f$flags$one_rpr, c(FALSE, FALSE, TRUE, FALSE, NA, NA))
+  expect_identical(f$flags$one_person_total, c(FALSE, FALSE, FALSE, TRUE, NA, NA))
+  expect_identical(f$flags$one_time, c(FALSE, FALSE, FALSE, FALSE, TRUE, NA))
+  expect_equal(f$rates$flagged[f$rates$score == "any"], 4)
+  # half of an odd number of items
+  expect_identical(flagged(scored(longstring = c(5, 6), n_items = 11L), cut_convention()),
+                   c(FALSE, TRUE))
+})
+
+test_that("mean plus .4 SD is strict", {
+  x <- c(1, 2, 3, 4, 5) # mean 3, SD 1.58, cut-off 3.63
+  expect_identical(flagged(scored(longstring = x), cut_mean_sd()), x > 3.63)
+  expect_identical(flagged(scored(longstring = x), cut_mean_sd(0)), x > 3)
+})
+
+test_that("conventions and mean + k SD abstain on blocks, also next to other rules", {
+  s <- scored(longstring = c(3, 1, 2, 2), by = "scale", n_items = c(3L, 6L))
+  rules <- list(conv = cut_convention(), sd = cut_mean_sd(), share = cut_share(.2, "longstring"))
+  expect_message(k <- cier_find_cutoff(s, rules), class = "cier_message_cutoff")
+  f <- cier_flag(k)
+  expect_identical(f$flags$conv, rep(NA, 4))
+  expect_identical(f$flags$sd, rep(NA, 4))
+  expect_identical(f$flags$share, c(TRUE, FALSE, FALSE, FALSE))
+  expect_identical(unname(f$n_indices[, "conv"]), rep(0L, 4))
+  expect_identical(f$rates$realised[1:2], c(NA_real_, NA_real_))
+})
+
+test_that("blocks are pooled: longstring by block length, one mean and SD", {
+  s <- scored(longstring = c(3, 1, 2, 6, 3, 2), irv = c(0, 1, 2, 0, 1, 2), by = "third",
+              n_items = c(4L, 8L))
+  k <- cier_find_cutoff(s, list(a = cut_share(.3), b = cut_share(.3, "longstring")))
+  share <- c(3 / 4, 1 / 4, 2 / 4, 6 / 8, 3 / 8, 2 / 8)
+  expect_equal(k$values$longstring, share)
+  z <- function(x) (x - mean(x)) / sd(x)
+  expect_equal(k$values$invariability, (z(share) - z(c(0, 1, 2, 0, 1, 2))) / 2)
+  # k = 2 of 6 blocks
+  expect_identical(cier_flag(k)$flags$b, c(TRUE, FALSE, FALSE, TRUE, FALSE, FALSE))
+})
+
+test_that("all blocks of a full straightliner are flagged by the share", {
+  answers <- with_local_seed(4, function() matrix(sample(1:5, 60 * 23, TRUE), 60))
+  answers[7, ] <- 4L
+  scales <- rep(c("a", "b", "c"), c(5, 8, 10))
+  x <- suppressMessages(cier_prepare(answers, scales = scales, reverse = FALSE, order = "columns"))
+  for (by in c("scale", "third")) {
+    s <- cier_score(x, by = by, seed = 1)
+    expect_identical(s$n_items, if (by == "scale") c(5L, 8L, 10L) else c(8L, 8L, 7L))
+    f <- cier_flag(cier_find_cutoff(s, cut_share()))
+    expect_identical(f$flags$share[f$flags$person == 7], rep(TRUE, 3))
+  }
+})
+
+test_that("equal scores: share abstains, the others flag nobody; too few scores abstain", {
+  same <- scored(longstring = rep(4, 5))
+  expect_identical(flagged(same, cut_share(index = "longstring")), rep(NA, 5))
+  for (rule in list(cut_elbow("longstring"), cut_kneedle("longstring"), cut_mean_sd())) {
+    expect_identical(flagged(same, rule), rep(FALSE, 5))
+  }
+  expect_identical(flagged(scored(lazr = c(1, 2)), cut_elbow("lazr")), c(NA, NA))
+  expect_identical(flagged(scored(longstring = c(4, NA)), cut_mean_sd()), c(NA, NA))
+  expect_identical(flagged(scored(lazr = 1:3), cut_kneedle("lazr")), rep(NA, 3))
+  # a straight line has no bend
+  expect_identical(flagged(scored(lazr = 1:4), cut_kneedle("lazr")), rep(FALSE, 4))
+  expect_identical(flagged(scored(lazr = 1:50 / 50), cut_kneedle("lazr")), rep(FALSE, 50))
+  # an index without variance does not enter the composite
+  k <- cier_find_cutoff(scored(longstring = 1:9, irv = rep(.1, 9), rpr = rep(NA_real_, 9)),
+                        cut_share()) |> suppressMessages()
+  expect_identical(k$cutoffs$indices, c("longstring", "rpr"))
+  expect_identical(k$cutoffs$note, c(NA, "nobody has a score"))
+  expect_identical(cier_flag(k)$flags$share, 1:9 == 9)
+  # unless none has variance: then as for a single index
+  expect_identical(flagged(same, cut_share()), rep(NA, 5))
+  expect_identical(flagged(same, cut_elbow()), rep(FALSE, 5))
+  expect_identical(find_quietly(same, cut_share())$cutoffs$note,
+                   c("everybody would be flagged", "none of its indices is in `scores`"))
+})
+
+test_that("flags do not depend on the row", {
+  s <- with_local_seed(2, function() {
+    scored(longstring = rgeom(200, .3) + 1, irv = rgamma(200, 3), lazr = runif(200),
+           rpr = runif(200), person_total = replace(rnorm(200), 1:20, NA))
+  })
+  rows <- with_local_seed(3, function() sample(200))
+  shuffled <- s
+  shuffled$scores <- s$scores[rows, ]
+  shuffled$reasons <- s$reasons[rows, ]
+  rules <- list(cut_share(), cut_elbow(), cut_kneedle(), cut_convention(), cut_mean_sd())
+  flags <- function(s) cier_flag(cier_find_cutoff(s, rules))$flags
+  expect_identical(unname(as.list(flags(s)[rows, ])), unname(as.list(flags(shuffled))))
+})
+
+test_that("rules are named, and wrong input is an error", {
+  s <- scored(lazr = 1:5, rpr = 1:5 / 5)
+  k <- cier_find_cutoff(s, list(cut_share(), x = cut_elbow("each"), `{y}` = cut_convention()))
+  expect_identical(unique(k$cutoffs$rule), c("share", "x_lazr", "x_rpr", "{y}"))
+  expect_message(cier_find_cutoff(scored(rpr = c(NA, NA)), list(`{y}` = cut_convention())),
+                 "{y}, rpr", fixed = TRUE)
+  expect_error(cier_find_cutoff(s, list(cut_share(), cut_share(.1))), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s, list(person = cut_share())), class = "cier_error_input")
+  blocks <- scored(lazr = 1:4, by = "scale", n_items = c(2L, 2L))
+  expect_error(cier_find_cutoff(blocks, list(scale = cut_share())), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s, cut_share(index = "irv")), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s, cut_mean_sd()), class = "cier_error_input")
+  expect_error(cier_find_cutoff(scored(time = 1:3), cut_share()), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s, .05), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s$scores, cut_share()), class = "cier_error_input")
+  expect_error(cier_flag(s), class = "cier_error_input")
+  expect_error(cut_share(5), class = "cier_error_input")
+  expect_error(cut_elbow("evenodd"), class = "cier_error_input")
+  expect_error(cut_convention("irv"), class = "cier_error_input")
+  expect_error(cut_mean_sd("a"), class = "cier_error_input")
+})
+
+test_that("print() shows cut-offs and rates", {
+  s <- scored(longstring = 1:20, irv = 20:1, rpr = c(1:19, NA) / 20)
+  k <- cier_find_cutoff(s, list(share = cut_share(), low = cut_share(index = "irv")))
+  expect_output(print(k), "low +irv +<= 1.000 +5.0%")
+  expect_output(print(k), "inconsistency: mean z value of rpr")
+  expect_output(print(cier_flag(k)), "share +any +20 +2 +10.0%")
+  expect_output(print(cut_share()), "share on composites")
+  expect_output(print(cut_mean_sd(.5)), "mean_sd 0.5 on longstring")
+})

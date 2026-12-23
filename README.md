@@ -14,11 +14,11 @@ coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.cod
 
 `cier` screens survey data for careless and insufficient effort
 responding (C/IER) with indices computed from the response patterns and
-response times.
+response times, cut-offs for these indices, and flags.
 
-The package is in development. It shows which indices the data allow and
-computes them per person, scale or third of the questionnaire; it does
-not set cut-offs.
+The package is in development. It shows which indices the data allow,
+computes them per person, scale or third of the questionnaire, and flags
+the scores beyond the cut-offs of the rules you choose.
 
 ## Installation
 
@@ -39,20 +39,20 @@ x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
 #>   v_BFI_NEU (8), v_BFI_OP (10). Set `scales` if this is wrong.
 #> ℹ 15 items will be reverse-scored. `responses` must be the raw answers, not yet
 #>   reverse-scored.
-cier_score(x, seed = 1)
-#> <cier_score> 394 persons
-#>              suspicious scored   min median   max
-#> longstring         high    394  1.00   4.00 44.00
-#> irv                 low    394  0.00   1.08  1.97
-#> lazr               high    394  0.26   0.39  1.00
-#> rpr                 low    377 -1.00   0.82  1.00
-#> person_total        low    377 -0.52   0.42  0.87
+s <- cier_score(x, seed = 1)
+k <- cier_find_cutoff(s, list(share = cut_share(), convention = cut_convention()))
+cier_flag(k)
+#> <cier_flags> 394 persons
+#>        rule         score evaluated flagged nominal realised
+#>       share invariability       394      18    2.5%     4.6%
+#>       share inconsistency       377      10    2.5%     2.7%
+#>       share           any       394      28             7.1%
+#>  convention    longstring       394      25             6.3%
+#>  convention           rpr       377      86            22.8%
+#>  convention  person_total       377      40            10.6%
+#>  convention           any       394     121            30.7%
 #> 
-#> Not scored
-#>   rpr: zero variance (17)
-#>   person_total: zero variance (17)
-#> 
-#> Scores are in $scores, reasons for missing scores in $reasons.
+#> Flags are in $flags; NA means not evaluated, not inconspicuous.
 ```
 
 ## Licence

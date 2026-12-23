@@ -1,0 +1,207 @@
+#' Find the cut-offs of one or more rules
+#'
+#' Applies rules such as [cut_share()] to the scores and returns the cut-offs. Nobody is flagged
+#' yet; that is what [cier_flag()] does.
+#'
+#' @param scores Object from [cier_score()].
+#' @param rules A rule (see [cut_rules]) or a named list of rules, to compare them.
+#'
+#' @details
+#' Scores per scale or third are cut together: all person x block scores form one pool, in which
+#' the composites are standardised and the cut-off is found. `longstring` is then divided by the
+#' number of items in the block, so that blocks of different length can be compared.
+#'
+#' A composite uses the indices that were scored for a person. An index with the same value for
+#' everybody is left out, unless this holds for all indices of the composite.
+#'
+#' @return An object of class `cier_cutoffs`, a list with
+#'   * `cutoffs`: data frame with one row per rule and score. `indices` are the indices behind
+#'     the score, `compare` and `cutoff` say which values are flagged, `nominal` is the share
+#'     the rule aims at. A `cutoff` that is infinite flags nobody, one that is `NA` could not be
+#'     found; `note` says why.
+#'   * `values`: data frame with the values that are compared with the cut-offs, including the
+#'     composites.
+#'   * `n_indices`: matrix with the number of indices behind each value.
+#'   * `by`: as in [cier_score()].
+#' @export
+#' @examples
+#' bfi <- bfi_careless[, 1:44]
+#' reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
+#' x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+#' s <- cier_score(x, seed = 1)
+#' cier_find_cutoff(s, cut_share())
+#'
+#' # Several rules at once
+#' k <- cier_find_cutoff(s, list(share = cut_share(.025), convention = cut_convention(),
+#'                               long = cut_share(.05, index = "longstring")))
+#' k
+#' cier_flag(k)
+cier_find_cutoff <- function(scores, rules) {
+  call <- rlang::current_env()
+  if (!inherits(scores, "cier_score")) {
+    cier_abort("cier_error_input", "{.arg scores} must come from {.fn cier_score}.",
+               data = list(arg = "scores"), call = call)
+  }
+  rules <- check_rules(rules, scores, call)
+  cuttable <- cuttable_values(scores)
+  rows <- lapply(names(rules), function(name) {
+    do.call(rbind, lapply(rules[[name]]$scores, function(score) {
+      cbind(rule = name, find_one(rules[[name]], score, cuttable, scores))
+    }))
+  })
+  cutoffs <- do.call(rbind, rows)
+
+  without <- cutoffs[is.na(cutoffs$cutoff), ]
+  if (nrow(without) > 0L) {
+    why <- paste0(without$rule, ", ", without$score, ": ", without$note)
+    # Not pasted into the message, because cli would evaluate braces in the names of rules.
+    bullets <- stats::setNames(sprintf("{why[%d]}", seq_along(why)), rep("x", length(why)))
+    cier_inform("cier_message_cutoff", c("Not evaluated per {scores$by}:", bullets),
+                data = list(cutoffs = without))
+  }
+  used <- unique(cutoffs$score)
+  units <- scores$scores[setdiff(names(scores$scores), colnames(scores$reasons))]
+  structure(list(cutoffs = cutoffs, values = cbind(units, cuttable$value[, used, drop = FALSE]),
+                 n_indices = cuttable$n_indices[, used, drop = FALSE], by = scores$by),
+            class = "cier_cutoffs")
+}
+
+# The indices of the two composites. Time is in neither: it says how fast, not how.
+composites <- list(invariability = c("longstring", "irv", "lazr"),
+                   inconsistency = c("rpr", "person_total"))
+
+# Everything a rule can cut, one column per index and composite. Rounded, because floating-point
+# noise would otherwise break ties.
+cuttable_values <- function(scores) {
+  index <- colnames(scores$reasons)
+  value <- as.matrix(scores$scores[index])
+  if (scores$by != "person" && "longstring" %in% index) {
+    per_block <- nrow(value) / length(scores$n_items)
+    value[, "longstring"] <- value[, "longstring"] / rep(scores$n_items, each = per_block)
+  }
+  value <- round(value, 10L)
+  n_indices <- 1L * !is.na(value)
+  sign <- stats::setNames(ifelse(index_table$suspicious == "high", 1, -1), index_table$index)
+  indices <- stats::setNames(index, index)
+  for (name in names(composites)) {
+    used <- intersect(composites[[name]], index)
+    varies <- vapply(used, function(i) !is_constant(value[!is.na(value[, i]), i]), logical(1L))
+    if (any(varies)) {
+      used <- used[varies]
+      z <- sweep(scale(value[, used, drop = FALSE]), 2L, sign[used], `*`)
+    } else {
+      z <- 0 * value[, used, drop = FALSE]
+    }
+    mean_z <- round(rowMeans(z, na.rm = TRUE), 10L)
+    value <- cbind(value, replace(mean_z, is.nan(mean_z), NA))
+    n_indices <- cbind(n_indices, rowSums(!is.na(z)))
+    colnames(value)[ncol(value)] <- colnames(n_indices)[ncol(value)] <- name
+    indices[name] <- paste(used, collapse = ", ")
+    sign[name] <- 1
+  }
+  list(value = value, n_indices = n_indices, indices = indices, sign = sign)
+}
+
+find_one <- function(rule, score, cuttable, scores) {
+  sign <- cuttable$sign[[score]]
+  x <- sign * cuttable$value[, score]
+  x <- x[!is.na(x)]
+  cut <- if (length(x) == 0L) {
+    cut_at(NA_real_, note = if (cuttable$indices[[score]] == "") {
+      "none of its indices is in `scores`"
+    } else {
+      "nobody has a score"
+    })
+  } else {
+    rule$find(x, score, scores)
+  }
+  data.frame(score = score, indices = cuttable$indices[[score]],
+             compare = paste0(if (sign == 1) ">" else "<", if (cut$inclusive) "="),
+             cutoff = 0 + sign * cut$cutoff, nominal = cut$nominal, note = cut$note)
+}
+
+# A named list of rules, each with the `scores` it looks at. "each" becomes one rule per index.
+check_rules <- function(rules, scores, call) {
+  if (inherits(rules, "cier_cut")) {
+    rules <- list(rules)
+  }
+  if (!is.list(rules) || length(rules) == 0L || !all(vapply(rules, inherits, NA, "cier_cut"))) {
+    cier_abort("cier_error_input", "{.arg rules} must be a rule such as {.code cut_share()}, or \\
+               a list of rules.", data = list(arg = "rules"), call = call)
+  }
+  given <- rlang::names2(rules)
+  names(rules) <- ifelse(given == "", vapply(rules, `[[`, "", "name"), given)
+  expanded <- list()
+  for (name in names(rules)) {
+    expanded <- c(expanded, expand_rule(rules[[name]], name, colnames(scores$reasons), call))
+  }
+  columns <- c("person", if (scores$by != "person") scores$by, names(expanded))
+  if (anyDuplicated(columns) > 0L) {
+    twice <- unique(columns[duplicated(columns)])
+    cier_abort("cier_error_input", c(
+      "Every rule needs its own name, and not that of a column.",
+      x = "Used twice: {.val {twice}}.",
+      i = "Name them, e.g. {.code list(strict = cut_share(.01), loose = cut_share(.05))}."
+    ), data = list(arg = "rules", names = twice), call = call)
+  }
+  expanded
+}
+
+expand_rule <- function(rule, name, scored, call) {
+  each <- identical(rule$index, "each")
+  can_cut <- if (rule$name == "convention") intersect(names(conventions), scored) else scored
+  wanted <- if (each || is.null(rule$index)) {
+    can_cut
+  } else if (rule$index == "composites") {
+    if (any(unlist(composites) %in% scored)) names(composites)
+  } else {
+    intersect(rule$index, scored)
+  }
+  if (length(wanted) == 0L) {
+    needed <- if (rule$name == "convention" && (each || is.null(rule$index))) {
+      names(conventions)
+    } else if (rule$index == "composites") {
+      unlist(composites)
+    } else {
+      rule$index
+    }
+    cier_abort("cier_error_input", c(
+      "The rule {.val {name}} needs {.or {.val {needed}}}, but {.arg scores} has only \\
+       {.val {scored}}.",
+      i = "Add the index in {.fn cier_score}. If it is missing there, printing the object from \\
+           {.fn cier_prepare} shows why."
+    ), data = list(arg = "rules", rule = name), call = call)
+  }
+  if (!each) {
+    rule$scores <- wanted
+    return(stats::setNames(list(rule), name))
+  }
+  stats::setNames(lapply(wanted, function(i) replace(rule, "scores", i)),
+                  paste(name, wanted, sep = "_"))
+}
+
+#' @export
+print.cier_cutoffs <- function(x, ...) {
+  cat("<cier_cutoffs> per ", x$by, "\n", sep = "")
+  shown <- x$cutoffs
+  flagged_if <- paste(shown$compare, format_each(shown$cutoff, 3L))
+  flagged_if[is.na(shown$cutoff)] <- "not evaluated"
+  flagged_if[is.infinite(shown$cutoff)] <- "nobody"
+  print(data.frame(rule = shown$rule, score = shown$score, flagged_if = flagged_if,
+                   nominal = format_percent(shown$nominal)), row.names = FALSE, right = FALSE)
+  noted <- shown[!is.na(shown$note), ]
+  if (nrow(noted) > 0L) {
+    cat("", paste0(noted$rule, ", ", noted$score, ": ", noted$note), sep = "\n")
+  }
+  composite <- unique(shown[shown$score %in% names(composites), c("score", "indices")])
+  composite <- composite[composite$indices != "", ]
+  if (nrow(composite) > 0L) {
+    cat("", paste0(composite$score, ": mean z value of ", composite$indices), sep = "\n")
+  }
+  cat("\nUse cier_flag() to apply the cut-offs.\n")
+  invisible(x)
+}
+
+format_each <- function(x, digits) formatC(x, digits = digits, format = "f")
+
+format_percent <- function(x) ifelse(is.na(x), "", paste0(format_each(100 * x, 1L), "%"))

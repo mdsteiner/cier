@@ -22,10 +22,12 @@ knitr::opts_chunk$set(
 <!-- badges: end -->
 
 `cier` screens survey data for careless and insufficient effort responding (C/IER) with
-indices computed from the response patterns and response times.
+indices computed from the response patterns and response times, cut-offs for these indices, and
+flags.
 
-The package is in development. It shows which indices the data allow and computes them per
-person, scale or third of the questionnaire; it does not set cut-offs.
+The package is in development. It shows which indices the data allow, computes them per person,
+scale or third of the questionnaire, and flags the scores beyond the cut-offs of the rules you
+choose.
 
 ## Installation
 
@@ -42,7 +44,9 @@ bfi <- bfi_careless[, 1:44]
 # v_BFI_OP9_R is not reverse-keyed, despite its name (see ?bfi_careless)
 reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
 x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
-cier_score(x, seed = 1)
+s <- cier_score(x, seed = 1)
+k <- cier_find_cutoff(s, list(share = cut_share(), convention = cut_convention()))
+cier_flag(k)
 ```
 
 ## Licence

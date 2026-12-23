@@ -7,7 +7,9 @@ Authors@R:
 Description: Screens survey data for careless and insufficient effort
     responding ('C/IER') with indices computed from the response patterns and
     response times, per person, scale or third of the questionnaire. Shows
-    which indices the data allow and why others cannot be computed.
+    which indices the data allow and why others cannot be computed. Finds
+    cut-offs by published conventions or relative to the sample, for single
+    indices or combinations of them, and flags the scores beyond.
 License: MIT + file LICENSE
 URL: https://github.com/mdsteiner/cier
 BugReports: https://github.com/mdsteiner/cier/issues

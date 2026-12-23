@@ -49,6 +49,7 @@
 #'   * `reasons`: character matrix with the same rows and one column per index that says why a
 #'     score is `NA`.
 #'   * `by`: as above.
+#'   * `n_items`: number of items per block (all items for `by = "person"`).
 #' @references \bibshow{*}
 #' @export
 #' @examples
@@ -98,11 +99,13 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
       }
     }
   }
-  new_cier_score(cbind(units, scores), do.call(cbind, reasons), by)
+  new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
+                 n_items = tabulate(blocks$block[1L, ], length(blocks$labels)))
 }
 
-new_cier_score <- function(scores, reasons, by) {
-  structure(list(scores = scores, reasons = reasons, by = by), class = "cier_score")
+new_cier_score <- function(scores, reasons, by, n_items) {
+  structure(list(scores = scores, reasons = reasons, by = by, n_items = n_items),
+            class = "cier_score")
 }
 
 # The indices to return. One that was asked for and cannot be computed stays, as NA.
