@@ -27,7 +27,7 @@
 #'   * `n_indices`: matrix with the number of indices behind each value.
 #'   * `flagged_at_cutoff`: for each [cut_bootstrap()] rule on scales or thirds, whether values
 #'     exactly at the cut-off are flagged as well, drawn at random per person.
-#'   * `by`: as in [cier_score()].
+#'   * `by`, `x`: as in [cier_score()].
 #' @export
 #' @examples
 #' bfi <- bfi_careless[, 1:44]
@@ -87,7 +87,7 @@ cier_find_cutoff <- function(scores, rules, seed = NULL) {
                  n_indices = n_indices[, used, drop = FALSE],
                  flagged_at_cutoff = Filter(Negate(is.null), lapply(found, `[[`,
                                                                     "flagged_at_cutoff")),
-                 by = scores$by), class = "cier_cutoffs")
+                 by = scores$by, x = scores$x), class = "cier_cutoffs")
 }
 
 # The indices of the two composites. Time is in neither: it says how fast, not how.

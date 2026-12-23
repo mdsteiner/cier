@@ -10,7 +10,9 @@ Description: Screens survey data for careless and insufficient effort
     which indices the data allow and why others cannot be computed. Finds
     cut-offs by published conventions, relative to the sample, or from
     simulated careful persons (parametric bootstrap), for single indices or
-    combinations of them, and flags the scores beyond.
+    combinations of them, and flags the scores beyond. Removes flagged persons
+    or parts of their answers and compares the results with those from all data
+    and after random removal.
 License: MIT + file LICENSE
 URL: https://github.com/mdsteiner/cier
 BugReports: https://github.com/mdsteiner/cier/issues

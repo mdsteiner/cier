@@ -21,7 +21,7 @@ share the rule aimed at (\code{nominal}) and the share it flagged (\code{realise
 evaluated). For rules with several scores, the row \code{any} counts who is flagged by at
 least one. \code{alpha} is the share of careful persons that \code{\link[=cut_bootstrap]{cut_bootstrap()}} accepts to flag;
 for scales and thirds, it refers to persons with any flagged block, not to blocks.
-\item \code{by}: as in \code{\link[=cier_score]{cier_score()}}.
+\item \code{by}, \code{x}: as in \code{\link[=cier_score]{cier_score()}}.
 }
 }
 \description{
@@ -40,4 +40,7 @@ k <- cier_find_cutoff(s, list(share = cut_share(.025), convention = cut_conventi
                               long = cut_share(.05, index = "longstring")))
 k
 cier_flag(k)
+}
+\seealso{
+\code{\link[=cier_act]{cier_act()}} to remove what was flagged.
 }

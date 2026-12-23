@@ -1,0 +1,147 @@
+#' Remove what was flagged
+#'
+#' `cier_act()` excludes the flagged persons, or sets the flagged scales or thirds to `NA`.
+#' `cier_random()` removes as many persons or blocks at random, as a comparison: what changes
+#' then as well is due to the smaller sample, not to the choice of persons.
+#'
+#' @param flags Object from [cier_flag()].
+#' @param action `"exclude"` removes whole persons and needs flags per person. `"partial"` sets
+#'   the answers in flagged blocks to `NA` and needs flags per scale or third.
+#' @param rule Name of the rule to act on. Can be left out if there is only one.
+#' @param x Object from `cier_act()`.
+#' @param seed Whole number that makes the draw reproducible. With the same seed and data, a rule
+#'   that removes fewer persons removes a part of those that a stricter rule removes. By default,
+#'   R's current random numbers are used.
+#'
+#' @details
+#' Nothing is removed where the flag is `NA`; printing the object shows how often this was so.
+#'
+#' `cier_random()` neither draws nor counts persons or blocks without any answer, because removing
+#' them changes nothing. If some of them were flagged, it removes fewer than `cier_act()`.
+#'
+#' @return An object of class `cier_action`, a list with
+#'   * `data`: data frame with the remaining raw answers. The row names are the rows in the
+#'     original data.
+#'   * `mask`: person x item matrix, `TRUE` for all items of a removed person or block.
+#'   * `kept`: for each person in the original data, whether the row is still in `data`. Use it
+#'     to select the same persons in your complete data set. All are kept with `"partial"`.
+#'   * `removed`: the same as the flags, but `FALSE` where they are `NA`.
+#'   * `action`, `rule`, `by`, `not_evaluated` (number of flags that are `NA`), and `x`, the
+#'     object from [cier_prepare()].
+#' @seealso [cier_sensitivity()] shows what the action changes.
+#' @export
+#' @examples
+#' bfi <- bfi_careless[, 1:44]
+#' reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
+#' x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+#' f <- cier_flag(cier_find_cutoff(cier_score(x, seed = 1), cut_share()))
+#' d <- cier_act(f)
+#' d
+#' # The same persons in the complete data set
+#' cleaned <- bfi_careless[d$kept, ]
+#' cier_random(d, seed = 1)
+#'
+#' # Only the flagged scales of a person
+#' f <- cier_flag(cier_find_cutoff(cier_score(x, by = "scale"), cut_share()))
+#' cier_act(f, "partial")
+cier_act <- function(flags, action = c("exclude", "partial"), rule = NULL) {
+  call <- rlang::current_env()
+  if (!inherits(flags, "cier_flags")) {
+    cier_abort("cier_error_input", "{.arg flags} must come from {.fn cier_flag}.",
+               data = list(arg = "flags"), call = call)
+  }
+  action <- rlang::arg_match(action)
+  rules <- colnames(flags$n_indices)
+  if (is.null(rule) && length(rules) == 1L) {
+    rule <- rules
+  }
+  if (!rlang::is_string(rule) || !rule %in% rules) {
+    cier_abort("cier_error_input", "{.arg rule} must be one of {.or {.val {rules}}}.",
+               data = list(arg = "rule"), call = call)
+  }
+  if ((action == "exclude") != (flags$by == "person")) {
+    cier_abort("cier_error_input", c(
+      "{.code action = \"{action}\"} does not go with flags per {flags$by}.",
+      i = if (action == "exclude") {
+        "Use {.code action = \"partial\"}, or start with {.code cier_score(by = \"person\")}."
+      } else {
+        "Use {.code action = \"exclude\"}, or start with {.code cier_score(by = \"scale\")} or \\
+         {.code \"third\"}."
+      }
+    ), data = list(arg = "action"), call = call)
+  }
+  # By person and block, because users may have sorted or filtered the flags.
+  flag <- flags$flags[[rule]]
+  labels <- item_blocks(flags$x, flags$by)$labels
+  n <- nrow(flags$x$responses)
+  block <- if (flags$by == "person") 1L else match(flags$flags[[flags$by]], labels)
+  flagged <- (flags$flags$person + (block - 1L) * n)[flag %in% TRUE]
+  new_cier_action(flags$x, flags$by, action, rule,
+                  removed = seq_len(n * length(labels)) %in% flagged,
+                  not_evaluated = sum(is.na(flag)))
+}
+
+#' @rdname cier_act
+#' @export
+cier_random <- function(x, seed = NULL) {
+  call <- rlang::current_env()
+  if (!inherits(x, "cier_action")) {
+    cier_abort("cier_error_input", "{.arg x} must come from {.fn cier_act}.",
+               data = list(arg = "x"), call = call)
+  }
+  check_seed(seed, call)
+  units <- answered_units(x$x, x$by)
+  drawn <- with_local_seed(seed, function() removal_orders(units, 1L))
+  removed <- seq_along(x$removed) %in% drawn[seq_len(sum(x$removed[units])), 1L]
+  new_cier_action(x$x, x$by, x$action, paste("random, as many as", x$rule), removed)
+}
+
+# removed: one value per person x block, in the order of the scores.
+new_cier_action <- function(x, by, action, rule, removed, not_evaluated = 0L) {
+  mask <- array(unit_of_answer(x, by) %in% which(removed), dim(x$responses),
+                dimnames(x$responses))
+  kept <- if (action == "exclude") !removed else rep(TRUE, nrow(mask))
+  data <- as.data.frame(replace(x$responses, mask, NA))[kept, , drop = FALSE]
+  structure(list(data = data, mask = mask, kept = kept, removed = removed, action = action,
+                 rule = rule, by = by, not_evaluated = not_evaluated, x = x),
+            class = "cier_action")
+}
+
+# For each answer the row of the scores it belongs to. NA in thirds of persons without an order.
+unit_of_answer <- function(x, by) {
+  n <- nrow(x$responses)
+  blocks <- item_blocks(x, by)
+  block <- blocks$block[rep_len(seq_len(nrow(blocks$block)), n), , drop = FALSE]
+  if (by == "third") {
+    block[blocks$no_order, ] <- NA
+  }
+  row(block) + (block - 1L) * n
+}
+
+answered_units <- function(x, by) {
+  sort(unique(unit_of_answer(x, by)[!is.na(x$responses)]))
+}
+
+# One random order of the units per draw. Every rule removes the first ones, as many as it
+# flagged, so that rules are compared on the same draws.
+removal_orders <- function(units, draws) {
+  matrix(units[replicate(draws, sample.int(length(units)))], ncol = draws)
+}
+
+#' @export
+print.cier_action <- function(x, ...) {
+  units <- if (x$by == "person") "persons" else paste0("person x ", x$by, " blocks")
+  cat("<cier_action> ", x$action, ", rule: ", x$rule, "\n", sep = "")
+  cat("  ", sum(x$removed), " of ", length(x$removed), " ", units,
+      if (x$action == "exclude") " excluded" else " set to NA", "\n", sep = "")
+  if (x$not_evaluated > 0L) {
+    cat("  ", x$not_evaluated, " ", units, " not evaluated and kept\n", sep = "")
+  }
+  if (x$action == "partial") {
+    emptied <- rowSums(!is.na(x$data)) == 0L & rowSums(!is.na(x$x$responses)) > 0L
+    cat("  ", sum(rowSums(x$mask) > 0L), " persons affected, ", sum(emptied),
+        " of them without any answer left\n", sep = "")
+  }
+  cat("\nThe remaining answers are in $data; $kept selects the same persons in your data.\n")
+  invisible(x)
+}

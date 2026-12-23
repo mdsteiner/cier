@@ -14,7 +14,8 @@ coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.cod
 
 `cier` screens survey data for careless and insufficient effort
 responding (C/IER) with indices computed from the response patterns and
-response times, cut-offs for these indices, and flags.
+response times, cut-offs for these indices, and flags, and shows what
+changes when the flagged answers are removed.
 
 The package is in development. It shows which indices the data allow,
 computes them per person, scale or third of the questionnaire, and flags
@@ -41,7 +42,8 @@ x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
 #>   reverse-scored.
 s <- cier_score(x, seed = 1)
 k <- cier_find_cutoff(s, list(share = cut_share(), convention = cut_convention()))
-cier_flag(k)
+f <- cier_flag(k)
+f
 #> <cier_flags> 394 persons
 #>        rule         score evaluated flagged nominal realised
 #>       share invariability       394      18    2.5%     4.6%
@@ -53,6 +55,30 @@ cier_flag(k)
 #>  convention           any       394     121            30.7%
 #> 
 #> Flags are in $flags; NA means not evaluated, not inconspicuous.
+d <- cier_act(f, rule = "share")
+d
+#> <cier_action> exclude, rule: share
+#>   28 of 394 persons excluded
+#> 
+#> The remaining answers are in $data; $kept selects the same persons in your data.
+cier_sensitivity(d, statistic = c("mean", "alpha"), seed = 1)
+#> <cier_sensitivity>
+#> 
+#> share: 28 of 394 persons excluded
+#>  statistic        of all_data cleaned difference random_95 rank
+#>       mean  v_BFI_EX    2.986   2.980     -0.006     0.021  574
+#>       mean  v_BFI_AG    3.586   3.631      0.044     0.019    1
+#>       mean v_BFI_CON    3.646   3.699      0.052     0.020    1
+#>       mean v_BFI_NEU    2.881   2.871     -0.010     0.022  374
+#>       mean  v_BFI_OP    3.484   3.520      0.036     0.017    1
+#>      alpha  v_BFI_EX    0.817   0.827      0.010     0.009   45
+#>      alpha  v_BFI_AG    0.828   0.829      0.002     0.007  690
+#>      alpha v_BFI_CON    0.844   0.845      0.001     0.006  843
+#>      alpha v_BFI_NEU    0.850   0.859      0.009     0.007   20
+#>      alpha  v_BFI_OP    0.784   0.781     -0.003     0.009  543
+#> 
+#> rank: place of the difference among 999 random removals of as many persons (1 = largest
+#> of 1000). A small rank says that the result changed more than by chance, not that it improved.
 ```
 
 ## Licence

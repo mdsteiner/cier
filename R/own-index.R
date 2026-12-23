@@ -65,11 +65,7 @@ split_index <- function(index, call) {
 }
 
 score_own <- function(own, x, blocks) {
-  answers <- x$responses
-  if (own$keyed) {
-    key <- keying(x)
-    answers <- sweep(sweep(answers, 2L, key$sign, `*`), 2L, key$shift, `+`)
-  }
+  answers <- if (own$keyed) keyed_answers(x) else x$responses
   value <- vapply(seq_along(blocks$labels), function(b) {
     in_block <- answers[, blocks$block[1L, ] == b, drop = FALSE]
     out <- own$fun(in_block)

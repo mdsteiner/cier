@@ -28,6 +28,7 @@ score is \code{NA}.
 \item \code{by}: as above.
 \item \code{n_items}: number of items per block (all items for \code{by = "person"}).
 \item \code{suspicious}: for each index, whether \code{"high"} or \code{"low"} scores are suspicious.
+\item \code{x}: the object from \code{\link[=cier_prepare]{cier_prepare()}}.
 }
 }
 \description{

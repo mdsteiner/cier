@@ -27,7 +27,7 @@ composites and the z values of \code{\link[=cut_bootstrap]{cut_bootstrap()}}.
 \item \code{n_indices}: matrix with the number of indices behind each value.
 \item \code{flagged_at_cutoff}: for each \code{\link[=cut_bootstrap]{cut_bootstrap()}} rule on scales or thirds, whether values
 exactly at the cut-off are flagged as well, drawn at random per person.
-\item \code{by}: as in \code{\link[=cier_score]{cier_score()}}.
+\item \code{by}, \code{x}: as in \code{\link[=cier_score]{cier_score()}}.
 }
 }
 \description{

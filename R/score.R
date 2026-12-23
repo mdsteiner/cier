@@ -52,6 +52,7 @@
 #'   * `by`: as above.
 #'   * `n_items`: number of items per block (all items for `by = "person"`).
 #'   * `suspicious`: for each index, whether `"high"` or `"low"` scores are suspicious.
+#'   * `x`: the object from [cier_prepare()].
 #' @references \bibshow{*}
 #' @export
 #' @examples
@@ -110,13 +111,13 @@ compute_scores <- function(x, index, by, seed, own,
   }
   new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
                  n_items = tabulate(blocks$block[1L, ], length(blocks$labels)),
-                 suspicious = suspicious_ends(own)[index])
+                 suspicious = suspicious_ends(own)[index], x = x)
 }
 
 new_cier_score <- function(scores, reasons, by, n_items,
-                           suspicious = suspicious_ends()[colnames(reasons)]) {
+                           suspicious = suspicious_ends()[colnames(reasons)], x = NULL) {
   structure(list(scores = scores, reasons = reasons, by = by, n_items = n_items,
-                 suspicious = suspicious), class = "cier_score")
+                 suspicious = suspicious, x = x), class = "cier_score")
 }
 
 check_data <- function(x, call) {
@@ -187,6 +188,11 @@ keying <- function(x) {
     return(list(shift = numeric(ncol(x$responses)), sign = rep(1, ncol(x$responses))))
   }
   list(shift = ifelse(x$reverse, rowSums(x$range), 0), sign = ifelse(x$reverse, -1, 1))
+}
+
+keyed_answers <- function(x) {
+  key <- keying(x)
+  sweep(sweep(x$responses, 2L, key$sign, `*`), 2L, key$shift, `+`)
 }
 
 score_patterns <- function(x, blocks) {

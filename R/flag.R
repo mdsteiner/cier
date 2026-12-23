@@ -15,7 +15,8 @@
 #'     evaluated). For rules with several scores, the row `any` counts who is flagged by at
 #'     least one. `alpha` is the share of careful persons that [cut_bootstrap()] accepts to flag;
 #'     for scales and thirds, it refers to persons with any flagged block, not to blocks.
-#'   * `by`: as in [cier_score()].
+#'   * `by`, `x`: as in [cier_score()].
+#' @seealso [cier_act()] to remove what was flagged.
 #' @export
 #' @inherit cier_find_cutoff examples
 cier_flag <- function(cutoffs) {
@@ -62,8 +63,8 @@ cier_flag <- function(cutoffs) {
     )
   }
   rates <- do.call(rbind, unname(rates))
-  structure(list(flags = flags, n_indices = n_indices, rates = rates, by = cutoffs$by),
-            class = "cier_flags")
+  structure(list(flags = flags, n_indices = n_indices, rates = rates, by = cutoffs$by,
+                 x = cutoffs$x), class = "cier_flags")
 }
 
 #' @export
