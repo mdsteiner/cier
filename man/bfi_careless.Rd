@@ -3,49 +3,32 @@
 \docType{data}
 \name{bfi_careless}
 \alias{bfi_careless}
-\title{Big-Five responses with independent careless-responding labels}
+\title{Big Five responses with two attention checks}
 \format{
-A data frame with 394 rows and 46 columns. The first 44 columns are
-the BFI-44 items, named \verb{v_BFI_<scale><n>} where \verb{<scale>} is one of the Big
-Five scales (\code{EX}, \code{AG}, \code{CON}, \code{NEU}, \code{OP}) and a trailing \verb{_R} marks a
-reverse-keyed item; each is an integer 1–5 (5-point Likert). The last two
-columns are independent attention checks: \code{v_Bogus_Item} (integer 1–5, a
-bogus item with an obvious correct response) and \code{v_IRI} (integer 0–7, an
-instructed-response item directing the respondent to a specific option). A
-deviation on either attention check flags inattentive responding.
+A data frame with 394 rows and 46 columns:
+\itemize{
+\item \verb{v_BFI_<scale><number>}: 44 items (1 to 5) of the scales \code{EX}, \code{AG}, \code{CON}, \code{NEU} and
+\code{OP}. The ending \verb{_R} marks reverse-keyed items.
+\item \code{v_Bogus_Item}: bogus item (1 to 5) with an obviously correct answer.
+\item \code{v_IRI}: instructed-response item (0 to 7).
+}
 }
 \source{
-Brühlmann, F., Petralito, S., Aeschbach, L. F., & Opwis, K. (2020).
-Open data on the OSF project \url{https://osf.io/9vjur/}.
+\url{https://osf.io/9vjur/}, licence CC BY 4.0.
 }
 \usage{
 bfi_careless
 }
 \description{
-A trimmed copy of the Brühlmann et al. (2020) data-quality dataset: 394 crowdsourced
-respondents who completed the 44-item Big Five Inventory (BFI-44) plus two
-independent attention checks. The independent labels let index scores be compared
-against a careless signal the indices did not produce.
+Answers of 394 crowdsourced respondents to the 44 items of the Big Five Inventory, with two
+attention checks, from \bibcitet{bruhlmann2020}. A trimmed copy; no value was changed.
 }
 \details{
-Bundled under CC BY 4.0 (see the package \code{LICENSE.note}). Only the 44 BFI items and the
-two careless indicators are retained; no value was altered.
-
-Keying caveat: the authors' analysis script applies an extra transformation to one
-openness item after the usual \verb{_R} reverse-coding (\code{v_BFI_OP9_R <- 8 - v_BFI_OP9_R},
-"wrong item"). The bundled responses are as-is, so name-based reverse-keying
-(\code{reverse_keyed = grepl("_R$", ...)}) follows the item names rather than the authors'
-corrected analysis, and the consistency indices differ from their published counts by
-that one item.
-}
-\examples{
-# The 44 BFI items are the first 44 columns; the last two are the labels.
-str(bfi_careless[, 45:46])
+Do not reverse-score \code{v_BFI_OP9_R}, despite its name: the authors' analysis script undoes it
+("wrong item"), and reverse-scored it correlates negatively with the other openness items
+(-.29).
 }
 \references{
-Brühlmann, F., Petralito, S., Aeschbach, L. F., & Opwis, K. (2020). The
-quality of data collected online: An investigation of careless responding in a
-crowdsourced sample. \emph{Methods in Psychology}, 2, 100022.
-\doi{10.1016/j.metip.2020.100022}
+\bibshow{*}
 }
 \keyword{datasets}

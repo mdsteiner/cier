@@ -1,8 +1,4 @@
-# Test coverage on Ubuntu (R release): run covr over the suite and upload a
-# Cobertura report to Codecov. Needs a CODECOV_TOKEN repo secret (tokenless
-# uploads are no longer accepted). covr instruments an installed copy, which
-# sets R_COVR=true; the roxygen-up-to-date guard self-skips there by design and
-# is enforced in the R-CMD-check workflow's source-tree job instead.
+# Test coverage on Ubuntu, uploaded to Codecov (needs the CODECOV_TOKEN repo secret)
 on:
   push:
     branches: [main]

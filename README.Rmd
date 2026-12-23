@@ -21,163 +21,30 @@ knitr::opts_chunk$set(
 [![Codecov test coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.codecov.io/gh/mdsteiner/cier)
 <!-- badges: end -->
 
-`cier` detects careless and insufficient-effort responding (C/IER) in survey data
-using **indirect, response-pattern indices** — transparent statistics computed from
-the item responses, the scale key and the administration order. Every number traces
-to a paper.
+`cier` screens survey data for careless and insufficient effort responding (C/IER) with
+indices computed from the response patterns and response times.
 
-Four verbs, in this order:
-
-| verb | question it answers |
-|---|---|
-| `cier_prepare()` | what can this data support? |
-| `cier_score()` | how did each respondent answer? |
-| `cier_find_cutoff()` | where would each rule cut? |
-| `cier_flag()` | who does one rule remove? |
-
-Scoring and cutting are separate decisions taken by separate functions. Nothing is
-flagged until you name a rule.
+The package is in development. It currently prepares data and shows which indices the data
+allow; it does not compute them yet.
 
 ## Installation
 
-`cier` is not yet on CRAN. Install the development version from GitHub:
-
 ```{r, eval = FALSE}
-# pak is the current r-lib installer:
 # install.packages("pak")
 pak::pak("mdsteiner/cier")
 ```
 
-The suggested packages are needed only for the optional generator (`EFAtools`), the
-adjusted-boxplot cutoff (`robustbase`) and the parity tests (`careless`, `mokken`,
-`PerFit`, `psych`, `responsePatterns`):
+## Example
 
-```{r, eval = FALSE}
-pak::pak("mdsteiner/cier", dependencies = TRUE)
-```
-
-## Quick start
-
-Pass **only the item columns**. An ID, label, or free-text column makes the matrix
-non-numeric — or, if numeric, silently corrupts every index. `items` is one row per
-response column, aligned to it.
-
-```{r quick-start}
+```{r example}
 library(cier)
-
-resp <- bfi_careless[, 1:44]
-nm   <- names(resp)
-
-items <- data.frame(
-  scale         = sub("^v_BFI_([A-Za-z]+)[0-9].*$", "\\1", nm),
-  reverse_keyed = grepl("_R$", nm),
-  max           = 5L
-)
-
-d <- cier_prepare(resp, items)
-d
+bfi <- bfi_careless[, 1:44]
+# v_BFI_OP9_R is not reverse-keyed, despite its name (see ?bfi_careless)
+reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
+cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
 ```
-
-`cier_prepare()` runs before any index does. It reports what the data can support,
-never a result. The two commonest real-data verdicts are one argument away: drop
-`items` and the consistency and person-fit indices withdraw, and declare
-`order = "lost"` — presentation randomised, sequence not exported — and the whole
-sequence family withdraws rather than scoring a column order no respondent saw.
-
-Then score, cut and flag:
-
-```{r workflow, warning = FALSE}
-scores <- cier_score(d, seed = 1)
-cuts   <- cier_find_cutoff(scores)
-flags  <- cier_flag(scores, cuts, selector = "percentile", kappa = 2)
-
-table(flags$evidence$status)
-```
-
-`seed` makes the randomised methods reproducible. It is applied locally, so your own
-random stream is left byte-identical, and each method draws from its own substream —
-which methods you ask for cannot move another method's scores.
-
-Both calls warn about what they could not evaluate, and that is the point. Every cause is
-on the records themselves, so you never have to read it out of a warning:
-
-```{r abstention-causes}
-unique(as.vector(scores$reason[!is.na(scores$reason)]))
-unique(cuts$cutoffs$reason[!is.na(cuts$cutoffs$reason)])
-```
-
-Nobody is *cleared* in the table above because two components are unresolved for every
-respondent — an unresolved component leaves a verdict undetermined and never counts as a
-pass. Abstention is a return value, not a zero.
-
-`cier_find_cutoff()` resolves **every rule the data admits**, not a sensible default,
-and prints the spread across them beside what each one promises. On this dataset the
-seven rules that cut the longest-string score remove between 18 and 65 of 394 people.
-Choosing a cutoff is a ranking decision, not a calibration.
-
-`cier_contaminate()` plants careless responding in a clean matrix with cell-level
-truth, and `cier_simulate()` generates both halves from nothing — for testing a
-screening decision against data whose answer you know.
-
-See `vignette("cier")` for the walk-through, including what the battery costs on a
-sample containing nobody careless.
-
-## The indices
-
-Fourteen methods, each with its own reference page listing what it catches, what it
-misses, and — where it has not been evaluated against known careless responding —
-what the package can and cannot say about it.
-
-| Index | Reads | Suspicious tail | Registered threshold |
-|---|---|---|---|
-| Longest string | responses, order | upper | half the items |
-| Response variability (IRV) | responses | **both** | 5% review budget |
-| Autocorrelation | responses, order | upper | 5% review budget |
-| Laz.R (transition predictability) | responses, order | upper | 5% review budget |
-| Even-odd consistency | keyed responses | upper | 5% review budget |
-| Personal reliability (PR / RPR) | keyed responses | upper | 5% review budget |
-| Psychometric synonyms | responses | lower | 5% review budget |
-| Psychometric antonyms | responses | upper | 5% review budget |
-| Mahalanobis distance | responses | upper | chi-square, *p* < .001 |
-| Person-total correlation | responses | lower | 5% review budget |
-| Gnormed (person fit) | keyed responses | upper | Monte-Carlo null, α = .05 |
-| Ht (person fit) | keyed responses | lower | 5% review budget |
-| Total time | seconds | lower | 5% review budget |
-| Rapid pages | page seconds | upper | any rapid page |
-
-Which matrix each index reads is a property of the index, not a knob: the same
-statistic on the same row gives a different verdict on the responses as collected and
-on the keyed ones. `cier_gnormed` and `cier_ht` run in pure R; no backend is required.
-
-Eleven cutoff rules cut those scores, grouped by **what they promise** — the published
-number, a review budget, a robust fence, a visible break, or a stated error rate. See
-`?cier_cutoff`.
-
-## What cier will not do
-
-- **It ships no default screening policy.** No recommended battery, no recommended
-  rule, no recommended vote threshold. Those are decisions and they belong in your
-  methods section.
-- **Nothing reports a probability that a respondent is careless.** There is no
-  `p_careless` field and no score that may be read as one.
-- **A burden is not a verdict.** `cier` tells you how many people each rule would
-  remove, how far the rules disagree, and who could not be evaluated. Whether removing
-  them improves anything is a question this package does not answer.
-- **An abstention is a return value, not an error, and never a zero.** An index that
-  cannot evaluate a respondent returns `NA` with a reason. Read an empty flag set as
-  absent evidence, not as evidence of attention.
 
 ## Licence
 
-Package code is MIT-licensed. The bundled `bfi_careless` dataset is redistributed
-under CC BY 4.0 (Brühlmann et al., 2020); see `LICENSE.note`.
-
-## References
-
-Brühlmann, F., Petralito, S., Aeschbach, L. F., & Opwis, K. (2020). The
-quality of data collected online: An investigation of careless responding in a
-crowdsourced sample. *Methods in Psychology*, 2, 100022.
-
-Goldammer, P., Stöckli, P. L., Escher, Y. A., Annen, H., Jonas, K., &
-Antonakis, J. (2024) Careless responding detection revisited: Accuracy of
-direct and indirect measures. *Behavior Research Methods*, 56, 8422-8449.
+The code is under the MIT licence. The dataset `bfi_careless` (Brühlmann et al., 2020,
+<https://doi.org/10.1016/j.metip.2020.100022>) is under CC BY 4.0; see `LICENSE.note`.

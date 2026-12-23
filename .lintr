@@ -13,8 +13,6 @@ linters: linters_with_defaults(
   )
 exclusions: list(
     "tests/reference",
-    "inst/validation",
-    "docs",
-    "vignettes"
+    "docs"
   )
 encoding: "UTF-8"

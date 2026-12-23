@@ -2,8 +2,7 @@ The cier package is released under the MIT licence (see the LICENSE and
 LICENSE.md files), which covers all original package code.
 
 The package additionally BUNDLES one third-party dataset, used as the example
-dataset for the help-page examples and the getting-started vignette, under a
-different licence:
+dataset for the help-page examples, under a different licence:
 
   data/bfi_careless.rda
     Copyright (c) 2020 Florian Brühlmann, Serge Petralito, Lena F. Aeschbach,

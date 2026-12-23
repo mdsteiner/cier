@@ -2,9 +2,9 @@
 
 `data/bfi_careless.rda` is a trimmed copy of the Brühlmann et al. (2020)
 data-quality dataset, bundled with `cier` as the example dataset used by the
-help-page examples and the getting-started vignette. It carries the 44 BFI-44
+help-page examples. It carries the 44 BFI-44
 personality items plus two **independent** careless-responding indicators (a
-bogus item and an instructed-response item), so every v0 index can be
+bogus item and an instructed-response item), so indices can be
 demonstrated and compared against an external label.
 
 ## Citation
@@ -52,8 +52,7 @@ df2$v_BFI_OP9_R <- 8 - df2$v_BFI_OP9_R # wrong item
 
 evidently correcting an item their survey had keyed differently than its name
 suggests. Replicating that line reproduces the paper's odd-even consistency
-results exactly (63 flagged, M = .61, SD = .43; without it, 89 / .51 / .50) —
-the "Reproducing published results" vignette documents and demonstrates this.
+results exactly (63 flagged, M = .61, SD = .43; without it, 89 / .51 / .50).
 Per the no-alteration rule above, the bundled object keeps the distributed
-values: name-based reverse-keying (`reverse_keyed = grepl("_R$", ...)`)
+values: name-based reverse-keying (`reverse = grepl("_R$", ...)`)
 follows the item names, not the authors' corrected analysis.
