@@ -13,6 +13,7 @@ linters: linters_with_defaults(
   )
 exclusions: list(
     "tests/reference",
+    "R/cpp11.R",
     "docs"
   )
 encoding: "UTF-8"

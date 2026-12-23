@@ -157,6 +157,13 @@ check_reverse <- function(reverse, items, call) {
   unname(align_items(reverse, items, "reverse", call))
 }
 
+check_seed <- function(seed, call) {
+  if (!is.null(seed) && !rlang::is_integerish(seed, n = 1L, finite = TRUE)) {
+    cier_abort("cier_error_input", "{.arg seed} must be a single whole number.",
+               data = list(arg = "seed"), call = call)
+  }
+}
+
 # Item x (min, max) matrix.
 as_range_matrix <- function(range, items, call) {
   if (length(dim(range)) < 2L && length(range) == 2L) {
@@ -169,7 +176,7 @@ as_range_matrix <- function(range, items, call) {
     range <- t(align_items(`colnames<-`(t(range), labels), items, "range", call))
   }
   if (!is.numeric(range) || !identical(dim(range), c(length(items), 2L)) ||
-        !all(is.finite(range)) || any(range[, 1L] >= range[, 2L])) {
+        !all(is.finite(range) & range == round(range)) || any(range[, 1L] >= range[, 2L])) {
     cier_abort("cier_error_input", c(
       "{.arg range} must be the lowest and highest possible answer, e.g. {.code c(1, 5)}.",
       i = "If items differ, use a matrix with one row per item and two columns."

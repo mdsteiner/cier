@@ -1,10 +1,17 @@
-# What each index needs. A new index is a kernel plus a row here.
+# What each index needs, its suspicious tail, and why a person can lack a score although the
+# index can be computed. A new index is a kernel plus a row here.
 index_table <- data.frame(
   index = c("longstring", "irv", "lazr", "rpr", "person_total", "time"),
   order = c(TRUE, FALSE, TRUE, FALSE, FALSE, FALSE),
   reverse = c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE),
   scales = c(FALSE, FALSE, FALSE, TRUE, FALSE, FALSE),
-  seconds = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE)
+  seconds = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE),
+  suspicious = c("high", "low", "high", "low", "low", "low"),
+  too_few = c("fewer than 2 answers", "fewer than 2 answers",
+              "fewer than 2 pairs of adjacent answers",
+              "fewer than 3 scales with answers in both halves",
+              "fewer than 3 items answered by this person and by others",
+              "response time missing")
 )
 
 # Why each index cannot be computed at level `by`, from what was stated in cier_prepare().

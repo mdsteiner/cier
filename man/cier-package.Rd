@@ -7,7 +7,8 @@
 \title{cier: detect careless and insufficient effort responding}
 \description{
 Start with \code{\link[=cier_prepare]{cier_prepare()}}, which checks your data and shows which indices can be
-computed. An index that cannot be computed is \code{NA} with a reason, never \code{0} or \code{FALSE}.
+computed. \code{\link[=cier_score]{cier_score()}} computes them. An index that cannot be computed is \code{NA} with a
+reason, never \code{0} or \code{FALSE}.
 }
 \seealso{
 Useful links:

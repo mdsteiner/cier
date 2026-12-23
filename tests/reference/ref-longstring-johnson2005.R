@@ -1,7 +1,7 @@
 # Paper-faithful reference implementation of the longstring index per
 # Johnson (2005, *J. Res. Pers.*) and Meade & Craig (2012, *Psychol.
-# Methods*). Used only by tests/testthat/test-cier-longstring.R as a
-# slow but unambiguous cross-check of the production kernel.
+# Methods*). Used only by the tests, as a slow but unambiguous cross-check
+# of the production kernel.
 #
 # Definition (Johnson, 2005, p. 116; Meade & Craig, 2012, p. 442):
 #   For each respondent, count the maximum length of consecutive
@@ -9,8 +9,8 @@
 #   indicate straightlining.
 #
 # This reference operates row by row using a hand-rolled inner loop so
-# any divergence from `cier_longstring()` would be attributable to the
-# vectorised kernel, not to the algorithm definition. It never calls the
+# any divergence would be attributable to the production kernel, not to
+# the algorithm definition. It never calls the
 # production kernel.
 
 ref_longstring_row <- function(row) {

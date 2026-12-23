@@ -114,6 +114,7 @@ test_that("invalid input is an error", {
     list(range = 5),
     list(range = array(1:3)),
     list(range = c(1, Inf)),
+    list(range = c(1, 5.5)),
     list(order = "random"),
     list(order = 1:5),
     list(order = matrix(1:6, 4, 6, byrow = TRUE)),

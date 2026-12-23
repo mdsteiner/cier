@@ -6,8 +6,8 @@ Authors@R:
            role = c("aut", "cre", "cph"))
 Description: Screens survey data for careless and insufficient effort
     responding ('C/IER') with indices computed from the response patterns and
-    response times. Checks which indices the data allow and why others cannot
-    be computed.
+    response times, per person, scale or third of the questionnaire. Shows
+    which indices the data allow and why others cannot be computed.
 License: MIT + file LICENSE
 URL: https://github.com/mdsteiner/cier
 BugReports: https://github.com/mdsteiner/cier/issues
@@ -20,6 +20,8 @@ Imports:
     cli,
     rlang,
     stats
+LinkingTo:
+    cpp11
 Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

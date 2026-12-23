@@ -16,8 +16,9 @@ coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.cod
 responding (C/IER) with indices computed from the response patterns and
 response times.
 
-The package is in development. It currently prepares data and shows
-which indices the data allow; it does not compute them yet.
+The package is in development. It shows which indices the data allow and
+computes them per person, scale or third of the questionnaire; it does
+not set cut-offs.
 
 ## Installation
 
@@ -33,28 +34,25 @@ library(cier)
 bfi <- bfi_careless[, 1:44]
 # v_BFI_OP9_R is not reverse-keyed, despite its name (see ?bfi_careless)
 reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
-cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
 #> ℹ Scales read from the item names: v_BFI_EX (8), v_BFI_AG (9), v_BFI_CON (9),
 #>   v_BFI_NEU (8), v_BFI_OP (10). Set `scales` if this is wrong.
 #> ℹ 15 items will be reverse-scored. `responses` must be the raw answers, not yet
 #>   reverse-scored.
-#> <cier_data> 394 persons, 44 items, 0 missing answers
-#> Scales:   v_BFI_EX (8), v_BFI_AG (9), v_BFI_CON (9), v_BFI_NEU (8), v_BFI_OP (10)
-#> Reverse:  15 items
-#> Range:    1 to 5
-#> Order:    as in the columns. Person 1 saw v_BFI_EX1, v_BFI_AG1_R, v_BFI_CON1,
-#>           v_BFI_NEU1, v_BFI_OP1, ...
-#> Seconds:  not stated
+cier_score(x, seed = 1)
+#> <cier_score> 394 persons
+#>              suspicious scored   min median   max
+#> longstring         high    394  1.00   4.00 44.00
+#> irv                 low    394  0.00   1.08  1.97
+#> lazr               high    394  0.26   0.39  1.00
+#> rpr                 low    377 -1.00   0.82  1.00
+#> person_total        low    377 -0.52   0.42  0.87
 #> 
-#> Indices that can be computed
-#>   person: longstring, irv, lazr, rpr, person_total
-#>   scale:  longstring, irv, lazr, person_total
-#>   third:  longstring, irv, lazr, rpr, person_total
-#>           (rpr only in thirds with 2 items of each of 3 scales)
+#> Not scored
+#>   rpr: zero variance (17)
+#>   person_total: zero variance (17)
 #> 
-#> Not computed
-#>   time: times not stated (`seconds`)
-#>   rpr per scale: not defined within one scale
+#> Scores are in $scores, reasons for missing scores in $reasons.
 ```
 
 ## Licence

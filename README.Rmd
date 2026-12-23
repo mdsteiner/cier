@@ -24,8 +24,8 @@ knitr::opts_chunk$set(
 `cier` screens survey data for careless and insufficient effort responding (C/IER) with
 indices computed from the response patterns and response times.
 
-The package is in development. It currently prepares data and shows which indices the data
-allow; it does not compute them yet.
+The package is in development. It shows which indices the data allow and computes them per
+person, scale or third of the questionnaire; it does not set cut-offs.
 
 ## Installation
 
@@ -41,7 +41,8 @@ library(cier)
 bfi <- bfi_careless[, 1:44]
 # v_BFI_OP9_R is not reverse-keyed, despite its name (see ?bfi_careless)
 reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
-cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+cier_score(x, seed = 1)
 ```
 
 ## Licence

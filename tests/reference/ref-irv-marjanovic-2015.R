@@ -8,9 +8,8 @@
 # answers across the items they answered (available cases, na.rm).
 #
 # This oracle re-derives the statistic with a hand-rolled two-pass
-# sum-of-squares and NEVER calls the production kernel (which uses
-# matrixStats::rowSds), so any divergence is attributable to the kernel, not a
-# shared helper. A row with fewer than two answered items has no defined sample
+# sum-of-squares and NEVER calls the production kernel, so any divergence is
+# attributable to the kernel, not a shared helper. A row with fewer than two answered items has no defined sample
 # SD and abstains (NA).
 
 ref_irv_row <- function(row) {
