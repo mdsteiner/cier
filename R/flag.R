@@ -13,7 +13,8 @@
 #'   * `rates`: data frame with the number of scores that were `evaluated` and `flagged`, the
 #'     share the rule aimed at (`nominal`) and the share it flagged (`realised`, of those
 #'     evaluated). For rules with several scores, the row `any` counts who is flagged by at
-#'     least one.
+#'     least one. `alpha` is the share of careful persons that [cut_bootstrap()] accepts to flag;
+#'     for scales and thirds, it refers to persons with any flagged block, not to blocks.
 #'   * `by`: as in [cier_score()].
 #' @export
 #' @inherit cier_find_cutoff examples
@@ -28,23 +29,35 @@ cier_flag <- function(cutoffs) {
   rates <- list()
   for (rule in rules) {
     rows <- cutoffs$cutoffs[cutoffs$cutoffs$rule == rule, ]
-    beyond <- vapply(seq_len(nrow(rows)), function(i) {
-      match.fun(rows$compare[i])(cutoffs$values[[rows$score[i]]], rows$cutoff[i])
+    scores <- unique(rows$score)
+    several <- length(scores) > 1L
+    counted <- cutoffs$n_indices[, scores, drop = FALSE]
+    alpha <- rows$alpha * ifelse(is.na(rows$n_indices), 1, rows$n_indices)
+    alpha <- c(alpha[!is.na(alpha)], NA)[1L]
+    beyond <- vapply(scores, function(score) {
+      value <- cutoffs$values[[score]]
+      row <- which(rows$score == score)
+      if (length(row) > 1L) { # one cut-off for each number of scored indices
+        row <- row[match(rowSums(counted), rows$n_indices[row])]
+      }
+      out <- match.fun(rows$compare[match(score, rows$score)])(value, rows$cutoff[row])
+      at_cutoff <- cutoffs$flagged_at_cutoff[[rule]]
+      if (is.null(at_cutoff)) out else out | (value == rows$cutoff[row] & at_cutoff)
     }, logical(nrow(flags)))
     beyond <- matrix(beyond, nrow(flags))
-    counted <- cutoffs$n_indices[, rows$score, drop = FALSE]
     n_indices[, rule] <- as.integer(rowSums(replace(counted, is.na(beyond), 0L)))
     any_beyond <- rowSums(beyond, na.rm = TRUE) > 0L
     any_beyond[rowSums(!is.na(beyond)) == 0L] <- NA
     flags[[rule]] <- any_beyond
-    if (nrow(rows) > 1L) {
+    if (several) {
       beyond <- cbind(beyond, any_beyond)
     }
     evaluated <- colSums(!is.na(beyond))
     flagged <- colSums(beyond, na.rm = TRUE)
     rates[[rule]] <- data.frame(
-      rule = rule, score = c(rows$score, if (nrow(rows) > 1L) "any"), evaluated = evaluated,
-      flagged = flagged, nominal = c(rows$nominal, if (nrow(rows) > 1L) NA),
+      rule = rule, score = c(scores, if (several) "any"), evaluated = evaluated,
+      flagged = flagged, nominal = c(rows$nominal[match(scores, rows$score)], if (several) NA),
+      alpha = c(rep(if (several) NA else alpha, length(scores)), if (several) alpha),
       realised = ifelse(evaluated > 0L, flagged / evaluated, NA), row.names = NULL
     )
   }
@@ -58,7 +71,8 @@ print.cier_flags <- function(x, ...) {
   units <- if (x$by == "person") "persons" else paste0("person x ", x$by, " blocks")
   cat("<cier_flags> ", nrow(x$flags), " ", units, "\n", sep = "")
   shown <- x$rates
-  shown$nominal <- format_percent(shown$nominal)
+  shown$nominal <- if (any(!is.na(shown$nominal))) format_percent(shown$nominal)
+  shown$alpha <- if (any(!is.na(shown$alpha))) format_percent(shown$alpha, 2L)
   shown$realised <- format_percent(shown$realised)
   print(shown, row.names = FALSE)
   cat("\nFlags are in $flags; NA means not evaluated, not inconspicuous.\n")

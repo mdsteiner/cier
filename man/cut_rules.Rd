@@ -7,6 +7,7 @@
 \alias{cut_kneedle}
 \alias{cut_convention}
 \alias{cut_mean_sd}
+\alias{cut_bootstrap}
 \title{Rules for flagging}
 \usage{
 cut_share(share = NULL, index = "composites")
@@ -18,6 +19,8 @@ cut_kneedle(index = "composites")
 cut_convention(index = NULL)
 
 cut_mean_sd(k = 0.4)
+
+cut_bootstrap(null, alpha = 0.01, index = NULL)
 }
 \arguments{
 \item{share}{Share of the scores to flag, between 0 and 1. By default .025 for each of the two
@@ -31,10 +34,15 @@ either of them.
 \item \code{"each"}: every index is a rule of its own.
 }
 
-For \code{cut_convention()}, the default combines all indices that have a conventional cut-off:
-flagged is who is beyond at least one of them.}
+For \code{cut_convention()} and \code{cut_bootstrap()}, the default combines all indices that have a
+conventional cut-off or simulated scores: flagged is who is beyond at least one of them.
+\code{cut_bootstrap()} also takes several names.}
 
 \item{k}{Number of standard deviations above the mean.}
+
+\item{null}{Simulated scores from \code{\link[=cier_null]{cier_null()}}, for the same questionnaire.}
+
+\item{alpha}{Share of careful persons that may be flagged.}
 }
 \value{
 An object of class \code{cier_cut}.
@@ -61,6 +69,19 @@ among them, and then none of them is flagged. \code{cut_share()} flags somebody 
 evaluated, and \code{cut_elbow()} nearly always, also in samples without careless responding. None
 of the three controls how many careful persons are flagged. It can be a large part, above all
 on short scales, where many careful persons have extreme scores.
+
+Relative to simulated careful persons, for persons, scales and thirds:
+\itemize{
+\item \code{cut_bootstrap()} flags scores that at most the share \code{alpha} of the simulated persons
+exceeds \bibcitep{hong2020}. How well this holds for your careful persons depends on the model
+in \code{\link[=cier_null]{cier_null()}}. For persons with several scored indices, \code{alpha} is divided by their number.
+For scales and thirds, \code{alpha} is the share of careful persons with \emph{any} flagged block: each
+index is standardised per block, and the largest z value of a person decides. On short scales
+many persons share this value. Those exactly at the cut-off are flagged at random, just
+often enough to reach \code{alpha}; the output says so. With 3 or 4 items per scale, the
+rule hardly tells careless from careful persons. With only 3 scales, \code{rpr} often takes its
+lowest value of -1 in careful persons as well and then flags nobody.
+}
 
 For whole persons only, because the sources set them for whole questionnaires:
 \itemize{

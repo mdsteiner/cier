@@ -19,11 +19,19 @@ extern "C" SEXP _cier_rpr_cpp(SEXP responses, SEXP shift, SEXP sign, SEXP scale,
     return cpp11::as_sexp(rpr_cpp(cpp11::as_cpp<cpp11::decay_t<integers_matrix<>>>(responses), cpp11::as_cpp<cpp11::decay_t<doubles>>(shift), cpp11::as_cpp<cpp11::decay_t<doubles>>(sign), cpp11::as_cpp<cpp11::decay_t<integers>>(scale), cpp11::as_cpp<cpp11::decay_t<int>>(n_scales), cpp11::as_cpp<cpp11::decay_t<integers_matrix<>>>(block), cpp11::as_cpp<cpp11::decay_t<int>>(n_blocks), cpp11::as_cpp<cpp11::decay_t<integers_matrix<>>>(priority)));
   END_CPP11
 }
+// kernels.cpp
+doubles_matrix<> polychoric_cpp(integers_matrix<> codes, integers n_categories);
+extern "C" SEXP _cier_polychoric_cpp(SEXP codes, SEXP n_categories) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(polychoric_cpp(cpp11::as_cpp<cpp11::decay_t<integers_matrix<>>>(codes), cpp11::as_cpp<cpp11::decay_t<integers>>(n_categories)));
+  END_CPP11
+}
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
-    {"_cier_patterns_cpp", (DL_FUNC) &_cier_patterns_cpp, 6},
-    {"_cier_rpr_cpp",      (DL_FUNC) &_cier_rpr_cpp,      8},
+    {"_cier_patterns_cpp",   (DL_FUNC) &_cier_patterns_cpp,   6},
+    {"_cier_polychoric_cpp", (DL_FUNC) &_cier_polychoric_cpp, 2},
+    {"_cier_rpr_cpp",        (DL_FUNC) &_cier_rpr_cpp,        8},
     {NULL, NULL, 0}
 };
 }

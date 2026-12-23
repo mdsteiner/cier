@@ -8,8 +8,9 @@ Description: Screens survey data for careless and insufficient effort
     responding ('C/IER') with indices computed from the response patterns and
     response times, per person, scale or third of the questionnaire. Shows
     which indices the data allow and why others cannot be computed. Finds
-    cut-offs by published conventions or relative to the sample, for single
-    indices or combinations of them, and flags the scores beyond.
+    cut-offs by published conventions, relative to the sample, or from
+    simulated careful persons (parametric bootstrap), for single indices or
+    combinations of them, and flags the scores beyond.
 License: MIT + file LICENSE
 URL: https://github.com/mdsteiner/cier
 BugReports: https://github.com/mdsteiner/cier/issues
@@ -25,6 +26,7 @@ Imports:
 LinkingTo:
     cpp11
 Suggests:
+    lavaan,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

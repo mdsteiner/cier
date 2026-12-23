@@ -233,7 +233,7 @@ test_that("rules are named, and wrong input is an error", {
   expect_error(cier_find_cutoff(s$scores, cut_share()), class = "cier_error_input")
   expect_error(cier_flag(s), class = "cier_error_input")
   expect_error(cut_share(5), class = "cier_error_input")
-  expect_error(cut_elbow("evenodd"), class = "cier_error_input")
+  expect_error(cier_find_cutoff(s, cut_elbow("evenodd")), class = "cier_error_input")
   expect_error(cut_convention("irv"), class = "cier_error_input")
   expect_error(cut_mean_sd("a"), class = "cier_error_input")
 })

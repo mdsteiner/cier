@@ -15,9 +15,9 @@ index_table <- data.frame(
 )
 
 # Why each index cannot be computed at level `by`, from what was stated in cier_prepare().
-# NA means it can. Reasons that lie in a person's answers only show when scoring.
-index_reasons <- function(x, by = c("person", "scale", "third")) {
-  by <- match.arg(by)
+# NA means it can. Reasons that lie in a person's answers only show when scoring. `own` are the
+# user's own indices.
+index_reasons <- function(x, by, own = list()) {
   # The reason why an input does not serve at this level, NULL if it does.
   lacking <- list(
     order = switch(x$order$status,
@@ -33,12 +33,21 @@ index_reasons <- function(x, by = c("person", "scale", "third")) {
   )
   level <- switch(by, third = lacking$order,
                   scale = if (is.null(x$scales)) lacking$scales)
-  reasons <- vapply(seq_len(nrow(index_table)), function(i) {
-    needed <- names(lacking)[unlist(index_table[i, names(lacking)])]
-    why <- unique(c(level, unlist(lacking[needed])))
+  combine <- function(...) {
+    why <- unique(c(level, ...))
     if (length(why) == 0L) NA_character_ else paste(why, collapse = "; ")
+  }
+  reasons <- vapply(seq_len(nrow(index_table)), function(i) {
+    combine(unlist(lacking[names(lacking)[unlist(index_table[i, names(lacking)])]]))
   }, character(1L))
-  stats::setNames(reasons, index_table$index)
+  differs <- if (by == "third" && is.matrix(x$order$position)) "the order differs between persons"
+  c(stats::setNames(reasons, index_table$index),
+    vapply(own, function(o) combine(if (o$keyed) lacking$reverse, differs), character(1L)))
+}
+
+suspicious_ends <- function(own = list()) {
+  c(stats::setNames(index_table$suspicious, index_table$index),
+    vapply(own, `[[`, character(1L), "suspicious"))
 }
 
 # rpr correlates half scores across scales; with two scales the correlation is always 1 or -1.

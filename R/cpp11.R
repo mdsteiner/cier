@@ -7,3 +7,7 @@ patterns_cpp <- function(responses, shift, sign, item_at, block, n_blocks) {
 rpr_cpp <- function(responses, shift, sign, scale, n_scales, block, n_blocks, priority) {
   .Call(`_cier_rpr_cpp`, responses, shift, sign, scale, n_scales, block, n_blocks, priority)
 }
+
+polychoric_cpp <- function(codes, n_categories) {
+  .Call(`_cier_polychoric_cpp`, codes, n_categories)
+}

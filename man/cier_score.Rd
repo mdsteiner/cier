@@ -9,7 +9,8 @@ cier_score(x, index = NULL, by = c("person", "scale", "third"), seed = NULL)
 \arguments{
 \item{x}{Object from \code{\link[=cier_prepare]{cier_prepare()}}.}
 
-\item{index}{Names of the indices (see Details). By default, all that can be computed.}
+\item{index}{Names of the indices (see Details), or a list of names and of your own indices
+from \code{\link[=cier_index]{cier_index()}}. By default, all that can be computed.}
 
 \item{by}{What gets a score: each \code{"person"}, each \code{"scale"} of a person, or each \code{"third"}
 of the items in the order in which the person saw them.}
@@ -26,6 +27,7 @@ index. \code{person} is the row in the data.
 score is \code{NA}.
 \item \code{by}: as above.
 \item \code{n_items}: number of items per block (all items for \code{by = "person"}).
+\item \code{suspicious}: for each index, whether \code{"high"} or \code{"low"} scores are suspicious.
 }
 }
 \description{

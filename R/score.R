@@ -5,7 +5,8 @@
 #' was careless.
 #'
 #' @param x Object from [cier_prepare()].
-#' @param index Names of the indices (see Details). By default, all that can be computed.
+#' @param index Names of the indices (see Details), or a list of names and of your own indices
+#'   from [cier_index()]. By default, all that can be computed.
 #' @param by What gets a score: each `"person"`, each `"scale"` of a person, or each `"third"`
 #'   of the items in the order in which the person saw them.
 #' @param seed Whole number that makes `rpr` reproducible; the other indices involve no chance.
@@ -50,6 +51,7 @@
 #'     score is `NA`.
 #'   * `by`: as above.
 #'   * `n_items`: number of items per block (all items for `by = "person"`).
+#'   * `suspicious`: for each index, whether `"high"` or `"low"` scores are suspicious.
 #' @references \bibshow{*}
 #' @export
 #' @examples
@@ -62,15 +64,17 @@
 #' cier_score(x, index = c("longstring", "irv"), by = "scale")
 cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed = NULL) {
   call <- rlang::current_env()
-  if (!inherits(x, "cier_data")) {
-    cier_abort("cier_error_input", "{.arg x} must come from {.fn cier_prepare}.",
-               data = list(arg = "x"), call = call)
-  }
+  check_data(x, call)
   by <- rlang::arg_match(by)
   check_seed(seed, call)
-  not_possible <- index_reasons(x, by)
-  index <- check_index(index, not_possible, by, call)
+  index <- split_index(index, call)
+  not_possible <- index_reasons(x, by, index$own)
+  asked <- check_index(index$asked, not_possible, by, call)
+  compute_scores(x, asked, by, seed, index$own, not_possible)
+}
 
+compute_scores <- function(x, index, by, seed, own,
+                           not_possible = rlang::rep_named(index, NA_character_)) {
   blocks <- item_blocks(x, by)
   units <- data.frame(person = rep(seq_len(nrow(x$responses)), length(blocks$labels)))
   if (by != "person") {
@@ -82,7 +86,8 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
       score_patterns(x, blocks)
     },
     if ("rpr" %in% computed) list(rpr = score_rpr(x, blocks, seed)),
-    if ("time" %in% computed) list(time = score_time(x$seconds, blocks))
+    if ("time" %in% computed) list(time = score_time(x$seconds, blocks)),
+    lapply(own[intersect(names(own), computed)], score_own, x = x, blocks = blocks)
   )
   scores <- reasons <- list()
   for (name in index) {
@@ -90,7 +95,11 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
     scores[[name]] <- rep_len(NA_real_, nrow(units))
     if (name %in% computed) {
       scores[[name]] <- results[[name]]$value
-      too_few <- index_table$too_few[index_table$index == name]
+      too_few <- if (name %in% names(own)) {
+        "no answers, or its function gave no value"
+      } else {
+        index_table$too_few[index_table$index == name]
+      }
       reasons[[name]] <- c(NA, too_few, "zero variance")[results[[name]]$status + 1L]
       if (by == "third" || name %in% c("longstring", "lazr")) {
         without <- units$person %in% blocks$no_order
@@ -100,31 +109,42 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
     }
   }
   new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
-                 n_items = tabulate(blocks$block[1L, ], length(blocks$labels)))
+                 n_items = tabulate(blocks$block[1L, ], length(blocks$labels)),
+                 suspicious = suspicious_ends(own)[index])
 }
 
-new_cier_score <- function(scores, reasons, by, n_items) {
-  structure(list(scores = scores, reasons = reasons, by = by, n_items = n_items),
-            class = "cier_score")
+new_cier_score <- function(scores, reasons, by, n_items,
+                           suspicious = suspicious_ends()[colnames(reasons)]) {
+  structure(list(scores = scores, reasons = reasons, by = by, n_items = n_items,
+                 suspicious = suspicious), class = "cier_score")
+}
+
+check_data <- function(x, call) {
+  if (!inherits(x, "cier_data")) {
+    cier_abort("cier_error_input", "{.arg x} must come from {.fn cier_prepare}.",
+               data = list(arg = "x"), call = call)
+  }
+}
+
+check_index_names <- function(asked, available, call) {
+  if (!is.null(asked) &&
+        (!is.character(asked) || length(asked) == 0L || !all(asked %in% available))) {
+    cier_abort("cier_error_input", c(
+      "{.arg index} must name indices of cier.",
+      i = "Available: {.val {available}}."
+    ), data = list(arg = "index"), call = call)
+  }
 }
 
 # The indices to return. One that was asked for and cannot be computed stays, as NA.
 check_index <- function(index, not_possible, by, call) {
-  if (is.null(index)) {
-    index <- names(which(is.na(not_possible)))
-    asked <- names(not_possible)
-  } else {
-    if (!is.character(index) || length(index) == 0L || !all(index %in% names(not_possible))) {
-      cier_abort("cier_error_input", c(
-        "{.arg index} must name indices of cier.",
-        i = "Available: {.val {names(not_possible)}}."
-      ), data = list(arg = "index"), call = call)
-    }
-    index <- asked <- unique(index)
-  }
+  check_index_names(index, names(not_possible), call)
+  asked <- unique(index) %||% names(not_possible)
+  index <- unique(index) %||% names(which(is.na(not_possible)))
   without <- not_possible[asked][!is.na(not_possible[asked])]
-  bullets <- stats::setNames(paste0(names(without), ": ", without, recycle0 = TRUE),
-                             rep("x", length(without)))
+  why <- paste0(names(without), ": ", without, recycle0 = TRUE)
+  # Not pasted into the message, because cli would evaluate braces in the names of own indices.
+  bullets <- stats::setNames(sprintf("{why[%d]}", seq_along(why)), rep("x", length(why)))
   if (length(without) == length(asked)) {
     cier_abort("cier_error_no_index", c("No index can be computed per {by}.", bullets),
                data = list(reasons = without), call = call)
@@ -218,7 +238,7 @@ print.cier_score <- function(x, ...) {
     }, character(1L))
   }
   print(data.frame(
-    suspicious = index_table$suspicious[match(index, index_table$index)],
+    suspicious = unname(x$suspicious[index]),
     scored = colSums(!is.na(values)), min = number(min), median = number(stats::median),
     max = number(max), row.names = index
   ))

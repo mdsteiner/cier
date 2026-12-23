@@ -11,9 +11,12 @@
 #'   * The name of one index, e.g. `"longstring"`.
 #'   * `"each"`: every index is a rule of its own.
 #'
-#'   For `cut_convention()`, the default combines all indices that have a conventional cut-off:
-#'   flagged is who is beyond at least one of them.
+#'   For `cut_convention()` and `cut_bootstrap()`, the default combines all indices that have a
+#'   conventional cut-off or simulated scores: flagged is who is beyond at least one of them.
+#'   `cut_bootstrap()` also takes several names.
 #' @param k Number of standard deviations above the mean.
+#' @param null Simulated scores from [cier_null()], for the same questionnaire.
+#' @param alpha Share of careful persons that may be flagged.
 #'
 #' @details
 #' Relative to the sample, for persons, scales and thirds:
@@ -31,6 +34,17 @@
 #' evaluated, and `cut_elbow()` nearly always, also in samples without careless responding. None
 #' of the three controls how many careful persons are flagged. It can be a large part, above all
 #' on short scales, where many careful persons have extreme scores.
+#'
+#' Relative to simulated careful persons, for persons, scales and thirds:
+#' * `cut_bootstrap()` flags scores that at most the share `alpha` of the simulated persons
+#'   exceeds \bibcitep{hong2020}. How well this holds for your careful persons depends on the model
+#'   in [cier_null()]. For persons with several scored indices, `alpha` is divided by their number.
+#'   For scales and thirds, `alpha` is the share of careful persons with *any* flagged block: each
+#'   index is standardised per block, and the largest z value of a person decides. On short scales
+#'   many persons share this value. Those exactly at the cut-off are flagged at random, just
+#'   often enough to reach `alpha`; the output says so. With 3 or 4 items per scale, the
+#'   rule hardly tells careless from careful persons. With only 3 scales, `rpr` often takes its
+#'   lowest value of -1 in careful persons as well and then flags nobody.
 #'
 #' For whole persons only, because the sources set them for whole questionnaires:
 #' * `cut_convention()`: `longstring` of at least half the number of items
@@ -72,7 +86,7 @@ cut_share <- function(share = NULL, index = "composites") {
     cier_abort("cier_error_input", "{.arg share} must be a single number between 0 and 1.",
                data = list(arg = "share"), call = call)
   }
-  check_cut_index(index, c("composites", "each", index_table$index), call)
+  check_cut_index(index, call = call)
   new_cier_cut("share", index, function(x, score, scores) {
     share <- share %||% if (score %in% names(composites)) .025 else .05
     # .07 * 100 is slightly more than 7
@@ -88,14 +102,14 @@ cut_share <- function(share = NULL, index = "composites") {
 #' @rdname cut_rules
 #' @export
 cut_elbow <- function(index = "composites") {
-  check_cut_index(index, c("composites", "each", index_table$index), rlang::current_env())
+  check_cut_index(index, call = rlang::current_env())
   new_cier_cut("elbow", index, function(x, score, scores) cut_at_knee(x, elbow_position, 3L))
 }
 
 #' @rdname cut_rules
 #' @export
 cut_kneedle <- function(index = "composites") {
-  check_cut_index(index, c("composites", "each", index_table$index), rlang::current_env())
+  check_cut_index(index, call = rlang::current_env())
   new_cier_cut("kneedle", index, function(x, score, scores) cut_at_knee(x, kneedle_position, 4L))
 }
 
@@ -132,6 +146,29 @@ cut_mean_sd <- function(k = .4) {
     }
     cut_at(round(mean(x) + k * stats::sd(x), 10L))
   }, value = k)
+}
+
+#' @rdname cut_rules
+#' @export
+cut_bootstrap <- function(null, alpha = .01, index = NULL) {
+  call <- rlang::current_env()
+  if (!inherits(null, "cier_null")) {
+    cier_abort("cier_error_input", "{.arg null} must come from {.fn cier_null}.",
+               data = list(arg = "null"), call = call)
+  }
+  if (!(is_number(alpha) && alpha > 0 && alpha < 1)) {
+    cier_abort("cier_error_input", "{.arg alpha} must be a single number between 0 and 1.",
+               data = list(arg = "alpha"), call = call)
+  }
+  simulated <- unique(unlist(lapply(null$scores, function(s) dimnames(s)[[3L]])))
+  if (!is.null(index) && !identical(index, "each") &&
+        !(is.character(index) && length(index) > 0L && all(index %in% simulated))) {
+    cier_abort("cier_error_input", "{.arg index} must be {.val each} or among the indices in \\
+               {.arg null}: {.val {simulated}}.", data = list(arg = "index"), call = call)
+  }
+  rule <- new_cier_cut("bootstrap", unique(index), NULL, value = alpha)
+  rule$null <- null
+  rule
 }
 
 whole_only <- "defined for whole questionnaires only"
@@ -190,16 +227,20 @@ is_number <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
 
 is_constant <- function(x) all(x == x[1L])
 
-check_cut_index <- function(index, allowed, call) {
+# Without `allowed`, it can also be the user's own index, which only `scores` knows.
+check_cut_index <- function(index, allowed = index, call) {
   if (!rlang::is_string(index) || !index %in% allowed) {
-    cier_abort("cier_error_input", "{.arg index} must be one of {.or {.val {allowed}}}.",
-               data = list(arg = "index"), call = call)
+    cier_abort("cier_error_input", if (identical(allowed, index)) {
+      "{.arg index} must be a single name."
+    } else {
+      "{.arg index} must be one of {.or {.val {allowed}}}."
+    }, data = list(arg = "index"), call = call)
   }
 }
 
 #' @export
 print.cier_cut <- function(x, ...) {
   cat("<cier_cut> ", x$name, if (!is.null(x$value)) paste0(" ", x$value),
-      if (!is.null(x$index)) paste0(" on ", x$index), "\n", sep = "")
+      if (!is.null(x$index)) paste0(" on ", paste(x$index, collapse = ", ")), "\n", sep = "")
   invisible(x)
 }

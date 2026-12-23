@@ -4,23 +4,29 @@
 \alias{cier_find_cutoff}
 \title{Find the cut-offs of one or more rules}
 \usage{
-cier_find_cutoff(scores, rules)
+cier_find_cutoff(scores, rules, seed = NULL)
 }
 \arguments{
 \item{scores}{Object from \code{\link[=cier_score]{cier_score()}}.}
 
 \item{rules}{A rule (see \link{cut_rules}) or a named list of rules, to compare them.}
+
+\item{seed}{Whole number that makes \code{\link[=cut_bootstrap]{cut_bootstrap()}} reproducible for scales and thirds; all
+other rules involve no chance. By default, R's current random numbers are used.}
 }
 \value{
 An object of class \code{cier_cutoffs}, a list with
 \itemize{
 \item \code{cutoffs}: data frame with one row per rule and score. \code{indices} are the indices behind
-the score, \code{compare} and \code{cutoff} say which values are flagged, \code{nominal} is the share
-the rule aims at. A \code{cutoff} that is infinite flags nobody, one that is \code{NA} could not be
-found; \code{note} says why.
+the score, \code{compare} and \code{cutoff} say which values are flagged. \code{nominal} is the share of
+the sample the rule aims at, \code{alpha} the share of careful persons. If \code{n_indices} is not
+\code{NA}, the row is for persons with that many scored indices. A \code{cutoff} that is infinite
+flags nobody, one that is \code{NA} could not be found; \code{note} says why.
 \item \code{values}: data frame with the values that are compared with the cut-offs, including the
-composites.
+composites and the z values of \code{\link[=cut_bootstrap]{cut_bootstrap()}}.
 \item \code{n_indices}: matrix with the number of indices behind each value.
+\item \code{flagged_at_cutoff}: for each \code{\link[=cut_bootstrap]{cut_bootstrap()}} rule on scales or thirds, whether values
+exactly at the cut-off are flagged as well, drawn at random per person.
 \item \code{by}: as in \code{\link[=cier_score]{cier_score()}}.
 }
 }

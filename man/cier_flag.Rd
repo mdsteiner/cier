@@ -19,7 +19,8 @@ cut-off found. Do not read it as \code{FALSE}.
 \item \code{rates}: data frame with the number of scores that were \code{evaluated} and \code{flagged}, the
 share the rule aimed at (\code{nominal}) and the share it flagged (\code{realised}, of those
 evaluated). For rules with several scores, the row \code{any} counts who is flagged by at
-least one.
+least one. \code{alpha} is the share of careful persons that \code{\link[=cut_bootstrap]{cut_bootstrap()}} accepts to flag;
+for scales and thirds, it refers to persons with any flagged block, not to blocks.
 \item \code{by}: as in \code{\link[=cier_score]{cier_score()}}.
 }
 }
