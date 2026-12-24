@@ -50,7 +50,7 @@
 #'   * `reasons`: character matrix with the same rows and one column per index that says why a
 #'     score is `NA`.
 #'   * `by`: as above.
-#'   * `n_items`: number of items per block (all items for `by = "person"`).
+#'   * `n_items`: number of items per block, named by block (all items for `by = "person"`).
 #'   * `suspicious`: for each index, whether `"high"` or `"low"` scores are suspicious.
 #'   * `x`: the object from [cier_prepare()].
 #' @references \bibshow{*}
@@ -110,7 +110,8 @@ compute_scores <- function(x, index, by, seed, own,
     }
   }
   new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
-                 n_items = tabulate(blocks$block[1L, ], length(blocks$labels)),
+                 n_items = stats::setNames(tabulate(blocks$block[1L, ], length(blocks$labels)),
+                                           blocks$labels),
                  suspicious = suspicious_ends(own)[index], x = x)
 }
 

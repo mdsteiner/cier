@@ -14,7 +14,9 @@ An object of class \code{cier_flags}, a list with
 \itemize{
 \item \code{flags}: data frame with one row per person (and scale or third) and one column per rule.
 \code{NA} means that the rule could not evaluate this person, because no index was scored or no
-cut-off found. Do not read it as \code{FALSE}.
+cut-off found. Do not read it as \code{FALSE}. The rows are those of \code{values} in \code{cutoffs}. For
+scales and thirds, their order can differ from that of sorted scores; combine the two with
+\code{\link[=merge]{merge()}} by \code{person} and \code{scale} or \code{third}.
 \item \code{n_indices}: matrix with the number of indices each flag rests on.
 \item \code{rates}: data frame with the number of scores that were \code{evaluated} and \code{flagged}, the
 share the rule aimed at (\code{nominal}) and the share it flagged (\code{realised}, of those

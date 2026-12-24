@@ -12,7 +12,7 @@ scored <- function(..., by = "person", n_items = 10L) {
     units[[by]] <- rep(seq_along(n_items), each = n)
   }
   reasons <- ifelse(is.na(as.matrix(values)), "a reason", NA)
-  new_cier_score(cbind(units, values), reasons, by, n_items)
+  new_cier_score(cbind(units, values), reasons, by, stats::setNames(n_items, seq_along(n_items)))
 }
 find_quietly <- function(...) suppressMessages(cier_find_cutoff(...))
 flagged <- function(scores, rule) cier_flag(find_quietly(scores, list(r = rule)))$flags$r
@@ -171,7 +171,7 @@ test_that("all blocks of a full straightliner are flagged by the share", {
   x <- suppressMessages(cier_prepare(answers, scales = scales, reverse = FALSE, order = "columns"))
   for (by in c("scale", "third")) {
     s <- cier_score(x, by = by, seed = 1)
-    expect_identical(s$n_items, if (by == "scale") c(5L, 8L, 10L) else c(8L, 8L, 7L))
+    expect_identical(unname(s$n_items), if (by == "scale") c(5L, 8L, 10L) else c(8L, 8L, 7L))
     f <- cier_flag(cier_find_cutoff(s, cut_share()))
     expect_identical(f$flags$share[f$flags$person == 7], rep(TRUE, 3))
   }
@@ -214,6 +214,112 @@ test_that("flags do not depend on the row", {
   rules <- list(cut_share(), cut_elbow(), cut_kneedle(), cut_convention(), cut_mean_sd())
   flags <- function(s) cier_flag(cier_find_cutoff(s, rules))$flags
   expect_identical(unname(as.list(flags(s)[rows, ])), unname(as.list(flags(shuffled))))
+})
+
+test_that("scales and thirds can be sorted, but not left out", {
+  bfi <- bfi_careless[1:150, 1:44]
+  reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
+  x <- suppressMessages(cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns"))
+  null <- cier_null(x, by = c("scale", "third"), n_sim = 1500, seed = 1)
+  rules <- list(share = cut_share(), long = cut_share(index = "longstring"), elbow = cut_elbow(),
+                bootstrap = cut_bootstrap(null), ties = cut_bootstrap(null, index = "longstring"))
+  for (by in c("scale", "third")) {
+    s <- cier_score(x, by = by)
+    k <- find_quietly(s, rules, seed = 1)
+    # The random decision at the cut-off must stay with its person.
+    expect_true(any(k$values$z_ties == k$cutoffs$cutoff[k$cutoffs$rule == "ties"]))
+    by_person <- order(s$scores$person)
+    shuffled <- with_local_seed(2, function() sample(nrow(s$scores)))
+    for (rows in list(by_person, shuffled)) {
+      other <- replace(s, "scores", list(s$scores[rows, ]))
+      rownames(other$scores) <- NULL
+      expect_identical(cier_flag(find_quietly(other, rules, seed = 1)), cier_flag(k))
+      other$scores$person <- as.character(other$scores$person)
+      expect_identical(cier_flag(find_quietly(other, rules, seed = 1)), cier_flag(k))
+    }
+    other$scores[[by]] <- NULL
+    expect_error(cier_find_cutoff(other, cut_share()), class = "cier_error_input")
+    n <- nrow(s$scores)
+    for (rows in list(which(s$scores[[by]] != s$scores[[by]][1]), -n, c(2, 2:n), c(1:n, 1))) {
+      other <- replace(s, "scores", list(s$scores[rows, ]))
+      for (rule in list(cut_share(), cut_bootstrap(null))) {
+        error <- expect_error(cier_find_cutoff(other, rule), class = "cier_error_input")
+        expect_identical(error$data$arg, "scores")
+      }
+    }
+  }
+})
+
+test_that("the values can be sorted and filtered before flagging", {
+  # gaps, so that the number of scored indices and with it the cut-off differ between persons
+  bfi <- as.matrix(bfi_careless[1:150, 1:44])
+  bfi[1:60, -(1:2)] <- NA
+  reversed <- setdiff(grep("_R$", colnames(bfi), value = TRUE), "v_BFI_OP9_R")
+  x <- suppressMessages(cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns"))
+  null <- suppressMessages(cier_null(x, by = c("person", "scale"), n_sim = 1500, seed = 1))
+  rules <- list(share = cut_share(), all = cut_bootstrap(null, .2),
+                ties = cut_bootstrap(null, .2, "longstring"))
+  for (by in c("person", "scale")) {
+    k <- find_quietly(cier_score(x, by = by, seed = 1), rules, seed = 1)
+    f <- cier_flag(k)
+    n <- nrow(k$values)
+    shuffled <- with_local_seed(2, function() sample(n))
+    for (rows in list(shuffled, shuffled[1:100])) {
+      other <- k
+      other$values <- k$values[rows, ]
+      other$values$person <- as.numeric(other$values$person)
+      moved <- cier_flag(other)
+      expect_equal(moved$flags, f$flags[rows, ])
+      expect_identical(moved$n_indices, f$n_indices[rows, ])
+    }
+    expect_equal(cier_flag(replace(k, "values", list(k$values[shuffled, ])))$rates, f$rates)
+    other$values$person[1] <- 1000
+    error <- expect_error(cier_flag(other), class = "cier_error_input")
+    expect_identical(error$data$arg, "cutoffs")
+  }
+  expect_identical(unit_keys(data.frame(person = 1e5, scale = "a"), "scale"), "100000 a")
+
+  # numbers of the participants instead of the rows
+  s <- cier_score(x, seed = 1)
+  f <- cier_flag(find_quietly(s, rules))
+  for (id in list(7.5e12 + 1:150, 1 + 1:150 / 1000)) {
+    s$scores$person <- id
+    k <- find_quietly(s, rules)
+    expect_identical(rownames(k$n_indices), unit_keys(k$values, "person"))
+    expect_identical(cier_flag(k)$flags[-1], f$flags[-1])
+    k$values <- k$values[150:1, ]
+    expect_equal(cier_flag(k)$flags[-1], f$flags[150:1, -1])
+  }
+  k$values <- k$values[0, ]
+  expect_identical(cier_flag(k)$rates$evaluated, rep(0, nrow(f$rates)))
+  for (person in list(rep(1:75, each = 2), NULL)) {
+    s$scores$person <- NULL
+    s$scores$person <- person
+    error <- expect_error(cier_find_cutoff(s, rules), class = "cier_error_input")
+    expect_identical(error$data$arg, "scores")
+  }
+})
+
+test_that("scores and values can be filtered on an index that is NA for some", {
+  s <- scored(lazr = 1:20, rpr = replace(20:1 / 20, c(3, 8, 11), NA))
+  kept <- s$scores$rpr > .2
+  flag <- function(cutoffs) {
+    f <- cier_flag(cutoffs)
+    rownames(f$flags) <- NULL
+    f
+  }
+  by_which <- replace(s, "scores", list(s$scores[which(kept), ]))
+  with_na <- replace(s, "scores", list(s$scores[kept, ]))
+  rules <- list(all = cut_share(), lazr = cut_share(.2, "lazr"))
+  expect_identical(flag(find_quietly(with_na, rules)), flag(find_quietly(by_which, rules)))
+
+  k <- find_quietly(s, c(rules, list(rpr = cut_share(.2, "rpr"))))
+  by_which <- replace(k, "values", list(k$values[which(k$values$rpr > .2), ]))
+  with_na <- replace(k, "values", list(k$values[k$values$rpr > .2, ]))
+  expect_identical(flag(with_na), flag(by_which))
+  # a row with values, but without its person, is not left out silently
+  k$values$person[1] <- NA
+  expect_error(cier_flag(k), class = "cier_error_input")
 })
 
 test_that("rules are named, and wrong input is an error", {

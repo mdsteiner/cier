@@ -1,5 +1,6 @@
 # The indices whose simulated scores at the level of `scores` can give a cut-off.
-simulated_indices <- function(null, scores, call) {
+simulated_indices <- function(rule, scores, call) {
+  null <- rule$null
   simulated <- null$scores[[scores$by]]
   if (is.null(simulated)) {
     cier_abort("cier_error_input", c(
@@ -7,9 +8,20 @@ simulated_indices <- function(null, scores, call) {
       i = "Add {.val {scores$by}} to {.arg by} in {.fn cier_null}."
     ), data = list(arg = "rules"), call = call)
   }
-  if (!identical(unname(null$n_items[[scores$by]]), scores$n_items)) {
-    cier_abort("cier_error_input", "{.arg scores} and the null distribution must come from the \\
-               same questionnaire.", data = list(arg = "rules"), call = call)
+  # With names, because scales of the same length can be in another order.
+  same_blocks <- identical(null$n_items[[scores$by]], scores$n_items)
+  index <- intersect(dimnames(simulated)[[3L]], colnames(scores$reasons))
+  if (!is.null(rule$index) && !identical(rule$index, "each")) {
+    index <- intersect(index, rule$index)
+  }
+  differs <- differing_items(null$items, describe_items(scores$x), scores$by, index)
+  if (!same_blocks || length(differs) > 0L) {
+    cier_abort("cier_error_input", c(
+      "{.arg scores} and the null distribution must come from the same questionnaire.",
+      x = if (length(differs) > 0L) {
+        "In the null distribution, some items have another {.or {differs}}, or another name."
+      }
+    ), data = list(arg = "rules", differs = differs), call = call)
   }
   varies <- apply(simulated, 3L, function(v) {
     v <- round(v[!is.na(v)], 10L)
@@ -20,6 +32,46 @@ simulated_indices <- function(null, scores, call) {
                the same, so they give no cut-off.", data = list(arg = "rules"), call = call)
   }
   names(which(varies))
+}
+
+# What the indices need to know about each item; NULL if it was not stated. The position is left
+# out if it differs between persons, because it then differs between samples as well.
+describe_items <- function(x) {
+  key <- if (!is.null(x$reverse)) keying(x)
+  position <- x$order$position
+  if (is.matrix(position)) {
+    position <- unique(position[!is.na(position[, 1L]), , drop = FALSE])
+    position <- if (nrow(position) == 1L) position[1L, ]
+  }
+  list(name = colnames(x$responses), scales = x$scales,
+       keying = if (!is.null(key)) paste(key$sign, key$shift),
+       position = unname(position))
+}
+
+# In what the items of the null differ from those scored, as far as `index` uses it. As in
+# cier_prepare(), items are matched by name, or by position if no name matches.
+differing_items <- function(simulated, scored, by, index) {
+  item <- match(scored$name, simulated$name)
+  if (all(is.na(item))) {
+    item <- seq_along(scored$name)
+  }
+  differ <- function(what, form = identity) {
+    !is.null(simulated[[what]]) && !is.null(scored[[what]]) &&
+      !identical(form(simulated[[what]][item]), form(scored[[what]]))
+  }
+  # rpr needs to know which items belong together, but not the names of the scales.
+  grouping <- function(v) match(v, unique(v))
+  raw <- index_table$index[!index_table$reverse]
+  other_scales <- if (by == "scale") {
+    differ("scales")
+  } else {
+    "rpr" %in% index && differ("scales", grouping)
+  }
+  # Per scale, only the sequence within the scale matters.
+  within <- function(v) if (by == "scale") stats::ave(v, scored$scales, FUN = rank) else v
+  uses_order <- by == "third" || any(index %in% index_table$index[index_table$order])
+  c(if (other_scales) "scale", if (!all(index %in% raw) && differ("keying")) "keying",
+    if (uses_order && differ("position", within)) "position")
 }
 
 # Persons: every index has its own cut-off. The level alpha is divided by the number of indices

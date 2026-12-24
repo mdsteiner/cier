@@ -210,13 +210,14 @@ check_range <- function(range, responses, reverse, call) {
   range
 }
 
-# A vector becomes one column. A time difference (end - start) comes in a unit that R chooses.
+# A vector becomes a data frame, so that its column gets the same checks. A time difference
+# (end - start) comes in a unit that R chooses.
 convert_seconds <- function(seconds) {
   in_seconds <- function(v) if (inherits(v, "difftime")) as.numeric(v, units = "secs") else v
   if (is.data.frame(seconds)) {
     seconds[] <- lapply(seconds, in_seconds)
   } else if (length(dim(seconds)) < 2L) {
-    seconds <- matrix(in_seconds(seconds), ncol = 1L)
+    seconds <- list2DF(list(seconds = in_seconds(seconds)))
   }
   seconds
 }

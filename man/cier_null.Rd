@@ -34,8 +34,9 @@ numbers are used.}
 An object of class \code{cier_null}, a list with
 \itemize{
 \item \code{scores}: for each level in \code{by}, a simulated person x block x index array.
-\item \code{n_items}: for each level, the number of items per block.
+\item \code{n_items}: for each level, the number of items per block, named by block.
 \item \code{n}: number of persons per simulated data set.
+\item \code{items}: list with the name, scale, keying and position of each item.
 }
 }
 \description{

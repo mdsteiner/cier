@@ -96,7 +96,7 @@ test_that("persons: strictly beyond alpha / m, with m counted per person", {
   scored <- function(...) {
     values <- data.frame(...)
     new_cier_score(cbind(person = seq_len(nrow(values)), values), ifelse(is.na(values), "", NA),
-                   "person", 30L)
+                   "person", c("1" = 30L))
   }
   # type 7 quantiles of 1..100: 90 % 90.1, 95 % 95.05
   s <- scored(lazr = c(91, 91, 95, 96, NA, NA), irv = c(NA, 50, 50, 50, 10, NA))
@@ -146,6 +146,148 @@ test_that("blocks: ties are drawn per person, by seed, and reported", {
   cier_null(x, "longstring", n_sim = 300, seed = 1)
   cier_find_cutoff(s, cut_bootstrap(null), seed = 1)
   expect_identical(runif(1), expected)
+})
+
+test_that("scales of equal length in another order are not the same questionnaire", {
+  items <- `colnames<-`(answers[, 1:8], letters[1:8])
+  same_size <- function(columns) {
+    prepare(items[, columns], scales = rep(c("a", "b"), each = 4)[columns], reverse = FALSE,
+            order = "columns")
+  }
+  null <- cier_null(same_size(1:8), "irv", c("person", "scale"), n_sim = 80, seed = 1)
+  for (by in c("person", "scale")) {
+    s <- cier_score(same_size(1:8), "irv", by)
+    expect_identical(null$n_items[[by]], s$n_items)
+  }
+  expect_s3_class(cier_find_cutoff(s, cut_bootstrap(null), seed = 1), "cier_cutoffs")
+  # every item still has its scale, but the first scale is now the second
+  reversed_columns <- cier_score(same_size(8:1), "irv", "scale")
+  expect_error(cier_find_cutoff(reversed_columns, cut_bootstrap(null)), class = "cier_error_input")
+})
+
+test_that("a null whose items belong to other scales is refused", {
+  data <- `colnames<-`(answers[, 1:12], letters[1:12])
+  blocks <- rep(c("s1", "s2", "s3"), each = 4)
+  mixed <- rep(c("s1", "s2", "s3"), 4)
+  prepared <- function(data, scales) prepare(data, scales = scales, reverse = FALSE)
+  null <- cier_null(prepared(data, blocks), c("irv", "rpr"), "person", n_sim = 80, seed = 1)
+  per_scale <- cier_null(prepared(data, blocks), "irv", "scale", n_sim = 80, seed = 1)
+  cut <- function(x, by, null, index = c("irv", if (by == "person") "rpr")) {
+    cier_find_cutoff(cier_score(x, index, by, seed = 1), cut_bootstrap(null), seed = 1)
+  }
+  expect_error(cut(prepared(data, mixed), "person", null), "another scale",
+               class = "cier_error_input")
+  expect_error(cut(prepared(data, mixed), "scale", per_scale), "another scale",
+               class = "cier_error_input")
+  # the same items in other columns, or with other names in the same columns
+  moved <- c(4:1, 8:5, 12:9)
+  same <- list(prepared(data, blocks), prepared(data[, moved], blocks[moved]),
+               prepared(unname(data), blocks))
+  for (x in same) {
+    expect_s3_class(cut(x, "person", null), "cier_cutoffs")
+    expect_s3_class(cut(x, "scale", per_scale), "cier_cutoffs")
+  }
+  expect_error(cut(prepared(data[, c(5:8, 1:4, 9:12)], blocks), "scale", per_scale),
+               "another scale", class = "cier_error_input")
+  # per person, the scales matter only for rpr, and their names not at all
+  expect_s3_class(cut(prepared(data, mixed), "person", null, "irv"), "cier_cutoffs")
+  without_rpr <- cier_null(prepared(data, blocks), "irv", "person", n_sim = 80, seed = 1)
+  expect_s3_class(cut(prepared(data, mixed), "person", without_rpr), "cier_cutoffs")
+  expect_s3_class(cut(prepared(data, rep(3:1, each = 4)), "person", null), "cier_cutoffs")
+  expect_error(cut(prepared(data, rep(3:1, each = 4)), "scale", per_scale),
+               class = "cier_error_input")
+  renamed <- `colnames<-`(data, replace(letters[1:12], 2, "new"))
+  expect_error(cut(prepared(renamed, blocks), "person", null), "another name",
+               class = "cier_error_input")
+  # scales stated on one side only
+  expect_s3_class(cut(prepare(data, reverse = FALSE), "person", null, "irv"), "cier_cutoffs")
+})
+
+test_that("a null with another keying is refused where the indices use it", {
+  data <- `colnames<-`(answers[, 1:12], letters[1:12])
+  keyed <- function(reverse, range = c(1, 5), columns = 1:12) {
+    prepare(data[, columns], scales = rep(1:3, each = 4)[columns], reverse = reverse,
+            range = range)
+  }
+  own <- cier_index(function(a) rowMeans(a), "high")
+  index <- list("irv", "rpr", "person_total", own = own)
+  null <- cier_null(keyed(c("b", "g")), index, "person", n_sim = 80, seed = 1)
+  cut <- function(x, index, rule = cut_bootstrap(null)) {
+    cier_find_cutoff(suppressMessages(cier_score(x, index, seed = 1)), rule)
+  }
+  for (one in list("rpr", "person_total", list(own = own))) {
+    expect_s3_class(cut(keyed(c("g", "b"), columns = 12:1), one), "cier_cutoffs")
+    # not reversed, and reversed on another range
+    for (x in list(keyed(FALSE), keyed(c("b", "h")), keyed(c("b", "g"), c(0, 5)))) {
+      error <- expect_error(cut(x, one), "another keying", class = "cier_error_input")
+      expect_identical(error$data$differs, "keying")
+    }
+  }
+  # irv reads the raw answers; not stated is not another keying
+  for (x in list(keyed(FALSE), keyed(NULL))) {
+    expect_s3_class(cut(x, "irv"), "cier_cutoffs")
+  }
+  # only the indices that the rule names count
+  for (raw in c("irv", "person_total")) {
+    result <- rlang::catch_cnd(cut(keyed(FALSE), index, cut_bootstrap(null, index = raw)), "error")
+    expect_identical(is.null(result), raw == "irv")
+  }
+  expect_error(cut(keyed(FALSE), index, cut_bootstrap(null, index = "each")), "another keying",
+               class = "cier_error_input")
+  # asked for, but not computed on one side
+  expect_s3_class(suppressMessages(cut(keyed(NULL), c("irv", "person_total"))), "cier_cutoffs")
+  own_raw <- list(own = cier_index(function(a) rowMeans(a), "high", keyed = FALSE))
+  not_stated <- cier_null(keyed(NULL), own_raw, "person", n_sim = 80, seed = 1)
+  expect_s3_class(cut(keyed("b"), own_raw, cut_bootstrap(not_stated)), "cier_cutoffs")
+  # the range of items that are not reversed does not matter
+  wide <- cbind(1, rep(5:6, c(7, 5)))
+  expect_s3_class(cut(keyed(c("b", "g"), wide), "rpr"), "cier_cutoffs")
+})
+
+test_that("a null with another order is refused where the indices use it", {
+  data <- `colnames<-`(answers[, 1:12], letters[1:12])
+  ordered <- function(order, columns = 1:12) {
+    prepare(data[, columns], scales = rep(1:3, each = 4)[columns], reverse = FALSE, order = order)
+  }
+  index <- c("longstring", "irv", "lazr")
+  levels <- c("person", "scale", "third")
+  null <- cier_null(ordered("columns"), index, n_sim = 80, seed = 1)
+  accepted <- function(x, by, index, null) {
+    s <- cier_score(x, index, by)
+    result <- rlang::catch_cnd(suppressMessages(cier_find_cutoff(s, cut_bootstrap(null), seed = 1)),
+                               "cier_error_input")
+    if (!is.null(result)) expect_identical(result$data$differs, "position")
+    is.null(result)
+  }
+  blocks_swapped <- c(5:8, 1:4, 9:12)
+  other <- list(ordered(12:1), ordered(blocks_swapped))
+  for (one in c("longstring", "lazr")) {
+    for (x in other) expect_false(accepted(x, "person", one, null))
+    # the sequence within the scales is the same if whole scales change places
+    expect_false(accepted(other[[1]], "scale", one, null))
+    expect_true(accepted(other[[2]], "scale", one, null))
+  }
+  expect_true(accepted(other[[1]], "person", "irv", null))
+  expect_true(accepted(other[[1]], "scale", "irv", null))
+  expect_false(accepted(other[[2]], "third", "irv", null))
+  # the same positions in moved columns, and orders that differ between persons
+  moved <- c(4:1, 8:5, 12:9)
+  each <- with_local_seed(1, function() t(replicate(40, sample.int(12))))
+  per_person <- cier_null(ordered(each), index, n_sim = 80, seed = 1)
+  for (by in levels) {
+    expect_true(accepted(ordered("columns"), by, index, null))
+    expect_true(accepted(ordered(moved, moved), by, index, null))
+    expect_true(accepted(ordered(each), by, index, null))
+    expect_true(accepted(ordered(each[40:1, ]), by, index, per_person))
+  }
+  # one order for all, stated for each person, with one person without a position
+  as_matrix <- function(order) {
+    ordered(rbind(replace(order, 1, NA), matrix(order, 39, 12, byrow = TRUE)))
+  }
+  expect_true(accepted(as_matrix(1:12), "person", index, null))
+  expect_false(accepted(as_matrix(12:1), "person", index, null))
+  expect_false(accepted(ordered(12:1), "person", index,
+                        cier_null(as_matrix(1:12), index, "person", n_sim = 80, seed = 1)))
 })
 
 test_that("null scores do not depend on the rows, also with gaps and an order per person", {

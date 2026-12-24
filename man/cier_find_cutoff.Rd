@@ -7,7 +7,8 @@
 cier_find_cutoff(scores, rules, seed = NULL)
 }
 \arguments{
-\item{scores}{Object from \code{\link[=cier_score]{cier_score()}}.}
+\item{scores}{Object from \code{\link[=cier_score]{cier_score()}}. Its scores may be sorted. Persons may be left out only
+if the scores are per person; scores per scale or third must be complete.}
 
 \item{rules}{A rule (see \link{cut_rules}) or a named list of rules, to compare them.}
 
@@ -23,8 +24,11 @@ the sample the rule aims at, \code{alpha} the share of careful persons. If \code
 \code{NA}, the row is for persons with that many scored indices. A \code{cutoff} that is infinite
 flags nobody, one that is \code{NA} could not be found; \code{note} says why.
 \item \code{values}: data frame with the values that are compared with the cut-offs, including the
-composites and the z values of \code{\link[=cut_bootstrap]{cut_bootstrap()}}.
-\item \code{n_indices}: matrix with the number of indices behind each value.
+composites and the z values of \code{\link[=cut_bootstrap]{cut_bootstrap()}}. Scales and thirds are in the order of
+\code{\link[=cier_score]{cier_score()}}, even if \code{scores} was sorted. You may sort or filter the rows before
+\code{\link[=cier_flag]{cier_flag()}}.
+\item \code{n_indices}: matrix with the number of indices behind each value. Its row names are the
+person (and scale or third).
 \item \code{flagged_at_cutoff}: for each \code{\link[=cut_bootstrap]{cut_bootstrap()}} rule on scales or thirds, whether values
 exactly at the cut-off are flagged as well, drawn at random per person.
 \item \code{by}, \code{x}: as in \code{\link[=cier_score]{cier_score()}}.

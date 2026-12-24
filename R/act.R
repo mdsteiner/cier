@@ -75,7 +75,17 @@ cier_act <- function(flags, action = c("exclude", "partial"), rule = NULL) {
   labels <- item_blocks(flags$x, flags$by)$labels
   n <- nrow(flags$x$responses)
   block <- if (flags$by == "person") 1L else match(flags$flags[[flags$by]], labels)
-  flagged <- (flags$flags$person + (block - 1L) * n)[flag %in% TRUE]
+  unit <- match(flags$flags[["person"]], seq_len(n)) + (block - 1L) * n
+  flagged <- unit[flag %in% TRUE]
+  # Otherwise, flagged persons or blocks that are not recognised would be kept without a word.
+  if (length(unit) != length(flag) || anyNA(flagged) || !all(flag %in% c(TRUE, FALSE, NA))) {
+    needed <- c("person", if (flags$by != "person") flags$by, rule)
+    cier_abort("cier_error_input", c(
+      "{.code $flags} in {.arg flags} was changed and no longer fits the data.",
+      i = "Keep the columns {.field {needed}} as {.fn cier_flag} returns them. Rows can be sorted \\
+           or left out."
+    ), data = list(arg = "flags"), call = call)
+  }
   new_cier_action(flags$x, flags$by, action, rule,
                   removed = seq_len(n * length(labels)) %in% flagged,
                   not_evaluated = sum(is.na(flag)))

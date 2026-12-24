@@ -158,6 +158,22 @@ test_that("functions of the user, and wrong input", {
   never <- cier_sensitivity(d, statistic = function(a) NA, draws = 19)$statistics
   expect_true(is.na(never$all_data) && is.na(never$rank))
   expect_output(print(s), "na_draws: random removals without a result")
+  # no result for all data, but one without person 1
+  for (none in list(c(m = NA), NA)) {
+    later <- function(a) if ("1" %in% rownames(a)) none else c(m = mean(a))
+    partial <- new_cier_action(x, "scale", "partial", "p", seq_len(160) == 3)
+    s <- cier_sensitivity(partial, d, statistic = later, draws = 19)$statistics
+    expect_identical(s$statistic, c("m", "m"))
+    expect_true(all(is.na(s[c("all_data", "difference", "random_95", "rank", "na_draws")])))
+    expect_equal(s$cleaned, c(NA, mean(keyed(answers)[-(1:4), ])))
+  }
+  later <- function(a) if ("1" %in% rownames(a)) c(m = NA) else mean(a)
+  s <- cier_sensitivity(d, statistic = later, draws = 19)$statistics
+  expect_identical(s$statistic, "value1")
+  later <- function(a) if ("1" %in% rownames(a)) NA else c(m = mean(a), s = sd(a))
+  s <- cier_sensitivity(d, statistic = later, draws = 19)$statistics
+  expect_identical(s$statistic, c("m", "s"))
+  expect_identical(is.na(s$cleaned), c(FALSE, FALSE))
   other <- excluded(prepared(holes), 1:4)
   expect_error(cier_sensitivity(d, other), class = "cier_error_input")
   expect_error(cier_sensitivity(d, d), class = "cier_error_input")

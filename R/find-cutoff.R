@@ -3,7 +3,8 @@
 #' Applies rules such as [cut_share()] to the scores and returns the cut-offs. Nobody is flagged
 #' yet; that is what [cier_flag()] does.
 #'
-#' @param scores Object from [cier_score()].
+#' @param scores Object from [cier_score()]. Its scores may be sorted. Persons may be left out only
+#'   if the scores are per person; scores per scale or third must be complete.
 #' @param rules A rule (see [cut_rules]) or a named list of rules, to compare them.
 #' @param seed Whole number that makes [cut_bootstrap()] reproducible for scales and thirds; all
 #'   other rules involve no chance. By default, R's current random numbers are used.
@@ -23,8 +24,11 @@
 #'     `NA`, the row is for persons with that many scored indices. A `cutoff` that is infinite
 #'     flags nobody, one that is `NA` could not be found; `note` says why.
 #'   * `values`: data frame with the values that are compared with the cut-offs, including the
-#'     composites and the z values of [cut_bootstrap()].
-#'   * `n_indices`: matrix with the number of indices behind each value.
+#'     composites and the z values of [cut_bootstrap()]. Scales and thirds are in the order of
+#'     [cier_score()], even if `scores` was sorted. You may sort or filter the rows before
+#'     [cier_flag()].
+#'   * `n_indices`: matrix with the number of indices behind each value. Its row names are the
+#'     person (and scale or third).
 #'   * `flagged_at_cutoff`: for each [cut_bootstrap()] rule on scales or thirds, whether values
 #'     exactly at the cut-off are flagged as well, drawn at random per person.
 #'   * `by`, `x`: as in [cier_score()].
@@ -49,6 +53,15 @@ cier_find_cutoff <- function(scores, rules, seed = NULL) {
   }
   check_seed(seed, call)
   rules <- check_rules(rules, scores, call)
+  scores$scores <- without_empty_rows(scores$scores)
+  if (scores$by != "person") {
+    scores$scores <- in_block_order(scores, call)
+  } else if (is.null(scores$scores[["person"]]) || anyDuplicated(scores$scores[["person"]]) > 0L) {
+    cier_abort("cier_error_input", c(
+      "{.arg scores} must have a column {.field person} with every person only once.",
+      i = "Keep this column as it is; it is the row in the data."
+    ), data = list(arg = "scores"), call = call)
+  }
   cuttable <- cuttable_values(scores)
   # The same draw for all rules, so that a larger alpha never flags fewer persons.
   if (scores$by != "person" && any(vapply(rules, `[[`, "", "name") == "bootstrap")) {
@@ -83,11 +96,44 @@ cier_find_cutoff <- function(scores, rules, seed = NULL) {
   }
   used <- unique(cutoffs$score)
   units <- scores$scores[setdiff(names(scores$scores), colnames(scores$reasons))]
+  rownames(n_indices) <- unit_keys(units, scores$by)
   structure(list(cutoffs = cutoffs, values = cbind(units, value[, used, drop = FALSE]),
                  n_indices = n_indices[, used, drop = FALSE],
                  flagged_at_cutoff = Filter(Negate(is.null), lapply(found, `[[`,
                                                                     "flagged_at_cutoff")),
                  by = scores$by, x = scores$x), class = "cier_cutoffs")
+}
+
+# Filtering with `[` turns every NA in the condition into a row of NA.
+without_empty_rows <- function(data) data[rowSums(!is.na(data)) > 0L, ]
+
+# All blocks of person 1, 2, ... in the first scale or third, then in the next, because users may
+# have sorted the scores.
+in_block_order <- function(scores, call) {
+  given <- scores$scores
+  block <- match(given[[scores$by]], names(scores$n_items))
+  n <- nrow(scores$reasons) / length(scores$n_items)
+  person <- match(given[["person"]], seq_len(n))
+  row <- match(seq_len(nrow(scores$reasons)), person + (block - 1L) * n)
+  if (anyNA(row) || nrow(given) != length(row)) {
+    cier_abort("cier_error_input", c(
+      "{.arg scores} must have every {scores$by} of every person exactly once.",
+      x = if (anyNA(row)) "{sum(is.na(row))} of {length(row)} are missing.",
+      i = "Leave out persons or items in {.fn cier_prepare}, or filter the flags.",
+      i = "Keep the columns {.field person} and {.field {scores$by}} as they are."
+    ), data = list(arg = "scores"), call = call)
+  }
+  given <- given[row, ]
+  given$person <- person[row]
+  rownames(given) <- NULL
+  given
+}
+
+# One string per person or block. With all digits, because paste() turns 100000 into "1e+05".
+unit_keys <- function(units, by) {
+  person <- units[["person"]]
+  person <- if (is.double(person)) sprintf("%.17g", person) else as.character(person)
+  if (by == "person") person else paste(person, units[[by]])
 }
 
 # The indices of the two composites. Time is in neither: it says how fast, not how.
@@ -181,7 +227,7 @@ expand_rule <- function(rule, name, scores, call) {
   each <- identical(rule$index, "each")
   composite <- identical(rule$index, "composites")
   able <- switch(rule$name, convention = names(conventions),
-                 bootstrap = simulated_indices(rule$null, scores, call), scored)
+                 bootstrap = simulated_indices(rule, scores, call), scored)
   usable <- intersect(scored, able)
   wanted <- if (each || is.null(rule$index)) {
     usable

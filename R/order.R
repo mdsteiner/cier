@@ -37,7 +37,10 @@ check_order <- function(order, n, items, call) {
   }
   shared <- length(dim(order)) < 2L
   if (shared) {
-    order <- t(order)
+    # By way of a data frame, so that a vector gets the same checks as a column.
+    labels <- names(order)
+    order <- t(as_number_matrix(list2DF(list(order = order)), "order", call))
+    dimnames(order) <- list(NULL, labels)
   }
   position <- align_items(as_number_matrix(order, "order", call), items, "order", call)
   if (ncol(position) != length(items) || !(shared || nrow(position) == n)) {

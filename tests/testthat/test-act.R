@@ -67,6 +67,30 @@ test_that("the data go with the flags through all steps", {
   }
 })
 
+test_that("flags that no longer fit the data are an error", {
+  x <- prepare(small, scales = small_scales, order = "columns")
+  for (by in c("person", "scale", "third")) {
+    f <- flags_of(x, by, r = seq_len(4 * c(person = 1, scale = 2, third = 3)[[by]]) %in% c(2, 4))
+    f$flags$r[1] <- NA
+    action <- if (by == "person") "exclude" else "partial"
+    act_on <- function(flags) cier_act(replace(f, "flags", list(flags)), action)
+    dropped <- lapply(unique(c("person", by, "r")), function(name) replace(f$flags, name, NULL))
+    renamed <- lapply(unique(c("person", by)), function(name) {
+      replace(f$flags, name, list(paste0("new_", f$flags[[name]])))
+    })
+    beyond <- transform(f$flags, person = person + 4L)
+    as_text <- transform(f$flags, r = ifelse(r, "1", "0"))
+    for (flags in c(dropped, renamed, list(beyond, as_text))) {
+      error <- expect_error(act_on(flags), class = "cier_error_input")
+      expect_identical(error$data$arg, "flags")
+    }
+    # This way of filtering turns a flag that is NA into a row of NA.
+    expect_identical(act_on(f$flags[f$flags$r, ]), act_on(f$flags))
+    converted <- transform(f$flags, person = factor(person), r = 1 * r)
+    expect_identical(act_on(converted), act_on(f$flags))
+  }
+})
+
 test_that("cier_random() removes as many units, and a part of what a stricter rule removes", {
   x <- prepare(holes, scales = scales, reverse = reversed, range = c(1, 5), order = per_person)
   for (by in c("person", "scale", "third")) {

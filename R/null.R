@@ -26,8 +26,9 @@
 #'
 #' @return An object of class `cier_null`, a list with
 #'   * `scores`: for each level in `by`, a simulated person x block x index array.
-#'   * `n_items`: for each level, the number of items per block.
+#'   * `n_items`: for each level, the number of items per block, named by block.
 #'   * `n`: number of persons per simulated data set.
+#'   * `items`: list with the name, scale, keying and position of each item.
 #' @references \bibshow{*}
 #' @seealso [cut_bootstrap()]
 #' @export
@@ -60,7 +61,7 @@ cier_null <- function(x, index = NULL, by = c("person", "scale", "third"), n_sim
     score_null(simulate_null(x, cor, n_sim), levels, index$own)
   })
   structure(list(scores = scores, n_items = lapply(rlang::set_names(names(levels)), block_sizes, x),
-                 n = nrow(x$responses)), class = "cier_null")
+                 n = nrow(x$responses), items = describe_items(x)), class = "cier_null")
 }
 
 # For each level the indices to compute. Levels without any are left out.
@@ -145,11 +146,13 @@ score_null <- function(samples, levels, own) {
   })
 }
 
-# Number of items per block, in the order of cier_score().
+# Number of items per block, as in cier_score().
 block_sizes <- function(by, x) {
   n_items <- ncol(x$responses)
-  switch(by, person = n_items, scale = tabulate(match(x$scales, unique(x$scales))),
-         third = tabulate(thirds(n_items), 3L))
+  scales <- unique(x$scales)
+  switch(by, person = c("1" = n_items),
+         scale = stats::setNames(tabulate(match(x$scales, scales)), scales),
+         third = stats::setNames(tabulate(thirds(n_items), 3L), 1:3))
 }
 
 polychoric <- function(responses, call) {

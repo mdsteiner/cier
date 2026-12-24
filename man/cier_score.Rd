@@ -26,7 +26,7 @@ index. \code{person} is the row in the data.
 \item \code{reasons}: character matrix with the same rows and one column per index that says why a
 score is \code{NA}.
 \item \code{by}: as above.
-\item \code{n_items}: number of items per block (all items for \code{by = "person"}).
+\item \code{n_items}: number of items per block, named by block (all items for \code{by = "person"}).
 \item \code{suspicious}: for each index, whether \code{"high"} or \code{"low"} scores are suspicious.
 \item \code{x}: the object from \code{\link[=cier_prepare]{cier_prepare()}}.
 }

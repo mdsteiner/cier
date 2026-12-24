@@ -77,37 +77,46 @@ cier_sensitivity <- function(..., statistic = NULL, draws = 999, seed = NULL) {
   }
   answers <- keyed_answers(x)
   n <- nrow(answers)
+  label <- NULL
   compute <- function(answers, weights) {
     if (is.function(statistic)) {
-      own_statistics(statistic, answers, weights, before$label$statistic, call)
+      own_statistics(statistic, answers, weights, label$statistic, call)
     } else {
       scale_statistics(answers, x$scales, statistic, weights)
     }
   }
   everybody <- matrix(1, n, 1L)
-  before <- NULL
   before <- compute(answers, everybody)
-  all_data <- before$value[, 1L]
+  # NULL as long as a function has given no result: how many values it returns is not known yet.
+  label <- before$label
+  after <- list()
+  for (name in names(actions)) {
+    d <- actions[[name]]
+    after[[name]] <- if (d$action == "partial") {
+      compute(replace(answers, d$mask, NA), everybody)
+    } else {
+      compute(answers, matrix(1 * d$kept))
+    }
+    label <- label %||% after[[name]]$label
+  }
+  label <- label %||% data.frame(statistic = "value1", of = "")
+  all_data <- rep_len(before$value, nrow(label))
   units <- answered_units(x, "person")
   drawn <- if (any(vapply(actions, `[[`, "", "action") == "exclude")) {
     with_local_seed(seed, function() removal_orders(units, draws))
   }
   results <- lapply(names(actions), function(name) {
     d <- actions[[name]]
+    cleaned <- rep_len(after[[name]]$value, nrow(label))
     placed <- list(random_95 = NA_real_, rank = NA_real_, na_draws = NA_real_)
-    if (d$action == "partial") {
-      cleaned <- compute(replace(answers, d$mask, NA), everybody)$value[, 1L]
-    } else {
-      cleaned <- compute(answers, matrix(1 * d$kept))$value[, 1L]
-      k <- sum(d$removed[units])
-      if (k > 0L) {
-        weights <- matrix(1, n, draws)
-        weights[cbind(c(drawn[seq_len(k), ]), rep(seq_len(draws), each = k))] <- 0
-        random <- compute(answers, weights)$value
-        placed <- rank_change(all_data, cleaned - all_data, random - all_data)
-      }
+    k <- if (d$action == "exclude") sum(d$removed[units]) else 0L
+    if (k > 0L && !all(is.na(cleaned - all_data))) {
+      weights <- matrix(1, n, draws)
+      weights[cbind(c(drawn[seq_len(k), ]), rep(seq_len(draws), each = k))] <- 0
+      random <- compute(answers, weights)$value
+      placed <- rank_change(all_data, cleaned - all_data, random - all_data)
     }
-    data.frame(action = name, before$label, all_data = all_data, cleaned = cleaned,
+    data.frame(action = name, label, all_data = all_data, cleaned = cleaned,
                difference = cleaned - all_data, placed, row.names = NULL)
   })
   summary <- data.frame(action = names(actions), type = vapply(actions, `[[`, "", "action"),
@@ -192,7 +201,7 @@ check_actions <- function(actions, call) {
 
 # Both functions below return `label`, a data frame with one row per statistic, and `value`, a
 # matrix with one column per column of `weights`: 1 for persons in the sample, 0 for others.
-# labels: what `fun` returned for all data, NULL in that call itself.
+# labels: names of what `fun` returned before, NULL if it has not given a result yet.
 own_statistics <- function(fun, answers, weights, labels, call) {
   rownames(answers) <- seq_len(nrow(answers))
   value <- apply(weights, 2L, simplify = FALSE, function(w) {
@@ -214,7 +223,7 @@ own_statistics <- function(fun, answers, weights, labels, call) {
     as.numeric(out)
   })
   value <- do.call(cbind, value)
-  list(label = data.frame(statistic = labels %||% "value1", of = ""),
+  list(label = if (!is.null(labels)) data.frame(statistic = labels, of = ""),
        value = replace(value, !is.finite(value), NA))
 }
 

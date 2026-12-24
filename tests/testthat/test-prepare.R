@@ -181,6 +181,20 @@ test_that("time differences are converted to seconds", {
   expect_equal(c(full(seconds = data.frame(total = minutes))$seconds$values), 60 * 1:5)
 })
 
+test_that("a vector of times is checked like a column of a data frame", {
+  # a missing code declared in SPSS, as read by haven
+  coded <- structure(c(9999, 60, 70, 80, NA), na_values = 9999)
+  for (seconds in list(coded, data.frame(total = coded))) {
+    expect_identical(c(full(seconds = seconds)$seconds$values), c(NA, 60, 70, 80, NA))
+  }
+  clock <- as.POSIXct("2026-01-01", tz = "UTC") + 1:5
+  for (seconds in list(clock, as.POSIXlt(clock), data.frame(total = clock), as.list(1:5))) {
+    expect_error(full(seconds = seconds), class = "cier_error_input")
+  }
+  some_named <- stats::setNames(1:5, c("a", NA, "b", "c", "d"))
+  expect_equal(c(full(seconds = some_named)$seconds$values), 1:5)
+})
+
 test_that("the unit of the times follows from their shape", {
   expect_identical(full()$seconds$unit, "total")
   expect_identical(full(seconds = matrix(9, 5, 3))$seconds$unit, "page")

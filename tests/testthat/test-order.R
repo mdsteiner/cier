@@ -43,6 +43,17 @@ test_that("cier_prepare() keeps the direction of `order`", {
   expect_identical(prepared("columns"), 1:5)
 })
 
+test_that("one order for all as a vector is checked like a column of a data frame", {
+  prepared <- function(order) {
+    suppressMessages(cier_prepare(matrix(1L, 2L, 3L), order = order))$order$position
+  }
+  # a missing code declared in SPSS, as read by haven
+  expect_error(prepared(structure(c(99, 2, 1), na_values = 99)), class = "cier_error_input")
+  expect_identical(prepared(structure(c(3, 2, 1), na_values = 99)), 3:1)
+  error <- expect_error(prepared(c(1, 1, 2)), class = "cier_error_input")
+  expect_identical(error$data$rows, 1L)
+})
+
 test_that("gaps are closed and an incomplete person is NA, others unchanged", {
   position <- rbind(c(1, NA, 2), c(9, 2, 4), c(3, 2, 1))
   prepared <- suppressMessages(cier_prepare(matrix(1L, 3L, 3L), order = position))
