@@ -125,6 +125,13 @@ test_that("nobody or everybody flagged", {
   expect_true(all(cier_random(all)$removed))
 })
 
+test_that("data without any answer", {
+  x <- prepare(matrix(NA, 4, 6), scales = small_scales, reverse = FALSE)
+  d <- cier_act(flags_of(x, "person", r = c(TRUE, NA, NA, NA)))
+  expect_false(any(cier_random(d, seed = 1)$removed))
+  expect_true(all(is.na(cier_sensitivity(d, draws = 19)$statistics$rank)))
+})
+
 test_that("wrong input is an error", {
   x <- prepare(small, scales = small_scales)
   persons <- flags_of(x, "person", r1 = 1:4 == 1, r2 = 1:4 == 2)

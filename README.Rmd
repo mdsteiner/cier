@@ -21,13 +21,9 @@ knitr::opts_chunk$set(
 [![Codecov test coverage](https://codecov.io/gh/mdsteiner/cier/graph/badge.svg)](https://app.codecov.io/gh/mdsteiner/cier)
 <!-- badges: end -->
 
-`cier` screens survey data for careless and insufficient effort responding (C/IER) with
-indices computed from the response patterns and response times, cut-offs for these indices, and
-flags, and shows what changes when the flagged answers are removed.
-
-The package is in development. It shows which indices the data allow, computes them per person,
-scale or third of the questionnaire, and flags the scores beyond the cut-offs of the rules you
-choose.
+`cier` screens survey data for careless and insufficient effort responding (C/IER). It computes
+indices from the response patterns and response times, flags scores beyond a cut-off, and shows
+what changes when the flagged answers are removed. The package is in development.
 
 ## Installation
 

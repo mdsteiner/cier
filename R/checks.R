@@ -206,18 +206,29 @@ check_range <- function(range, responses, reverse, call) {
   outside <- t(responses) < range[, 1L] | t(responses) > range[, 2L]
   bad <- items[rowSums(outside, na.rm = TRUE) > 0L]
   if (length(bad) > 0L) {
+    given <- range(responses[, bad], na.rm = TRUE)
     cier_abort("cier_error_input", c(
       "{.arg responses} has answers outside {.arg range}.",
-      x = "Affected item{?s}: {.val {bad}}.",
+      x = "Affected column{?s}: {.val {bad}}.",
+      x = "The answers there go from {given[1]} to {given[2]}.",
+      i = "Check {.arg range} first: it is the lowest and highest possible answer.",
+      i = "Leave out columns that are not items, e.g. an ID.",
       i = "Recode codes for missing answers (e.g. -99) to {.code NA}."
-    ), data = list(arg = "range", items = bad), call = call)
+    ), data = list(arg = "range", items = bad, answers = given), call = call)
   }
   range
 }
 
 # A vector becomes a data frame, so that its column gets the same checks. A time difference
 # (end - start) comes in a unit that R chooses.
-convert_seconds <- function(seconds) {
+convert_seconds <- function(seconds, call) {
+  if (inherits(seconds, "difftime") && length(dim(seconds)) == 2L) {
+    convert <- c("units(seconds) <- \"secs\"", "seconds <- unclass(seconds)")
+    cier_abort("cier_error_input", c(
+      "{.arg seconds} is a matrix of time differences, not of numbers.",
+      i = "Convert it with {.code {convert[1]}} and then {.code {convert[2]}}."
+    ), data = list(arg = "seconds", convert = convert), call = call)
+  }
   in_seconds <- function(v) if (inherits(v, "difftime")) as.numeric(v, units = "secs") else v
   if (is.data.frame(seconds)) {
     seconds[] <- lapply(seconds, in_seconds)
@@ -232,7 +243,7 @@ check_seconds <- function(seconds, n, items, call) {
   if (is.null(seconds)) {
     return(NULL)
   }
-  values <- as_number_matrix(convert_seconds(seconds), "seconds", call)
+  values <- as_number_matrix(convert_seconds(seconds, call), "seconds", call)
   if (nrow(values) != n || ncol(values) > length(items)) {
     cier_abort("cier_error_input", c(
       "{.arg seconds} must have one row per person and one column per item or page (or be a \\

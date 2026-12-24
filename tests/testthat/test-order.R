@@ -70,10 +70,42 @@ test_that("duplicated positions are an error that names the rows", {
 
 test_that("the conversion suggested for item names gives positions", {
   answers <- matrix(1L, 2L, 5L, dimnames = list(NULL, letters[1:5]))
-  shown <- letters[seen_one]
-  error <- expect_error(cier_prepare(answers, order = shown), class = "cier_error_input")
-  hint <- "match(colnames(responses), sequence)"
-  expect_match(conditionMessage(error), hint, fixed = TRUE)
-  position <- eval(str2lang(hint), list(responses = answers, sequence = shown))
-  expect_identical(position, slow_position(seen_one))
+  converted <- function(shown) {
+    error <- expect_error(cier_prepare(answers, order = shown), class = "cier_error_input")
+    position <- eval(str2lang(error$data$convert), list(responses = answers, order = shown))
+    list(position = suppressMessages(cier_prepare(answers, order = position))$order$position,
+         columns = error$data$columns)
+  }
+  expect_identical(converted(letters[seen_one])$position, slow_position(seen_one))
+  shown <- rbind(letters[seen_one], letters[1:5])
+  expected <- rbind(slow_position(seen_one), 1:5)
+  expect_identical(converted(shown)$position, expected)
+  as_factors <- data.frame(shown, stringsAsFactors = TRUE)
+  expect_identical(converted(as_factors), list(position = expected, columns = names(as_factors)))
+  # one sequence for all, in a column or a row
+  for (one in list(data.frame(shown[1, ]), as.data.frame(shown[1, , drop = FALSE]))) {
+    expect_identical(converted(one)$position, slow_position(seen_one))
+  }
+  # one row per item instead of one per person
+  per_item <- data.frame(position = 1:5, item = letters[seen_one])
+  expect_identical(converted(per_item)$position, slow_position(seen_one))
+  expect_identical(converted(as.matrix(per_item))$position, slow_position(seen_one))
+  # positions next to an ID
+  error <- expect_error(cier_prepare(answers, order = data.frame(id = c("x", "y"), expected)),
+                        class = "cier_error_input")
+  expect_identical(error$data$columns, "id")
+})
+
+test_that("the conversion suggested for positions stored as text gives numbers", {
+  answers <- matrix(1L, 2L, 5L, dimnames = list(NULL, letters[1:5]))
+  position <- rbind(slow_position(seen_one), 1:5)
+  as_text <- matrix(as.character(position), 2L)
+  given <- list(as_text, as.data.frame(as_text), data.frame(as_text, stringsAsFactors = TRUE),
+                as_text[1, ], factor(as_text[1, ]))
+  for (order in given) {
+    error <- expect_error(cier_prepare(answers, order = order), class = "cier_error_input")
+    eval(str2lang(error$data$convert))
+    result <- suppressMessages(cier_prepare(answers, order = order))$order$position
+    expect_identical(result, if (is.matrix(result)) position else position[1, ])
+  }
 })

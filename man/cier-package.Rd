@@ -6,10 +6,27 @@
 \alias{cier-package}
 \title{cier: detect careless and insufficient effort responding}
 \description{
-Start with \code{\link[=cier_prepare]{cier_prepare()}}, which checks your data and shows which indices can be
-computed. \code{\link[=cier_score]{cier_score()}} computes them. An index that cannot be computed is \code{NA} with a
-reason, never \code{0} or \code{FALSE}.
+Screening a data set takes six steps:
+\enumerate{
+\item \code{\link[=cier_prepare]{cier_prepare()}} checks your data and shows which indices can be computed.
+\item \code{\link[=cier_score]{cier_score()}} computes the indices.
+\item \code{\link[=cier_find_cutoff]{cier_find_cutoff()}} finds the cut-offs by one or more rules, such as \code{\link[=cut_share]{cut_share()}}.
+\item \code{\link[=cier_flag]{cier_flag()}} flags the scores beyond the cut-offs.
+\item \code{\link[=cier_act]{cier_act()}} removes the flagged persons or parts of their answers.
+\item \code{\link[=cier_sensitivity]{cier_sensitivity()}} shows how this changes your results.
 }
+}
+\section{Missing scores}{
+
+By default, \code{\link[=cier_score]{cier_score()}} leaves out the column of an index that cannot be computed from what
+you stated in \code{\link[=cier_prepare]{cier_prepare()}}. Print the object from \code{\link[=cier_prepare]{cier_prepare()}} to see why. If you ask
+for such an index by name, its column is there and all \code{NA}. If none of the requested indices
+can be computed, you get an error.
+
+In all other columns, a score is \code{NA} if it cannot be computed for this person, e.g. because of
+too few answers. \verb{$reasons} in the result of \code{\link[=cier_score]{cier_score()}} says why for every \code{NA}.
+}
+
 \seealso{
 Useful links:
 \itemize{

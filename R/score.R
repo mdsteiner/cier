@@ -25,7 +25,8 @@
 #' * `person_total`: correlation of a person's answers with the item means of all others
 #'   \bibcitep{curran2016}.
 #' * `time`: mean seconds per item over the whole questionnaire (or scale or third).
-#'   \bibcitet{huang2012} used the two fastest pages instead.
+#'   \bibcitet{huang2012} used the two fastest pages instead. A total time is divided by all
+#'   items, so persons who stop early look fast.
 #'
 #' `rpr` and `person_total` use reverse-scored answers, all others the raw answers. Per scale,
 #' `longstring` and `lazr` look at the items of the scale in the order shown and ignore the

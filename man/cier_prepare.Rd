@@ -26,7 +26,8 @@ subscales. By default, scales are read from the item names (\code{ext_1}, \code{
 there are none.}
 
 \item{range}{Lowest and highest possible answer, e.g. \code{c(1, 5)}, or a matrix with one row
-per item and two columns if items differ. Needed if there are reverse-keyed items.}
+per item and two columns if items differ. Needed if there are reverse-keyed items. State it
+in any case: answers outside reveal columns that are not items and codes for missing answers.}
 
 \item{order}{Order in which the items were shown:
 \itemize{

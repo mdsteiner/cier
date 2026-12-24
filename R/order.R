@@ -28,13 +28,7 @@ check_order <- function(order, n, items, call) {
   if (identical(order, "columns")) {
     return(list(status = "columns", position = seq_along(items)))
   }
-  if (is.character(order) || is.factor(order)) {
-    cier_abort("cier_error_input", c(
-      "{.arg order} must be {.val columns}, {.val unknown}, or the position of each item.",
-      i = "If you have the item names in the sequence shown to one person, their positions \\
-           are {.code match(colnames(responses), sequence)}."
-    ), data = list(arg = "order"), call = call)
-  }
+  check_not_text(order, n, items, call)
   shared <- length(dim(order)) < 2L
   if (shared) {
     # By way of a data frame, so that a vector gets the same checks as a column.
@@ -53,6 +47,63 @@ check_order <- function(order, n, items, call) {
   check_positions(position, items, call)
   position <- presented_items(presented_items(position))
   list(status = "positions", position = if (shared) position[1L, ] else position)
+}
+
+# Text is usually item names in the sequence shown, or positions read as text.
+check_not_text <- function(order, n, items, call) {
+  is_text <- function(v) is.character(v) || is.factor(v)
+  text <- if (is.data.frame(order)) names(which(vapply(order, is_text, NA)))
+  if (is_text(order) || length(text) > 0L) {
+    entries <- unlist(lapply(if (is.data.frame(order)) order[text] else list(order), as.character))
+    entries <- entries[!is.na(entries)]
+    numbers <- !any(entries %in% items) && !anyNA(suppressWarnings(as.numeric(entries)))
+    suggested <- if (numbers) text_to_numbers(order) else names_to_positions(order, n, items)
+    convert <- suggested$code
+    cier_abort("cier_error_input", c(
+      "{.arg order} must be {.val columns}, {.val unknown}, or the position of each item.",
+      x = if (length(text) > 0L) "Text in column{?s} {.val {text}}.",
+      i = if (numbers) {
+        "Convert positions stored as text to numbers with {.code {convert}}."
+      } else {
+        "If {suggested$where} has the item names in the sequence shown, the positions are \
+         {.code {convert}}."
+      },
+      i = if (!numbers && NCOL(order) > 1L && !isTRUE(suggested$per_item)) {
+        "Leave out columns that are not about items, e.g. an ID, and convert positions stored as \
+         text to numbers."
+      }
+    ), data = list(arg = "order", columns = text, convert = convert), call = call)
+  }
+}
+
+text_to_numbers <- function(order) {
+  list(code = if (is.data.frame(order)) {
+    "order[] <- lapply(order, function(v) as.numeric(as.character(v)))"
+  } else if (is.factor(order)) {
+    "order <- as.numeric(as.character(order))"
+  } else {
+    "storage.mode(order) <- \"double\""
+  })
+}
+
+names_to_positions <- function(order, n, items) {
+  table <- length(dim(order)) == 2L && min(dim(order)) > 1L
+  if (table && nrow(order) != n && nrow(order) == length(items)) {
+    # One row per item, e.g. with the columns `position` and `item`.
+    found <- vapply(seq_len(ncol(order)), function(j) sum(unlist(order[, j]) %in% items), 1L)
+    column <- which.max(found)
+    list(code = sprintf("match(colnames(responses), unlist(order[, %d]))", column),
+         where = paste("column", column), per_item = TRUE)
+  } else if (table) {
+    list(code = "t(apply(order, 1, function(shown) match(colnames(responses), shown)))",
+         where = "each row")
+  } else {
+    list(code = if (is.data.frame(order)) {
+      "match(colnames(responses), unlist(order))"
+    } else {
+      "match(colnames(responses), order)"
+    }, where = "it")
+  }
 }
 
 check_positions <- function(position, items, call) {

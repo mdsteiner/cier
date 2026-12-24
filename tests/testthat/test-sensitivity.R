@@ -178,6 +178,8 @@ test_that("functions of the user, and wrong input", {
   expect_error(cier_sensitivity(d, other), class = "cier_error_input")
   expect_error(cier_sensitivity(d, d), class = "cier_error_input")
   expect_error(cier_sensitivity(), class = "cier_error_input")
+  error <- expect_error(cier_sensitivity(d, x, statistics = "mean"), class = "cier_error_input")
+  expect_identical(error$data$names, "statistics")
   expect_error(cier_sensitivity(d, statistic = "omega"), class = "cier_error_input")
   expect_error(cier_sensitivity(d, statistic = function(a) "a"), class = "cier_error_input")
   expect_error(cier_sensitivity(d, statistic = function(a) seq_len(nrow(a))),

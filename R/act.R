@@ -129,7 +129,8 @@ answered_units <- function(x, by) {
 # One random order of the units per draw. Every rule removes the first ones, as many as it
 # flagged, so that rules are compared on the same draws.
 removal_orders <- function(units, draws) {
-  matrix(units[replicate(draws, sample.int(length(units)))], ncol = draws)
+  drawn <- replicate(draws, sample.int(length(units)), simplify = FALSE)
+  matrix(units[unlist(drawn)], ncol = draws)
 }
 
 #' @export

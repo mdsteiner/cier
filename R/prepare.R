@@ -12,7 +12,8 @@
 #' @param reverse Reverse-keyed items: their names, or one `TRUE`/`FALSE` per item. `FALSE` if
 #'   there are none.
 #' @param range Lowest and highest possible answer, e.g. `c(1, 5)`, or a matrix with one row
-#'   per item and two columns if items differ. Needed if there are reverse-keyed items.
+#'   per item and two columns if items differ. Needed if there are reverse-keyed items. State it
+#'   in any case: answers outside reveal columns that are not items and codes for missing answers.
 #' @param order Order in which the items were shown:
 #'   * `"columns"`: as in the columns of `responses`, for everybody.
 #'   * The **position of each item**: a vector (same order for everybody) or a person x item
@@ -121,10 +122,13 @@ print.cier_data <- function(x, ...) {
   }
   field("Scales:", if (is.null(x$scales)) "not stated" else scale_sizes(x$scales))
   field("Reverse:", if (is.null(x$reverse)) "not stated" else paste(sum(x$reverse), "items"))
-  if (!is.null(x$range)) {
-    pairs <- unique(paste(x$range[, 1L], "to", x$range[, 2L]))
-    field("Range:", paste(pairs, collapse = ", "))
+  stated <- unique(paste(x$range[, 1L], "to", x$range[, 2L], recycle0 = TRUE))
+  given <- if (n_missing == length(x$responses)) {
+    "no answers"
+  } else {
+    paste("answers from", paste(range(x$responses, na.rm = TRUE), collapse = " to "))
   }
+  field("Range:", paste(c(if (is.null(x$range)) "not stated", stated, given), collapse = ", "))
   field("Order:", describe_order(x$order, items))
   field("Seconds:", describe_seconds(x$seconds, length(items)))
 

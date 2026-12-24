@@ -175,9 +175,15 @@ check_statistic <- function(statistic, x, call) {
 
 # Named list of actions on the same data.
 check_actions <- function(actions, call) {
-  if (length(actions) == 0L || !all(vapply(actions, inherits, NA, "cier_action"))) {
-    cier_abort("cier_error_input", "{.arg ...} must be objects from {.fn cier_act}.",
-               data = list(arg = "..."), call = call)
+  other <- !vapply(actions, inherits, NA, "cier_action")
+  if (length(actions) == 0L || any(other)) {
+    named <- setdiff(rlang::names2(actions)[other], "")
+    cier_abort("cier_error_input", c(
+      "{.arg ...} must be objects from {.fn cier_act}.",
+      x = if (length(named) > 0L) "{.arg {named}} {?is/are} not.",
+      i = "Give the other arguments by their full names: {.arg statistic}, {.arg draws}, \\
+           {.arg seed}."
+    ), data = list(arg = "...", names = named), call = call)
   }
   what <- c("responses", "scales", "reverse", "range")
   same <- vapply(actions, function(d) identical(d$x[what], actions[[1L]]$x[what]), NA)

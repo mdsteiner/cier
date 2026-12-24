@@ -199,6 +199,10 @@ test_that("a null whose items belong to other scales is refused", {
   renamed <- `colnames<-`(data, replace(letters[1:12], 2, "new"))
   expect_error(cut(prepared(renamed, blocks), "person", null), "another name",
                class = "cier_error_input")
+  # irv needs no more than the names to tell that some items are others
+  error <- expect_error(cut(prepared(renamed, blocks), "person", null, "irv"),
+                        class = "cier_error_input")
+  expect_identical(error$data$differs, "name")
   # scales stated on one side only
   expect_s3_class(cut(prepare(data, reverse = FALSE), "person", null, "irv"), "cier_cutoffs")
 })
@@ -359,6 +363,27 @@ test_that("polychoric correlations at their limits", {
   expect_lt(min(eigen(smooth)$values), 1e-5)
   expect_equal(diag(smooth), rep(1, 3))
   expect_identical(smooth_cor(mild), mild)
+})
+
+test_that("item pairs with a correlation at the limit are counted and reported", {
+  # one pair in the same order, two in the opposite one, and an item without variance
+  x <- cbind(rep(1:3, each = 5), rep(1:3, each = 5), rep(3:1, each = 5), 2L)
+  null <- function(data, ...) {
+    cier_null(prepare(data, reverse = FALSE), "irv", "person", n_sim = 30, seed = 1, ...)
+  }
+  counts <- list()
+  result <- withCallingHandlers(null(x), cier_message_null = function(m) {
+    counts <<- c(counts, m$data$n_at_limit)
+    invokeRestart("muffleMessage")
+  })
+  expect_identical(result$n_at_limit, 3L)
+  expect_identical(counts, list(3L))
+  expect_no_message(none <- null(answers[, 1:4]))
+  expect_identical(none$n_at_limit, 0L)
+  # a given matrix was not estimated here
+  expect_identical(suppressMessages(null(x, cor = polychoric(x)))$n_at_limit, NA_integer_)
+  # the search for the maximum can stop just before the limit
+  expect_identical(suppressMessages(count_at_limit(matrix(c(1, -.9998996, -.9998996, 1), 2))), 1L)
 })
 
 test_that("simulated persons keep frequencies, gaps, orders and items nobody varied on", {

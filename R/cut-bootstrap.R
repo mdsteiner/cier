@@ -19,7 +19,7 @@ simulated_indices <- function(rule, scores, call) {
     cier_abort("cier_error_input", c(
       "{.arg scores} and the null distribution must come from the same questionnaire.",
       x = if (length(differs) > 0L) {
-        "In the null distribution, some items have another {.or {differs}}, or another name."
+        "In the null distribution, some items have another {.or {differs}}."
       }
     ), data = list(arg = "rules", differs = differs), call = call)
   }
@@ -54,6 +54,8 @@ differing_items <- function(simulated, scored, by, index) {
   item <- match(scored$name, simulated$name)
   if (all(is.na(item))) {
     item <- seq_along(scored$name)
+  } else if (anyNA(item)) {
+    return("name")
   }
   differ <- function(what, form = identity) {
     !is.null(simulated[[what]]) && !is.null(scored[[what]]) &&

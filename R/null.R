@@ -21,6 +21,13 @@
 #' persons, so the more there are, the less unusual they look. Correlations that cannot occur
 #' together, as they can result in small samples, are adjusted, and a message says by how much.
 #'
+#' If some answers are rare and the sample is small, the estimated correlation of two items can end
+#' at the limit of -.9999 or .9999. A message says for how many pairs. The more there are, the less
+#' the simulated persons resemble yours. An item that is in the data twice also gives such a pair.
+#'
+#' Items with very many answer options, such as sliders, need a lot of computing time, unless you
+#' give `cor`.
+#'
 #' If persons saw the items in different orders or left out answers, every simulated person takes
 #' over the order and the gaps of a person drawn at random from your data.
 #'
@@ -29,6 +36,8 @@
 #'   * `n_items`: for each level, the number of items per block, named by block.
 #'   * `n`: number of persons per simulated data set.
 #'   * `items`: list with the name, scale, keying and position of each item.
+#'   * `n_at_limit`: number of item pairs with an estimated correlation at the limit; `NA` if you
+#'     gave `cor`, because nothing was estimated.
 #' @references \bibshow{*}
 #' @seealso [cut_bootstrap()]
 #' @export
@@ -56,12 +65,16 @@ cier_null <- function(x, index = NULL, by = c("person", "scale", "third"), n_sim
   check_seed(seed, call)
   index <- split_index(index, call)
   levels <- null_levels(x, index, by, call)
-  cor <- smooth_cor(if (is.null(cor)) polychoric(x$responses, call) else check_cor(cor, x, call))
+  estimated <- is.null(cor)
+  cor <- if (estimated) polychoric(x$responses, call) else check_cor(cor, x, call)
+  n_at_limit <- if (estimated) count_at_limit(cor) else NA_integer_
+  cor <- smooth_cor(cor)
   scores <- with_local_seed(seed, function() {
     score_null(simulate_null(x, cor, n_sim), levels, index$own)
   })
   structure(list(scores = scores, n_items = lapply(rlang::set_names(names(levels)), block_sizes, x),
-                 n = nrow(x$responses), items = describe_items(x)), class = "cier_null")
+                 n = nrow(x$responses), items = describe_items(x), n_at_limit = n_at_limit),
+            class = "cier_null")
 }
 
 # For each level the indices to compute. Levels without any are left out.
@@ -168,6 +181,23 @@ polychoric <- function(responses, call) {
     ), call = call)
   }
   out
+}
+
+# `largest` in src/polychoric.h; the search for the maximum stops up to 1e-6 before it.
+count_at_limit <- function(cor) {
+  r <- cor[upper.tri(cor)]
+  n <- sum(abs(r) > .9999 - 1e-6)
+  if (n > 0L) {
+    cier_inform("cier_message_null", c(
+      "!" = "The estimated correlation of {n} of {length(r)} item pair{?s} is at the limit of \\
+             -.9999 or .9999.",
+      i = "With rare answers in a small sample, such estimates are unreliable: the more there \\
+           are, the less the simulated persons resemble yours. You can give other correlations \\
+           as {.arg cor}.",
+      i = "An item that is in the data twice also gives such a pair. Leave one of them out."
+    ), data = list(n_at_limit = n))
+  }
+  n
 }
 
 check_cor <- function(cor, x, call) {

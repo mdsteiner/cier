@@ -133,6 +133,16 @@ test_that("invalid input is an error", {
   }
 })
 
+test_that("answers outside the range are an error that names the columns", {
+  with_id <- cbind(id = 101:105, responses)
+  with_id[2, "opn_2"] <- -99
+  error <- expect_error(full(responses = with_id), class = "cier_error_input")
+  expect_identical(error$data$items, c("id", "opn_2"))
+  # the range itself can be wrong
+  error <- expect_error(full(range = c(1, 4)), class = "cier_error_input")
+  expect_identical(error$data$answers, c(1L, 5L))
+})
+
 test_that("missing answers and range per item are kept", {
   answers <- replace(responses, 7, NA)
   x <- full(responses = as.data.frame(answers), range = cbind(1, c(5, 5, 5, 7, 5, 5)))
@@ -180,6 +190,12 @@ test_that("time differences are converted to seconds", {
   minutes <- as.difftime(1:5, units = "mins")
   expect_equal(c(full(seconds = minutes)$seconds$values), 60 * 1:5)
   expect_equal(c(full(seconds = data.frame(total = minutes))$seconds$values), 60 * 1:5)
+  # not for a matrix, but the suggested conversion works and keeps the names
+  shuffled <- responses[, 6:1]
+  seconds <- structure(shuffled, class = "difftime", units = "mins")
+  error <- expect_error(full(seconds = seconds), class = "cier_error_input")
+  for (step in error$data$convert) eval(str2lang(step))
+  expect_equal(full(seconds = seconds)$seconds$values, 60 * unname(responses))
 })
 
 test_that("a vector of times is checked like a column of a data frame", {
@@ -200,6 +216,14 @@ test_that("the unit of the times follows from their shape", {
   expect_identical(full()$seconds$unit, "total")
   expect_identical(full(seconds = matrix(9, 5, 3))$seconds$unit, "page")
   expect_identical(full(seconds = matrix(3, 5, 6))$seconds$unit, "item")
+})
+
+test_that("print() always shows the range of the answers", {
+  coded <- replace(responses, 1, -99)
+  expect_output(print(prepare(coded)), "not stated, answers from -99 to 5", fixed = TRUE)
+  expect_output(print(full(range = c(0, 7))), "0 to 7, answers from 1 to 5", fixed = TRUE)
+  expect_output(print(prepare(replace(responses, TRUE, NA))), "not stated, no answers",
+                fixed = TRUE)
 })
 
 test_that("print() spells out the sequence and the reasons", {

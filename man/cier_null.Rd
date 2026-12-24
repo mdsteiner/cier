@@ -37,6 +37,8 @@ An object of class \code{cier_null}, a list with
 \item \code{n_items}: for each level, the number of items per block, named by block.
 \item \code{n}: number of persons per simulated data set.
 \item \code{items}: list with the name, scale, keying and position of each item.
+\item \code{n_at_limit}: number of item pairs with an estimated correlation at the limit; \code{NA} if you
+gave \code{cor}, because nothing was estimated.
 }
 }
 \description{
@@ -49,6 +51,13 @@ The model assumes a normal variable behind each item, cut into the answer option
 reproduces the correlations and answer frequencies of your data. These include the careless
 persons, so the more there are, the less unusual they look. Correlations that cannot occur
 together, as they can result in small samples, are adjusted, and a message says by how much.
+
+If some answers are rare and the sample is small, the estimated correlation of two items can end
+at the limit of -.9999 or .9999. A message says for how many pairs. The more there are, the less
+the simulated persons resemble yours. An item that is in the data twice also gives such a pair.
+
+Items with very many answer options, such as sliders, need a lot of computing time, unless you
+give \code{cor}.
 
 If persons saw the items in different orders or left out answers, every simulated person takes
 over the order and the gaps of a person drawn at random from your data.
