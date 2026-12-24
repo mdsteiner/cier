@@ -7,6 +7,7 @@
 \alias{cut_kneedle}
 \alias{cut_convention}
 \alias{cut_mean_sd}
+\alias{cut_fixed}
 \alias{cut_bootstrap}
 \title{Rules for flagging}
 \usage{
@@ -19,6 +20,8 @@ cut_kneedle(index = "composites")
 cut_convention(index = NULL)
 
 cut_mean_sd(k = 0.4)
+
+cut_fixed(...)
 
 cut_bootstrap(null, alpha = 0.01, index = NULL)
 }
@@ -39,6 +42,9 @@ conventional cut-off or simulated scores: flagged is who is beyond at least one 
 \code{cut_bootstrap()} also takes several names.}
 
 \item{k}{Number of standard deviations above the mean.}
+
+\item{...}{One threshold per index, named by the index, e.g. \verb{longstring = 10, time = 1}. Your
+own indices from \code{\link[=cier_index]{cier_index()}} work as well, the composites do not.}
 
 \item{null}{Simulated scores from \code{\link[=cier_null]{cier_null()}}, for the same object from \code{\link[=cier_prepare]{cier_prepare()}}.}
 
@@ -92,6 +98,14 @@ For whole persons only, because the sources set them for whole questionnaires:
 and \code{lazr} have none.
 \item \code{cut_mean_sd()}: \code{longstring} above the mean plus .4 standard deviations of the sample
 \bibcitep{yentes2020}.
+}
+
+With your own thresholds, for persons, scales and thirds:
+\itemize{
+\item \code{cut_fixed()} flags who reaches at least one of the thresholds. Scores exactly at a threshold
+are flagged too: \code{longstring = 10} flags 10 and more, \code{time = 1} flags 1 second per item and
+less. The number of careful persons flagged is not controlled. For scales and thirds,
+\code{longstring} is not evaluated, because it is cut there as a share of the items in the block.
 }
 
 The composites are means of z-standardised indices, turned so that high values are

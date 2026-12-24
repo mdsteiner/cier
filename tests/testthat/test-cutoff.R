@@ -134,6 +134,68 @@ test_that("conventions: limits included or not as in the sources, by hand", {
                    c(FALSE, TRUE))
 })
 
+test_that("fixed thresholds by hand: inclusive, in the suspicious direction, NA stays NA", {
+  s <- scored(longstring = c(10, 9, 11, 1, NA, NA), irv = 1:6, time = c(5, 1, 1.01, .99, NA, 1),
+              rpr = c(.31, .3, NA, -1, NA, .3))
+  rules <- list(two = cut_fixed(longstring = 10, time = 1), rpr = cut_fixed(rpr = .3))
+  k <- cier_find_cutoff(s, rules)
+  expect_identical(k$cutoffs$compare, c(">=", "<=", "<="))
+  expect_identical(k$cutoffs$cutoff, c(10, 1, .3))
+  f <- cier_flag(k)
+  expect_identical(f$flags$two, c(TRUE, TRUE, TRUE, TRUE, NA, TRUE))
+  expect_identical(unname(f$n_indices[, "two"]), c(2L, 2L, 2L, 2L, 0L, 1L))
+  expect_equal(f$rates$evaluated, c(4, 5, 5, 4))
+  expect_equal(f$rates$flagged, c(2, 3, 5, 3))
+  expect_identical(f$flags$rpr, c(FALSE, TRUE, NA, TRUE, NA, TRUE))
+  expect_identical(flagged(s, cut_fixed(longstring = 50, time = 0)), c(rep(FALSE, 4), NA, FALSE))
+  # exactly at the threshold, up to floating-point noise; negative thresholds and 0
+  thirds <- scored(lazr = c(1 / 3, .1 + .2, .3), person_total = c(-1 / 3, 0, .1))
+  expect_identical(flagged(thirds, cut_fixed(lazr = 1 / 3)), c(TRUE, FALSE, FALSE))
+  expect_identical(flagged(thirds, cut_fixed(lazr = .3)), rep(TRUE, 3))
+  expect_identical(flagged(thirds, cut_fixed(person_total = -1 / 3)), c(TRUE, FALSE, FALSE))
+  expect_identical(flagged(thirds, cut_fixed(person_total = 0)), c(TRUE, TRUE, FALSE))
+})
+
+test_that("fixed thresholds work for own indices, whichever end is suspicious", {
+  answers <- rbind(c(1, 1, 1, 1), c(1, 2, 3, 3), 1:4, NA)
+  x <- prepare(answers, scales = c("a", "a", "b", "b"), reverse = FALSE)
+  distinct <- function(answers) apply(answers, 1, function(a) length(unique(a)))
+  for (by in c("person", "scale")) {
+    s <- cier_score(x, list(few = cier_index(distinct, "low"), many = cier_index(distinct, "high")),
+                    by)
+    f <- cier_flag(cier_find_cutoff(s, list(few = cut_fixed(few = 2), many = cut_fixed(many = 2))))
+    counts <- if (by == "person") c(1, 3, 4, NA) else c(1, 2, 2, NA, 1, 1, 2, NA)
+    expect_identical(f$flags$few, counts <= 2)
+    expect_identical(f$flags$many, counts >= 2)
+  }
+})
+
+test_that("a fixed longstring abstains on blocks, the other thresholds do not", {
+  rules <- list(long = cut_fixed(longstring = 1), both = cut_fixed(longstring = 1, irv = .5))
+  for (by in c("scale", "third")) {
+    s <- scored(longstring = c(3, 1, 6, 2), irv = c(0, 1, .5, NA), by = by, n_items = c(3L, 6L))
+    expect_message(k <- cier_find_cutoff(s, rules), class = "cier_message_cutoff")
+    f <- cier_flag(k)
+    expect_identical(f$flags$long, rep(NA, 4))
+    expect_identical(f$flags$both, c(TRUE, FALSE, TRUE, NA))
+    expect_identical(unname(f$n_indices[, "both"]), c(1L, 1L, 1L, 0L))
+  }
+})
+
+test_that("a fixed threshold is a finite number with the name of an index", {
+  s <- scored(longstring = 1:5)
+  wrong <- list(list(), list(10), list(longstring = "10"), list(longstring = NA_real_),
+                list(longstring = Inf), list(longstring = 1:2), list(longstring = NULL),
+                list(longstring = 1, longstring = 2), list(longstring = 1, 2), list(each = 1),
+                list(invariability = 1), list(longstring = 1, inconsistency = 1),
+                list(composites = 1))
+  for (args in wrong) {
+    expect_error(do.call(cut_fixed, args), class = "cier_error_input", label = deparse1(args))
+  }
+  expect_error(cier_find_cutoff(s, cut_fixed(irv = 1, time = 1)), "\"irv\" and \"time\"",
+               class = "cier_error_input")
+})
+
 test_that("mean plus .4 SD is strict", {
   x <- c(1, 2, 3, 4, 5) # mean 3, SD 1.58, cut-off 3.63
   expect_identical(flagged(scored(longstring = x), cut_mean_sd()), x > 3.63)
@@ -211,7 +273,8 @@ test_that("flags do not depend on the row", {
   shuffled <- s
   shuffled$scores <- s$scores[rows, ]
   shuffled$reasons <- s$reasons[rows, ]
-  rules <- list(cut_share(), cut_elbow(), cut_kneedle(), cut_convention(), cut_mean_sd())
+  rules <- list(cut_share(), cut_elbow(), cut_kneedle(), cut_convention(), cut_mean_sd(),
+                cut_fixed(longstring = 5, rpr = .1))
   flags <- function(s) cier_flag(cier_find_cutoff(s, rules))$flags
   expect_identical(unname(as.list(flags(s)[rows, ])), unname(as.list(flags(shuffled))))
 })
@@ -224,7 +287,7 @@ test_that("scales and thirds can be sorted, but not left out", {
   rules <- list(share = cut_share(), long = cut_share(index = "longstring"), elbow = cut_elbow(),
                 bootstrap = cut_bootstrap(null), ties = cut_bootstrap(null, index = "longstring"))
   for (by in c("scale", "third")) {
-    s <- cier_score(x, by = by)
+    s <- cier_score(x, by = by, seed = 1)
     k <- find_quietly(s, rules, seed = 1)
     # The random decision at the cut-off must stay with its person.
     expect_true(any(k$values$z_ties == k$cutoffs$cutoff[k$cutoffs$rule == "ties"]))
@@ -354,6 +417,8 @@ test_that("rules are named, and wrong input is an error", {
   expect_error(cier_find_cutoff(s, cut_mean_sd()), class = "cier_error_input")
   expect_error(cier_find_cutoff(scored(time = 1:3), cut_share()), class = "cier_error_input")
   expect_error(cier_find_cutoff(s, .05), class = "cier_error_input")
+  error <- expect_error(cier_find_cutoff(s, cut_share(), cut_elbow()), class = "cier_error_input")
+  expect_identical(error$data$arg, "rules")
   expect_error(cier_find_cutoff(s$scores, cut_share()), class = "cier_error_input")
   expect_error(cier_flag(s), class = "cier_error_input")
   expect_error(cut_share(5), class = "cier_error_input")
@@ -370,4 +435,5 @@ test_that("print() shows cut-offs and rates", {
   expect_output(print(cier_flag(k)), "share +any +20 +2 +10.0%")
   expect_output(print(cut_share()), "share on composites")
   expect_output(print(cut_mean_sd(.5)), "mean_sd 0.5 on longstring")
+  expect_output(print(cut_fixed(irv = .5, time = 1)), "fixed 0.5, 1 on irv, time")
 })

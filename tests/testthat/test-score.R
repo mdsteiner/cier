@@ -73,7 +73,7 @@ test_that("a scale with one item has no scores, and leaves rpr of the others alo
   single <- s$scores$scale == "d"
   expect_true(all(is.na(s$scores[single, colnames(s$reasons)])))
   expect_false(anyNA(s$scores[!single, c("longstring", "irv")]))
-  expect_false(anyNA(cier_score(x, "rpr")$scores$rpr[1:38]))
+  expect_false(anyNA(cier_score(x, "rpr", seed = 1)$scores$rpr[1:38]))
 })
 
 test_that("constant answers: no variance is NA with this reason, unless keying gives variance", {
@@ -96,7 +96,7 @@ test_that("constant answers: no variance is NA with this reason, unless keying g
   mirrored <- constant
   mirrored[1, ] <- ifelse(reversed, 1L, 5L)
   x <- prepare(mirrored, scales = scales, reverse = reversed, range = c(1, 5), order = "columns")
-  expect_identical(unname(cier_score(x, c("rpr", "person_total"))$reasons[1, ]),
+  expect_identical(unname(cier_score(x, c("rpr", "person_total"), seed = 1)$reasons[1, ]),
                    rep("zero variance", 2))
 })
 
@@ -158,9 +158,9 @@ test_that("a person without an order lacks only what needs it", {
   needs <- c("longstring", "lazr")
   expect_identical(unique(s$reasons[4, needs]), "presented position of an item missing")
   expect_true(all(is.na(s$scores[4, needs])))
-  s$scores[4, needs] <- cier_score(complete)$scores[4, needs]
+  s$scores[4, needs] <- cier_score(complete, seed = 1)$scores[4, needs]
   expect_equal(s$scores, cier_score(complete, seed = 1)$scores)
-  third <- cier_score(x, by = "third")
+  third <- cier_score(x, by = "third", seed = 1)
   expect_true(all(is.na(third$scores[third$scores$person == 4, colnames(third$reasons)])))
 })
 
@@ -199,6 +199,19 @@ test_that("an index that cannot be computed is NA with a reason and a message if
   expect_error(cier_score(x, "evenodd"), class = "cier_error_input")
   expect_error(cier_score(answers), class = "cier_error_input")
   expect_error(cier_score(x, seed = "a"), class = "cier_error_input")
+})
+
+test_that("rpr without a seed is reported, and nothing else is", {
+  x <- prepare(answers, scales = scales, reverse = reversed, range = c(1, 5), order = "columns")
+  for (index in list(NULL, "rpr")) {
+    expect_message(cier_score(x, index), "uses random splits", class = "cier_message_score")
+    expect_no_message(cier_score(x, index, seed = 1))
+  }
+  expect_no_message(cier_score(x, c("irv", "person_total")))
+  expect_no_message(cier_score(x, by = "scale"))
+  # asked for, but not computed
+  expect_no_message(cier_score(x, c("irv", "rpr"), "scale"),
+                    message = "uses random splits")
 })
 
 test_that("print() shows the tail to look at and why scores are missing", {

@@ -72,6 +72,12 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
   index <- split_index(index, call)
   not_possible <- index_reasons(x, by, index$own)
   asked <- check_index(index$asked, not_possible, by, call)
+  if (is.null(seed) && "rpr" %in% asked && is.na(not_possible[["rpr"]])) {
+    cier_inform("cier_message_score", c(
+      "!" = "{.val rpr} uses random splits. Set {.arg seed}, e.g. {.code seed = 1}; without it or \\
+             {.fn set.seed}, scores and flags can change with every run."
+    ))
+  }
   compute_scores(x, asked, by, seed, index$own, not_possible)
 }
 

@@ -15,6 +15,8 @@
 #'   conventional cut-off or simulated scores: flagged is who is beyond at least one of them.
 #'   `cut_bootstrap()` also takes several names.
 #' @param k Number of standard deviations above the mean.
+#' @param ... One threshold per index, named by the index, e.g. `longstring = 10, time = 1`. Your
+#'   own indices from [cier_index()] work as well, the composites do not.
 #' @param null Simulated scores from [cier_null()], for the same object from [cier_prepare()].
 #' @param alpha Share of careful persons that may be flagged.
 #'
@@ -54,6 +56,12 @@
 #'   and `lazr` have none.
 #' * `cut_mean_sd()`: `longstring` above the mean plus .4 standard deviations of the sample
 #'   \bibcitep{yentes2020}.
+#'
+#' With your own thresholds, for persons, scales and thirds:
+#' * `cut_fixed()` flags who reaches at least one of the thresholds. Scores exactly at a threshold
+#'   are flagged too: `longstring = 10` flags 10 and more, `time = 1` flags 1 second per item and
+#'   less. The number of careful persons flagged is not controlled. For scales and thirds,
+#'   `longstring` is not evaluated, because it is cut there as a share of the items in the block.
 #'
 #' The composites are means of z-standardised indices, turned so that high values are
 #' suspicious: *invariability* (`longstring`, `irv`, `lazr`) and *inconsistency* (`rpr`,
@@ -146,6 +154,32 @@ cut_mean_sd <- function(k = .4) {
     }
     cut_at(round(mean(x) + k * stats::sd(x), 10L))
   }, value = k)
+}
+
+#' @rdname cut_rules
+#' @export
+cut_fixed <- function(...) {
+  limits <- list(...)
+  index <- rlang::names2(limits)
+  combined <- index %in% c("composites", names(composites))
+  if (length(limits) == 0L || !all(vapply(limits, is_number, NA)) ||
+        any(combined | index %in% c("", "each")) || anyDuplicated(index) > 0L) {
+    cier_abort("cier_error_input", c(
+      "{.fn cut_fixed} needs one finite number per index, named by the index.",
+      x = if (any(combined)) "Composites cannot have one: their values depend on the sample.",
+      i = "For example {.code cut_fixed(longstring = 10, time = 1)}."
+    ), data = list(arg = "..."), call = rlang::current_env())
+  }
+  limits <- vapply(limits, as.numeric, 1)
+  new_cier_cut("fixed", index, function(x, score, scores) {
+    if (scores$by != "person" && score == "longstring") {
+      return(cut_at(NA_real_,
+                    note = "here a share of the block, not a number of items; use cut_share()"))
+    }
+    sign <- if (scores$suspicious[[score]] == "high") 1 else -1
+    # Rounded like the scores, which would otherwise miss a threshold such as 1 / 3.
+    cut_at(sign * round(limits[[score]], 10L), inclusive = TRUE)
+  }, value = paste(limits, collapse = ", "))
 }
 
 #' @rdname cut_rules

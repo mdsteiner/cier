@@ -77,14 +77,23 @@ new_cier_data <- function(responses, scales, reverse, range, order, seconds) {
 
 # One message for everything cier read from the item names or was not told.
 inform_prepared <- function(x, detected) {
+  items <- colnames(x$responses)
   found <- scale_sizes(x$scales)
+  numbered <- ends_in_number(items)
+  odd <- cli::cli_vec(items[any(numbered) & !numbered], list("vec-trunc" = 5))
+  formats <- answer_formats(x$range)
   bullets <- c(
     if (detected && !is.null(x$scales)) {
       c(i = "Scales read from the item names: {found}. Set {.arg scales} if this is wrong.")
     },
     if (is.null(x$scales)) {
-      c("!" = "No scales recognised in the item names: no {.val rpr} and no scores per scale. \\
-               Set {.arg scales}.")
+      c("!" = "No scales recognised in the item names: no {.val rpr}, no scores per scale, and \\
+               {.fn cier_sensitivity} only with a function of your own. Set {.arg scales}, even \\
+               if there is only one.")
+    },
+    if (is.null(x$scales) && length(odd) > 0L) {
+      c("!" = "Scales cannot be read from {.val {odd}}: no number at the end. Leave out what is \\
+               not an item.")
     },
     if (any(x$reverse)) {
       c(i = "{sum(x$reverse)} item{?s} will be reverse-scored. {.arg responses} must be the \\
@@ -94,10 +103,21 @@ inform_prepared <- function(x, detected) {
       c("!" = "{.arg reverse} not stated: no {.val rpr} and no {.val person_total}. Name the \\
                reverse-keyed items, or use {.code reverse = FALSE} if there are none.")
     },
+    if (is.null(x$range)) {
+      c("!" = "{.arg range} not stated, {describe_answers(x$responses)}. State it to find codes \\
+               for missing answers and columns that are not items.")
+    },
+    if (!is.null(x$reverse) && length(formats) > 1L) {
+      c("!" = "Items have different answer formats ({formats}), which distorts {.val rpr} and \\
+               {.val person_total}. Prepare and score the items of each format separately.")
+    },
     if (x$order$status == "not stated") {
       c("!" = "{.arg order} not stated: no {.val longstring}, no {.val lazr} and no scores per \\
                third. Use {.code order = \"columns\"} if everybody saw the items in the order \\
                of the columns.")
+    },
+    if (!all(is.na(x$seconds$values))) {
+      c(i = "Median time: {time_per_item(x)} s per item. Convert {.arg seconds} if this is wrong.")
     }
   )
   if (length(bullets) > 0L) {
@@ -108,6 +128,17 @@ inform_prepared <- function(x, detected) {
 scale_sizes <- function(scales) {
   sizes <- table(factor(scales, unique(scales)))
   paste0(names(sizes), " (", sizes, ")", collapse = ", ")
+}
+
+answer_formats <- function(range) {
+  unique(paste(range[, 1L], "to", range[, 2L], recycle0 = TRUE))
+}
+
+describe_answers <- function(responses) {
+  if (all(is.na(responses))) {
+    return("no answers")
+  }
+  paste("answers from", paste(range(responses, na.rm = TRUE), collapse = " to "))
 }
 
 #' @export
@@ -122,15 +153,14 @@ print.cier_data <- function(x, ...) {
   }
   field("Scales:", if (is.null(x$scales)) "not stated" else scale_sizes(x$scales))
   field("Reverse:", if (is.null(x$reverse)) "not stated" else paste(sum(x$reverse), "items"))
-  stated <- unique(paste(x$range[, 1L], "to", x$range[, 2L], recycle0 = TRUE))
-  given <- if (n_missing == length(x$responses)) {
-    "no answers"
-  } else {
-    paste("answers from", paste(range(x$responses, na.rm = TRUE), collapse = " to "))
-  }
-  field("Range:", paste(c(if (is.null(x$range)) "not stated", stated, given), collapse = ", "))
+  field("Range:", paste(c(if (is.null(x$range)) "not stated", answer_formats(x$range),
+                          describe_answers(x$responses)), collapse = ", "))
   field("Order:", describe_order(x$order, items))
-  field("Seconds:", describe_seconds(x$seconds, length(items)))
+  seconds <- if (!is.null(x$seconds)) {
+    paste0("per ", c(total = "person", item = "item", page = "page")[[x$seconds$unit]],
+           ", median ", time_per_item(x), " s per item")
+  }
+  field("Seconds:", seconds %||% "not stated")
 
   levels <- c("person", "scale", "third")
   reasons <- vapply(levels, function(by) index_reasons(x, by), character(nrow(index_table)))
@@ -182,12 +212,8 @@ describe_order <- function(order, items) {
 
 # The median shows at a glance whether the times really are in seconds. Missing times are
 # replaced by the person's mean, which is close enough for that.
-describe_seconds <- function(seconds, n_items) {
-  if (is.null(seconds)) {
-    return("not stated")
-  }
-  total <- rowMeans(seconds$values, na.rm = TRUE) * ncol(seconds$values)
-  per_item <- stats::median(total, na.rm = TRUE) / n_items
-  paste0("per ", c(total = "person", item = "item", page = "page")[[seconds$unit]],
-         ", median ", format(per_item, digits = 2L), " s per item")
+time_per_item <- function(x) {
+  total <- rowMeans(x$seconds$values, na.rm = TRUE) * ncol(x$seconds$values)
+  format(stats::median(total, na.rm = TRUE) / ncol(x$responses), digits = 2L,
+         scientific = FALSE)
 }

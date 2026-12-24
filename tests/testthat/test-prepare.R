@@ -58,7 +58,47 @@ test_that("missing keying, scales and times withhold what needs them", {
 test_that("cier_prepare() says what it assumed and stays silent otherwise", {
   expect_message(cier_prepare(responses), class = "cier_message_prepare")
   expect_no_message(cier_prepare(responses, scales = rep(c("a", "b", "c"), 2), reverse = FALSE,
-                                 order = "unknown"))
+                                 range = c(1, 5), order = "unknown"))
+})
+
+test_that("one message names what is easily stated wrong, and only that", {
+  # What the message says beyond that for complete input
+  told <- function(...) {
+    args <- list(responses = responses, scales = rep("a", 6), reverse = FALSE, range = c(1, 5),
+                 order = "columns")
+    said <- character(0)
+    withCallingHandlers(
+      do.call(cier_prepare, utils::modifyList(args, list(...), keep.null = TRUE)),
+      cier_message_prepare = function(m) {
+        said <<- c(said, gsub("\\s+", " ", cli::ansi_strip(conditionMessage(m))))
+        rlang::cnd_muffle(m)
+      }
+    )
+    expect_lte(length(said), 1L)
+    said
+  }
+  expect_length(told(), 0L)
+  coded <- replace(responses, 1, -99)
+  expect_match(told(responses = coded, range = NULL), "`range` not stated, answers from -99 to 5",
+               fixed = TRUE)
+  expect_length(told(seconds = rep(NA_real_, 5)), 0L)
+  expect_match(told(seconds = rep(6e5, 5)), "100000 s per item", fixed = TRUE)
+  expect_match(told(seconds = rep(24000, 5)), "4000 s per item", fixed = TRUE)
+
+  mixed <- cbind(rep(0:1, 3), rep(c(5, 7), 3))
+  expect_match(told(range = mixed), "different answer formats (0 to 5 and 1 to 7)", fixed = TRUE)
+  # Without the keying, the indices that suffer from it are not computed.
+  expect_no_match(told(range = mixed, reverse = NULL), "formats")
+
+  with_gender <- cbind(responses, gender = 1L)
+  expect_match(told(responses = with_gender, scales = NULL), "\"gender\": no number at the end")
+  expect_length(told(responses = with_gender, scales = rep("a", 7)), 0L)
+  expect_no_match(told(responses = unname(responses), scales = NULL), "no number")
+  # Names without any number say nothing about single columns.
+  letters_only <- `colnames<-`(responses, letters[1:6])
+  expect_match(told(responses = letters_only, scales = NULL), "`cier_sensitivity()` only",
+               fixed = TRUE)
+  expect_no_match(told(responses = letters_only, scales = NULL), "no number")
 })
 
 test_that("scales are read from names only where the names show them", {
@@ -71,6 +111,18 @@ test_that("scales are read from names only where the names show them", {
   expect_null(detect_scales(c("ext_1", "ext_2", "agr_1", "agr_2", "age")))
   expect_null(detect_scales(c("ext1_t2", "ext2_t2", "agr1_t2", "agr2_t2")))
   expect_null(detect_scales(c("1", "2", "3", "4")))
+})
+
+test_that("names in another encoding than declared are neither a warning nor blamed", {
+  latin1 <- `colnames<-`(responses, paste0("m\xfcde_", 1:6))
+  expect_no_warning(expect_no_message(
+    cier_prepare(latin1, scales = rep("a", 6), reverse = FALSE, range = c(1, 5), order = "columns")
+  ))
+  expect_no_warning(expect_no_message(
+    cier_prepare(latin1), message = "no number"
+  ))
+  expect_identical(detect_scales(c("m\u00fcde_1", "m\u00fcde_2", "a1", "a2")),
+                   rep(c("m\u00fcde", "a"), each = 2))
 })
 
 test_that("item information is matched by name where names match", {
@@ -169,7 +221,7 @@ test_that("names that match no item are reported, and position decides", {
   expect_message(x <- told(scales = upper), class = "cier_message_prepare")
   expect_identical(x$scales, letters[1:6])
   pages <- matrix(9, 5, 2, dimnames = list(NULL, c("page_1", "page_2")))
-  expect_no_message(told(seconds = pages))
+  expect_no_message(told(seconds = pages), message = "match no item")
 })
 
 test_that("row numbers of a data frame are not item names", {

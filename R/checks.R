@@ -119,15 +119,21 @@ check_scales <- function(scales, items, call) {
 # this gives at least two scales with two or more items: names such as item1 or ext1_t2 say
 # nothing about scales.
 detect_scales <- function(items) {
-  pattern <- "^(.*?)[._ -]*[0-9]+([._]?(r|rev))?$"
-  if (!all(grepl(pattern, items, ignore.case = TRUE, perl = TRUE))) {
+  if (!all(validEnc(items) & ends_in_number(items))) {
     return(NULL)
   }
-  scales <- sub(pattern, "\\1", items, ignore.case = TRUE, perl = TRUE)
+  scales <- sub(numbered_name, "\\1", items, ignore.case = TRUE, perl = TRUE)
   if (!all(nzchar(scales)) || sum(table(scales) >= 2L) < 2L) {
     return(NULL)
   }
   scales
+}
+
+numbered_name <- "^(.*?)[._ -]*[0-9]+([._]?(r|rev))?$"
+
+# By bytes, because names can be in another encoding than declared, e.g. umlauts from a file.
+ends_in_number <- function(items) {
+  grepl(numbered_name, items, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)
 }
 
 check_reverse <- function(reverse, items, call) {

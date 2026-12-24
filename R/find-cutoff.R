@@ -48,6 +48,12 @@
 cier_find_cutoff <- function(scores, rules, seed = NULL) {
   call <- rlang::current_env()
   check_class(scores, "cier_score", "cier_score", call)
+  if (inherits(seed, "cier_cut")) {
+    cier_abort("cier_error_input", c(
+      "Several rules must be in one list.",
+      i = "For example {.code cier_find_cutoff(scores, list(cut_share(), cut_convention()))}."
+    ), data = list(arg = "rules"), call = call)
+  }
   check_seed(seed, call)
   rules <- check_rules(rules, scores, call)
   scores$scores <- without_empty_rows(scores$scores)
@@ -235,16 +241,18 @@ expand_rule <- function(rule, name, scores, call) {
     if (all(rule$index %in% usable)) rule$index
   }
   if (length(wanted) == 0L) {
-    needed <- if (each || is.null(rule$index)) {
-      able
-    } else if (composite) {
+    one_is_enough <- each || composite || is.null(rule$index)
+    needed <- if (composite) {
       unlist(composites)
+    } else if (one_is_enough) {
+      able
     } else {
       setdiff(rule$index, usable)
     }
     cier_abort("cier_error_input", c(
-      "The rule {.val {name}} needs {.or {.val {needed}}}, but {.arg scores} has only \\
-       {.val {scored}}.",
+      paste("The rule {.val {name}} needs",
+            if (one_is_enough) "{.or {.val {needed}}}," else "{.val {needed}},",
+            "but {.arg scores} has only {.val {scored}}."),
       i = "Add the index in {.fn cier_score}. If it is missing there, printing the object from \\
            {.fn cier_prepare} shows why."
     ), data = list(arg = "rules", rule = name), call = call)
