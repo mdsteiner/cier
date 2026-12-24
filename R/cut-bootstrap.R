@@ -8,23 +8,14 @@ simulated_indices <- function(rule, scores, call) {
       i = "Add {.val {scores$by}} to {.arg by} in {.fn cier_null}."
     ), data = list(arg = "rules"), call = call)
   }
-  # With names, because scales of the same length can be in another order.
-  same_blocks <- identical(null$n_items[[scores$by]], scores$n_items)
-  index <- intersect(dimnames(simulated)[[3L]], colnames(scores$reasons))
-  if (!is.null(rule$index) && !identical(rule$index, "each")) {
-    index <- intersect(index, rule$index)
-  }
-  differs <- differing_items(null$items, describe_items(scores$x), scores$by, index)
-  if (!same_blocks || length(differs) > 0L) {
+  if (!identical(null$items, describe_items(scores$x))) {
     cier_abort("cier_error_input", c(
       "{.arg scores} and the null distribution must come from the same questionnaire.",
-      x = if (length(differs) > 0L) {
-        "In the null distribution, some items have another {.or {differs}}."
-      }
-    ), data = list(arg = "rules", differs = differs), call = call)
+      i = "Give {.fn cier_score} and {.fn cier_null} the same object from {.fn cier_prepare}."
+    ), data = list(arg = "rules"), call = call)
   }
   varies <- apply(simulated, 3L, function(v) {
-    v <- round(v[!is.na(v)], 10L)
+    v <- v[!is.na(v)]
     length(v) > 0L && !is_constant(v)
   })
   if (!any(varies)) {
@@ -34,8 +25,8 @@ simulated_indices <- function(rule, scores, call) {
   names(which(varies))
 }
 
-# What the indices need to know about each item; NULL if it was not stated. The position is left
-# out if it differs between persons, because it then differs between samples as well.
+# What was stated about each item. The position is left out if it differs between persons, because
+# it then differs between samples as well.
 describe_items <- function(x) {
   key <- if (!is.null(x$reverse)) keying(x)
   position <- x$order$position
@@ -48,41 +39,13 @@ describe_items <- function(x) {
        position = unname(position))
 }
 
-# In what the items of the null differ from those scored, as far as `index` uses it. As in
-# cier_prepare(), items are matched by name, or by position if no name matches.
-differing_items <- function(simulated, scored, by, index) {
-  item <- match(scored$name, simulated$name)
-  if (all(is.na(item))) {
-    item <- seq_along(scored$name)
-  } else if (anyNA(item)) {
-    return("name")
-  }
-  differ <- function(what, form = identity) {
-    !is.null(simulated[[what]]) && !is.null(scored[[what]]) &&
-      !identical(form(simulated[[what]][item]), form(scored[[what]]))
-  }
-  # rpr needs to know which items belong together, but not the names of the scales.
-  grouping <- function(v) match(v, unique(v))
-  raw <- index_table$index[!index_table$reverse]
-  other_scales <- if (by == "scale") {
-    differ("scales")
-  } else {
-    "rpr" %in% index && differ("scales", grouping)
-  }
-  # Per scale, only the sequence within the scale matters.
-  within <- function(v) if (by == "scale") stats::ave(v, scored$scales, FUN = rank) else v
-  uses_order <- by == "third" || any(index %in% index_table$index[index_table$order])
-  c(if (other_scales) "scale", if (!all(index %in% raw) && differ("keying")) "keying",
-    if (uses_order && differ("position", within)) "position")
-}
-
 # Persons: every index has its own cut-off. The level alpha is divided by the number of indices
 # that were scored for a person, so there is one row for each such number.
 bootstrap_persons <- function(rule, cuttable) {
   scored <- !is.na(cuttable$value[, rule$scores, drop = FALSE])
   n_scored <- rowSums(scored)
   rows <- lapply(rule$scores, function(index) {
-    null <- cuttable$sign[[index]] * round(rule$null$scores$person[, 1L, index], 10L)
+    null <- cuttable$sign[[index]] * rule$null$scores$person[, 1L, index]
     counts <- sort(unique(n_scored[scored[, index]]), decreasing = TRUE)
     if (length(counts) == 0L) {
       return(cutoff_row(index, cuttable, cut_at(NA_real_, note = "nobody has a score")))
@@ -101,7 +64,7 @@ bootstrap_persons <- function(rule, cuttable) {
 # exactly at it are therefore flagged with the probability that makes the rate alpha.
 # chance: a uniform random number per person.
 bootstrap_blocks <- function(rule, name, cuttable, scores, chance) {
-  null <- round(rule$null$scores[[scores$by]][, , rule$scores, drop = FALSE], 10L)
+  null <- rule$null$scores[[scores$by]][, , rule$scores, drop = FALSE]
   observed <- array(round(as.matrix(scores$scores[rule$scores]), 10L),
                     c(length(chance), dim(null)[-1L]))
   first <- seq_len(nrow(null) %/% 2L)

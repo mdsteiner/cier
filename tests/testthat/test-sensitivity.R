@@ -124,6 +124,22 @@ test_that("what cannot be computed is NA", {
   expect_identical(is.na(s$rank), is.na(s$cleaned))
 })
 
+test_that("alpha is NA if a covariance would rest on one person, or if nothing varies", {
+  alpha <- sapply(1:40, function(seed) {
+    y <- with_local_seed(seed, function() matrix(sample(1:5, 31 * 3, TRUE), 31))
+    y[seq(1, 29, 2), 1] <- NA
+    y[seq(2, 28, 2), 2] <- NA # only persons 30 and 31 answered both, and 31 is left out
+    cronbach_alpha(y, cbind(rep(1:0, c(30, 1))))
+  })
+  expect_true(all(is.na(alpha)))
+  # persons 1 to 5 are left, with the same answers
+  same <- sapply(1:5, function(k) {
+    cronbach_alpha(replace(answers[, 1:6], cbind(1:5, rep(1:6, each = 5)), k),
+                   cbind(rep(1:0, c(5, 35))))
+  })
+  expect_true(all(is.na(same)))
+})
+
 test_that("statistics that the scales do not allow", {
   one <- excluded(prepare(answers, scales = rep("a", 30), reverse = FALSE), 1:3)
   expect_error(cier_sensitivity(one, statistic = "cor"), "two scales", class = "cier_error_input")

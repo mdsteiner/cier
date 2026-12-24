@@ -40,7 +40,7 @@ conventional cut-off or simulated scores: flagged is who is beyond at least one 
 
 \item{k}{Number of standard deviations above the mean.}
 
-\item{null}{Simulated scores from \code{\link[=cier_null]{cier_null()}}, for the same questionnaire.}
+\item{null}{Simulated scores from \code{\link[=cier_null]{cier_null()}}, for the same object from \code{\link[=cier_prepare]{cier_prepare()}}.}
 
 \item{alpha}{Share of careful persons that may be flagged.}
 }

@@ -67,6 +67,22 @@ test_that("the data go with the flags through all steps", {
   }
 })
 
+test_that("a column of flags that the user added serves as well", {
+  x <- prepare(small, scales = small_scales)
+  f <- flags_of(x, "person", r = 1:4 == 1)
+  f$flags$check <- c(TRUE, NA, FALSE, TRUE)
+  expect_identical(cier_act(f, rule = "check"),
+                   cier_act(flags_of(x, "person", check = f$flags$check)))
+  expect_identical(cier_act(f)$rule, "r")
+  expect_error(cier_act(f, rule = "person"), class = "cier_error_input")
+  f$flags$check <- c(1, 0, 0, 1) # 1 could also mean passed
+  expect_error(cier_act(f, rule = "check"), class = "cier_error_input")
+  blocks <- flags_of(x, "scale", r = 1:8 == 1)
+  blocks$flags$check <- 1:8 == 6
+  expect_identical(which(cier_act(blocks, "partial", "check")$removed), 6L)
+  expect_error(cier_act(blocks, "partial", "scale"), class = "cier_error_input")
+})
+
 test_that("flags that no longer fit the data are an error", {
   x <- prepare(small, scales = small_scales, order = "columns")
   for (by in c("person", "scale", "third")) {
@@ -113,6 +129,11 @@ test_that("cier_random() removes as many units, and a part of what a stricter ru
     replicate(2000, cier_random(d)$removed)
   }))
   expect_true(all(abs(often / 2000 - 1 / 4) < 4 * sqrt(.25 * .75 / 2000)))
+})
+
+test_that("persons without an order have no thirds to draw", {
+  x <- prepare(small, order = rbind(1:6, 1:6, c(NA, 2:6), 1:6))
+  expect_equal(answered_units(x, "third"), setdiff(1:12, c(3, 7, 11)))
 })
 
 test_that("nobody or everybody flagged", {

@@ -27,6 +27,46 @@ test_that("John's sequence gives the published Laz.R of 33/49 (Biemann et al., 2
   expect_equal(cier_score(x, "lazr")$scores$lazr[1], 33 / 49)
 })
 
+test_that("Laz.R equals the printed examples (Biemann et al., 2025, Table 1)", {
+  # First 10, 20, ..., 50 items. NA: .57 and .64 are printed, but Eq. 3 gives .577 and .645.
+  printed <- read.table(colClasses = c("character", rep("numeric", 5)), text = "
+    11111111112222222222333333333344444444445555555555 1.00 .91 .88 .86 .85
+    11122233344455511122233344455511122233344455511122  .56 .57 .58 .56 .56
+    11111222223333344444555556666677777111112222233333  .82 .75 .72 .71 .70
+    11122233344455566677711122233344455566677711122233  .56 .58  NA .56 .56
+    12345432123454321234543212345432123454321234543212  .67 .64  NA .63 .63
+    12345676543212345676543212345676543212345676543212  .78 .65 .60 .59 .59
+    45214215113443542155112443344225455242155414515435  .56 .41 .33 .29 .27
+    45555131334254524451433551413532243331254225415135  .72 .44 .35 .30 .28
+    11272625321364576441472674546644751767275621474615  .67 .40 .30 .27 .24
+    53521322311143266411411774175532121526123136144625  .44 .41 .37 .34 .27")
+  patterns <- t(sapply(strsplit(printed$V1, ""), as.integer))
+  for (k in 1:5) {
+    lazr <- cier_score(prepare(patterns[, 1:(10 * k)], order = "columns"), "lazr")$scores$lazr
+    expect_lt(max(abs(lazr - printed[[k + 1]]), na.rm = TRUE), .005 + 1e-9)
+  }
+})
+
+test_that("rpr equals the printed examples (Goldammer et al., 2024, Tables 1 to 3)", {
+  careful <- c(4, 3, 4, 4, 4, 3, 4, 4, 3, 3, 3, 3, 2, 3, 3, 3, 3, 4, 3, 4)
+  careless <- c(6, 5, 1, 5, 3, 2, 5, 1, 4, 1, 2, 5, 6, 5, 1, 6, 1, 1, 1, 5)
+  x <- prepare(rbind(careful, careless), scales = rep(1:5, each = 4), reverse = FALSE)
+  # items in the first half of each scale: even ones (Table 2), three random splits (Table 3)
+  first <- list(c(2, 4, 2, 4, 2, 4, 2, 4, 2, 4), c(1, 2, 2, 4, 2, 4, 1, 3, 1, 3),
+                c(3, 4, 2, 4, 1, 2, 3, 4, 1, 4), c(1, 3, 2, 4, 1, 4, 1, 2, 1, 2))
+  items <- sapply(first, function(i) {
+    i <- i + rep(4 * 0:4, each = 2)
+    as.integer(c(i, setdiff(1:20, i)))
+  })
+  rpr <- function(splits) {
+    c(rpr_cpp(x$responses, numeric(20), rep(1, 20), rep(1:5, each = 4), 5L, matrix(1L, 1, 20), 1L,
+              items[, splits, drop = FALSE])$value)
+  }
+  expect_equal(round(sapply(1:4, rpr), 3), rbind(c(.525, .866, .811, .811),
+                                                 c(.178, .025, .263, -.472)))
+  expect_equal(round(rpr(2:4), 2), c(.83, -.06))
+})
+
 test_that("a scale with one item has no scores, and leaves rpr of the others alone", {
   x <- prepare(answers, scales = scales, reverse = reversed, range = c(1, 5), order = "columns")
   s <- cier_score(x, by = "scale")
@@ -122,6 +162,12 @@ test_that("a person without an order lacks only what needs it", {
   expect_equal(s$scores, cier_score(complete, seed = 1)$scores)
   third <- cier_score(x, by = "third")
   expect_true(all(is.na(third$scores[third$scores$person == 4, colnames(third$reasons)])))
+})
+
+test_that("a new index in `index_table` that needs the order has no scores without it", {
+  local_mocked_bindings(index_table = transform(index_table, order = order | index == "irv"))
+  x <- prepare(answers, order = replace(per_person, cbind(4, 7), NA))
+  expect_identical(which(is.na(cier_score(x, "irv")$scores$irv)), 4L)
 })
 
 test_that("time is the mean per item, and NA where it is not known", {

@@ -101,6 +101,7 @@ test_that("invalid input is an error", {
     list(responses = data.frame(ext_1 = 1:2, check = c(TRUE, FALSE))),
     list(responses = data.frame(a = 1:2, b = I(matrix(1:4, 2)))),
     list(responses = replace(responses, 1, Inf)),
+    list(responses = replace(responses, 1, 3e9)),
     list(responses = responses[0, ]),
     list(responses = `colnames<-`(responses, rep("a", 6))),
     list(scales = c("a", "b")),

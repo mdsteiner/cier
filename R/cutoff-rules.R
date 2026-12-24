@@ -15,7 +15,7 @@
 #'   conventional cut-off or simulated scores: flagged is who is beyond at least one of them.
 #'   `cut_bootstrap()` also takes several names.
 #' @param k Number of standard deviations above the mean.
-#' @param null Simulated scores from [cier_null()], for the same questionnaire.
+#' @param null Simulated scores from [cier_null()], for the same object from [cier_prepare()].
 #' @param alpha Share of careful persons that may be flagged.
 #'
 #' @details

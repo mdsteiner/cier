@@ -138,9 +138,7 @@ rank_change <- function(before, change, random) {
   noise <- 1e-9 * pmax(change, apply(cbind(0, random), 1L, max, na.rm = TRUE)) +
     1e-13 * abs(before)
   random[is.na(random)] <- Inf
-  draws <- ncol(random)
-  # rounded, because .95 * 1000 need not be exactly 950
-  place <- ceiling(round(.95 * (draws + 1), 8L))
+  place <- ceiling(.95 * (ncol(random) + 1))
   random_95 <- apply(random, 1L, function(v) sort(v)[place])
   list(random_95 = ifelse(is.na(change) | is.infinite(random_95), NA, random_95),
        rank = 1 + rowSums(random >= change - noise),
@@ -307,7 +305,9 @@ cronbach_alpha <- function(answers, weights) {
     n <- n - crossprod(g)
     covariances <- (products - crossprod(a) - m * t(m) / n) / (n - 1)
     total <- sum(covariances)
-    if (is.na(total) || total < 1e-10) NA else p / (p - 1) * (1 - sum(diag(covariances)) / total)
+    alpha <- p / (p - 1) * (1 - sum(diag(covariances)) / total)
+    # Not finite if fewer than two persons are left who answered both items of a pair.
+    if (is.finite(total) && total >= 1e-10) alpha else NA
   })
 }
 

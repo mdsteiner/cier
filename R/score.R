@@ -99,9 +99,7 @@ compute_scores <- function(x, index, by, seed, own, not_possible) {
     }
   }
   new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
-                 n_items = stats::setNames(tabulate(blocks$block[1L, ], length(blocks$labels)),
-                                           blocks$labels),
-                 suspicious = suspicious_ends(own)[index], x = x)
+                 n_items = block_sizes(by, x), suspicious = suspicious_ends(own)[index], x = x)
 }
 
 # For each index the values and status codes, persons x blocks. This is all the null needs.
@@ -116,7 +114,8 @@ compute_indices <- function(x, blocks, index, by, seed, own) {
   )[index]
   if (length(blocks$no_order) > 0L) {
     without <- rep(seq_len(nrow(x$responses)) %in% blocks$no_order, length(blocks$labels))
-    for (name in if (by == "third") index else intersect(index, c("longstring", "lazr"))) {
+    needs_order <- index_table$index[index_table$order]
+    for (name in if (by == "third") index else intersect(index, needs_order)) {
       results[[name]]$value[without] <- NA
       results[[name]]$status[without] <- 3L
     }

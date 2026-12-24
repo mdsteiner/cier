@@ -156,11 +156,12 @@ score_null <- function(samples, levels, own) {
       scores <- compute_indices(x, item_blocks(x, by), index, by, seed = NULL, own = own)
       out[(k - 1) * n + seq_len(n), , ] <- unlist(lapply(scores, `[[`, "value"), use.names = FALSE)
     }
-    out
+    # As in cier_find_cutoff(), so that floating-point noise breaks no ties.
+    round(out, 10L)
   })
 }
 
-# Number of items per block, as in cier_score().
+# Number of items per block, named by block.
 block_sizes <- function(by, x) {
   n_items <- ncol(x$responses)
   scales <- unique(x$scales)

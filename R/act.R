@@ -7,7 +7,8 @@
 #' @param flags Object from [cier_flag()].
 #' @param action `"exclude"` removes whole persons and needs flags per person. `"partial"` sets
 #'   the answers in flagged blocks to `NA` and needs flags per scale or third.
-#' @param rule Name of the rule to act on. Can be left out if there is only one.
+#' @param rule Name of the rule to act on, or of a column with `TRUE` and `FALSE` that you added to
+#'   `$flags`, e.g. from an attention check. Can be left out if [cier_flag()] got only one rule.
 #' @param x Object from `cier_act()`.
 #' @param seed Whole number that makes the draw reproducible. With the same seed and data, a rule
 #'   that removes fewer persons removes a part of those that a stricter rule removes. By default,
@@ -52,9 +53,13 @@ cier_act <- function(flags, action = c("exclude", "partial"), rule = NULL) {
   if (is.null(rule) && length(rules) == 1L) {
     rule <- rules
   }
-  if (!rlang::is_string(rule) || !rule %in% rules) {
-    cier_abort("cier_error_input", "{.arg rule} must be one of {.or {.val {rules}}}.",
-               data = list(arg = "rule"), call = call)
+  # Columns of flags that the user added, e.g. from an attention check, serve as well.
+  columns <- union(rules, names(Filter(is.logical, flags$flags)))
+  if (!rlang::is_string(rule) || !rule %in% columns) {
+    cier_abort("cier_error_input", c(
+      "{.arg rule} must be one of {.or {.val {columns}}}.",
+      i = "A column that you add to {.code $flags} must hold {.code TRUE} and {.code FALSE}."
+    ), data = list(arg = "rule"), call = call)
   }
   if ((action == "exclude") != (flags$by == "person")) {
     cier_abort("cier_error_input", c(

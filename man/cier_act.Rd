@@ -15,7 +15,8 @@ cier_random(x, seed = NULL)
 \item{action}{\code{"exclude"} removes whole persons and needs flags per person. \code{"partial"} sets
 the answers in flagged blocks to \code{NA} and needs flags per scale or third.}
 
-\item{rule}{Name of the rule to act on. Can be left out if there is only one.}
+\item{rule}{Name of the rule to act on, or of a column with \code{TRUE} and \code{FALSE} that you added to
+\verb{$flags}, e.g. from an attention check. Can be left out if \code{\link[=cier_flag]{cier_flag()}} got only one rule.}
 
 \item{x}{Object from \code{cier_act()}.}
 
