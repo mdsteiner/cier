@@ -27,7 +27,7 @@ holes <- with_local_seed(12, function() {
 per_person <- with_local_seed(13, function() t(replicate(40, sample.int(30))))
 orders <- list(columns = "columns", shared = per_person[1, ], per_person = per_person)
 
-# Block by block and person by person, with the oracles.
+# Block by block, with the oracles.
 # ranks: random order of the items in each of the 25 splits of rpr.
 slow_scores <- function(answers, order, by, ranks) {
   n <- nrow(answers)
@@ -37,21 +37,22 @@ slow_scores <- function(answers, order, by, ranks) {
   blocks <- switch(by, person = 1, scale = unique(scales), third = 1:3)
   if (identical(order, "columns")) order <- seq_len(n_items)
   out <- lapply(blocks, function(b) {
-    t(vapply(seq_len(n), function(i) {
+    items <- lapply(seq_len(n), function(i) {
       position <- if (is.matrix(order)) order[i, ] else order
       seen <- integer(n_items)
       seen[position] <- seq_len(n_items)
-      items <- switch(by, person = seen, scale = seen[scales[seen] == b],
-                      third = split(seen, rep(1:3, each = n_items / 3))[[b]])
-      raw <- answers[i, items]
-      longest <- if (sum(!is.na(raw)) < 2) NA else reference$ref_longstring_row(raw)[["longest"]]
-      c(longstring = longest,
+      switch(by, person = seen, scale = seen[scales[seen] == b],
+             third = split(seen, rep(1:3, each = n_items / 3))[[b]])
+    })
+    in_block <- t(vapply(items, function(j) seq_len(n_items) %in% j, logical(n_items)))
+    one_by_one <- vapply(seq_len(n), function(i) {
+      raw <- answers[i, items[[i]]]
+      c(longstring = if (sum(!is.na(raw)) < 2) NA else reference$ref_longstring_row(raw),
         irv = reference$ref_irv_row(raw),
-        lazr = reference$ref_lazr_row(raw)$value,
-        rpr = reference$ref_rpr_person(keyed[i, items], scales[items],
-                                       ranks[items, , drop = FALSE]),
-        person_total = reference$ref_person_total(keyed, i, items))
-    }, numeric(5)))
+        lazr = reference$ref_lazr_row(raw),
+        person_total = reference$ref_person_total(keyed, i, items[[i]]))
+    }, numeric(4))
+    cbind(t(one_by_one), rpr = reference$ref_rpr(keyed, in_block, scales, ranks))
   })
   as.data.frame(do.call(rbind, out))
 }

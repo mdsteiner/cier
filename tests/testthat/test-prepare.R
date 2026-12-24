@@ -106,6 +106,7 @@ test_that("invalid input is an error", {
     list(scales = c("a", "b")),
     list(scales = c(NA, "a", "a", "b", "b", "b")),
     list(reverse = "no_item"),
+    list(reverse = character(0)),
     list(reverse = c(TRUE, NA, FALSE, FALSE, FALSE, FALSE)),
     list(reverse = c(TRUE, FALSE)),
     list(range = NULL),

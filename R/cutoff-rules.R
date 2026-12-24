@@ -152,10 +152,7 @@ cut_mean_sd <- function(k = .4) {
 #' @export
 cut_bootstrap <- function(null, alpha = .01, index = NULL) {
   call <- rlang::current_env()
-  if (!inherits(null, "cier_null")) {
-    cier_abort("cier_error_input", "{.arg null} must come from {.fn cier_null}.",
-               data = list(arg = "null"), call = call)
-  }
+  check_class(null, "cier_null", "cier_null", call)
   if (!(is_number(alpha) && alpha > 0 && alpha < 1)) {
     cier_abort("cier_error_input", "{.arg alpha} must be a single number between 0 and 1.",
                data = list(arg = "alpha"), call = call)

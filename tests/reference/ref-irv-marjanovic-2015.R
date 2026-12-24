@@ -1,16 +1,9 @@
-# Independent reference implementation of the IRV index per Marjanovic,
-# Holden, Struthers, Cribbie, & Greenglass (2015, *Personality and Individual
-# Differences*, 84, 79-83).
-#
-# Definition (Marjanovic et al., 2015, p. 80):
-#   IRV_r = sqrt( sum_j (x_rj - mean(x_r))^2 / (J - 1) )
-# i.e. the *sample* standard deviation (denominator n - 1) of respondent r's
-# answers across the items they answered (available cases, na.rm).
-#
-# This oracle re-derives the statistic with a hand-rolled two-pass
-# sum-of-squares and NEVER calls the production kernel, so any divergence is
-# attributable to the kernel, not a shared helper. A row with fewer than two answered items has no defined sample
-# SD and abstains (NA).
+# Independent reference for the IRV, the sample SD of a person's answers. Formula from Marjanovic,
+# Holden, Struthers, Cribbie & Greenglass (2015, Personality and Individual Differences, 84,
+# 79-83), p. 80, who call it inter-item standard deviation (ISD):
+#   sqrt(sum_j (x_j - mean(x))^2 / (J - 1))
+# They use reverse-scored answers to one scale, cier the raw answers. Computed from the answers
+# that are there; NA if there are fewer than two.
 
 ref_irv_row <- function(row) {
   present <- row[!is.na(row)]
@@ -18,12 +11,5 @@ ref_irv_row <- function(row) {
   if (n < 2L) {
     return(NA_real_)
   }
-  mean_r <- sum(present) / n
-  ss <- sum((present - mean_r)^2)
-  sqrt(ss / (n - 1L))
-}
-
-ref_irv <- function(x) {
-  if (!is.matrix(x)) x <- as.matrix(x)
-  unname(apply(x, 1L, ref_irv_row))
+  sqrt(sum((present - sum(present) / n)^2) / (n - 1))
 }

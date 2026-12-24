@@ -65,7 +65,7 @@
 #' cier_score(x, index = c("longstring", "irv"), by = "scale")
 cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed = NULL) {
   call <- rlang::current_env()
-  check_data(x, call)
+  check_class(x, "cier_data", "cier_prepare", call)
   by <- rlang::arg_match(by)
   check_seed(seed, call)
   index <- split_index(index, call)
@@ -74,22 +74,14 @@ cier_score <- function(x, index = NULL, by = c("person", "scale", "third"), seed
   compute_scores(x, asked, by, seed, index$own, not_possible)
 }
 
-compute_scores <- function(x, index, by, seed, own,
-                           not_possible = rlang::rep_named(index, NA_character_)) {
+compute_scores <- function(x, index, by, seed, own, not_possible) {
   blocks <- item_blocks(x, by)
   units <- data.frame(person = rep(seq_len(nrow(x$responses)), length(blocks$labels)))
   if (by != "person") {
     units[[by]] <- rep(blocks$labels, each = nrow(x$responses))
   }
   computed <- index[is.na(not_possible[index])]
-  results <- c(
-    if (any(c("longstring", "irv", "lazr", "person_total") %in% computed)) {
-      score_patterns(x, blocks)
-    },
-    if ("rpr" %in% computed) list(rpr = score_rpr(x, blocks, seed)),
-    if ("time" %in% computed) list(time = score_time(x$seconds, blocks)),
-    lapply(own[intersect(names(own), computed)], score_own, x = x, blocks = blocks)
-  )
+  results <- compute_indices(x, blocks, computed, by, seed, own)
   scores <- reasons <- list()
   for (name in index) {
     reasons[[name]] <- rep_len(not_possible[[name]], nrow(units))
@@ -101,12 +93,8 @@ compute_scores <- function(x, index, by, seed, own,
       } else {
         index_table$too_few[index_table$index == name]
       }
-      reasons[[name]] <- c(NA, too_few, "zero variance")[results[[name]]$status + 1L]
-      if (by == "third" || name %in% c("longstring", "lazr")) {
-        without <- units$person %in% blocks$no_order
-        scores[[name]][without] <- NA
-        reasons[[name]][without] <- "presented position of an item missing"
-      }
+      reasons[[name]] <- c(NA, too_few, "zero variance",
+                           "presented position of an item missing")[results[[name]]$status + 1L]
     }
   }
   new_cier_score(cbind(units, scores), do.call(cbind, reasons), by,
@@ -115,17 +103,30 @@ compute_scores <- function(x, index, by, seed, own,
                  suspicious = suspicious_ends(own)[index], x = x)
 }
 
+# For each index the values and status codes, persons x blocks. This is all the null needs.
+compute_indices <- function(x, blocks, index, by, seed, own) {
+  results <- c(
+    if (any(c("longstring", "irv", "lazr", "person_total") %in% index)) {
+      score_patterns(x, blocks)
+    },
+    if ("rpr" %in% index) list(rpr = score_rpr(x, blocks, seed)),
+    if ("time" %in% index) list(time = score_time(x$seconds, blocks)),
+    lapply(own[intersect(names(own), index)], score_own, x = x, blocks = blocks)
+  )[index]
+  if (length(blocks$no_order) > 0L) {
+    without <- rep(seq_len(nrow(x$responses)) %in% blocks$no_order, length(blocks$labels))
+    for (name in if (by == "third") index else intersect(index, c("longstring", "lazr"))) {
+      results[[name]]$value[without] <- NA
+      results[[name]]$status[without] <- 3L
+    }
+  }
+  results
+}
+
 new_cier_score <- function(scores, reasons, by, n_items,
                            suspicious = suspicious_ends()[colnames(reasons)], x = NULL) {
   structure(list(scores = scores, reasons = reasons, by = by, n_items = n_items,
                  suspicious = suspicious, x = x), class = "cier_score")
-}
-
-check_data <- function(x, call) {
-  if (!inherits(x, "cier_data")) {
-    cier_abort("cier_error_input", "{.arg x} must come from {.fn cier_prepare}.",
-               data = list(arg = "x"), call = call)
-  }
 }
 
 check_index_names <- function(asked, available, call) {
@@ -145,15 +146,13 @@ check_index <- function(index, not_possible, by, call) {
   index <- unique(index) %||% names(which(is.na(not_possible)))
   without <- not_possible[asked][!is.na(not_possible[asked])]
   why <- paste0(names(without), ": ", without, recycle0 = TRUE)
-  # Not pasted into the message, because cli would evaluate braces in the names of own indices.
-  bullets <- stats::setNames(sprintf("{why[%d]}", seq_along(why)), rep("x", length(why)))
   if (length(without) == length(asked)) {
-    cier_abort("cier_error_no_index", c("No index can be computed per {by}.", bullets),
+    cier_abort("cier_error_no_index", c("No index can be computed per {by}.", why_bullets(why)),
                data = list(reasons = without), call = call)
   }
   if (any(index %in% names(without))) {
-    cier_inform("cier_message_score", c("Not computed per {by} (scores are {.code NA}):", bullets),
-                data = list(reasons = without))
+    cier_inform("cier_message_score", c("Not computed per {by} (scores are {.code NA}):",
+                                        why_bullets(why)), data = list(reasons = without))
   }
   index
 }

@@ -322,6 +322,24 @@ test_that("scores and values can be filtered on an index that is NA for some", {
   expect_error(cier_flag(k), class = "cier_error_input")
 })
 
+test_that("columns added to the scores never replace the values that are cut", {
+  s <- scored(lazr = 1:20, rpr = 20:1 / 20)
+  more <- s
+  more$scores[c("invariability", "group")] <- list(0, "a")
+  k <- cier_find_cutoff(more, cut_share())
+  expect_named(k$values, c("person", "group", "invariability", "inconsistency"))
+  expect_identical(cier_flag(k), cier_flag(cier_find_cutoff(s, cut_share())))
+
+  careful <- with_local_seed(3, function() matrix(sample(1:3, 300 * 6, TRUE), 300))
+  x <- prepare(careful, scales = rep(1:2, each = 3), reverse = FALSE, order = "columns")
+  rule <- list(b = cut_bootstrap(cier_null(x, "irv", "scale", n_sim = 600, seed = 1), .2))
+  s <- more <- cier_score(x, "irv", "scale")
+  more$scores$z_b <- 0
+  flags <- cier_flag(cier_find_cutoff(s, rule, seed = 1))
+  expect_true(any(flags$flags$b))
+  expect_identical(cier_flag(cier_find_cutoff(more, rule, seed = 1)), flags)
+})
+
 test_that("rules are named, and wrong input is an error", {
   s <- scored(lazr = 1:5, rpr = 1:5 / 5)
   k <- cier_find_cutoff(s, list(cut_share(), x = cut_elbow("each"), `{y}` = cut_convention()))

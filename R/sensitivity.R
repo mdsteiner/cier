@@ -312,11 +312,7 @@ print.cier_sensitivity <- function(x, ...) {
   hidden <- x$statistics$statistic == "item_rest" & any(x$statistics$statistic != "item_rest")
   for (i in seq_len(nrow(x$actions))) {
     action <- x$actions[i, ]
-    done <- if (action$type == "exclude") {
-      "persons excluded"
-    } else {
-      paste0("person x ", action$by, " blocks set to NA")
-    }
+    done <- paste(unit_text(action$by), if (action$type == "exclude") "excluded" else "set to NA")
     cat("\n", action$action, ": ", action$removed, " of ", action$units, " ", done, "\n", sep = "")
     shown <- x$statistics[x$statistics$action == action$action & !hidden, -1L]
     for (column in c("all_data", "cleaned", "difference", "random_95")) {

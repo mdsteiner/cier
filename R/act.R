@@ -46,10 +46,7 @@
 #' cier_act(f, "partial")
 cier_act <- function(flags, action = c("exclude", "partial"), rule = NULL) {
   call <- rlang::current_env()
-  if (!inherits(flags, "cier_flags")) {
-    cier_abort("cier_error_input", "{.arg flags} must come from {.fn cier_flag}.",
-               data = list(arg = "flags"), call = call)
-  }
+  check_class(flags, "cier_flags", "cier_flag", call)
   action <- rlang::arg_match(action)
   rules <- colnames(flags$n_indices)
   if (is.null(rule) && length(rules) == 1L) {
@@ -95,10 +92,7 @@ cier_act <- function(flags, action = c("exclude", "partial"), rule = NULL) {
 #' @export
 cier_random <- function(x, seed = NULL) {
   call <- rlang::current_env()
-  if (!inherits(x, "cier_action")) {
-    cier_abort("cier_error_input", "{.arg x} must come from {.fn cier_act}.",
-               data = list(arg = "x"), call = call)
-  }
+  check_class(x, "cier_action", "cier_act", call)
   check_seed(seed, call)
   units <- answered_units(x$x, x$by)
   drawn <- with_local_seed(seed, function() removal_orders(units, 1L))
@@ -140,7 +134,7 @@ removal_orders <- function(units, draws) {
 
 #' @export
 print.cier_action <- function(x, ...) {
-  units <- if (x$by == "person") "persons" else paste0("person x ", x$by, " blocks")
+  units <- unit_text(x$by)
   cat("<cier_action> ", x$action, ", rule: ", x$rule, "\n", sep = "")
   cat("  ", sum(x$removed), " of ", length(x$removed), " ", units,
       if (x$action == "exclude") " excluded" else " set to NA", "\n", sep = "")

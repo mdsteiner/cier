@@ -47,10 +47,7 @@
 #' cier_flag(k)
 cier_find_cutoff <- function(scores, rules, seed = NULL) {
   call <- rlang::current_env()
-  if (!inherits(scores, "cier_score")) {
-    cier_abort("cier_error_input", "{.arg scores} must come from {.fn cier_score}.",
-               data = list(arg = "scores"), call = call)
-  }
+  check_class(scores, "cier_score", "cier_score", call)
   check_seed(seed, call)
   rules <- check_rules(rules, scores, call)
   scores$scores <- without_empty_rows(scores$scores)
@@ -89,13 +86,12 @@ cier_find_cutoff <- function(scores, rules, seed = NULL) {
   without <- cutoffs[is.na(cutoffs$cutoff), ]
   if (nrow(without) > 0L) {
     why <- paste0(without$rule, ", ", without$score, ": ", without$note)
-    # Not pasted into the message, because cli would evaluate braces in the names of rules.
-    bullets <- stats::setNames(sprintf("{why[%d]}", seq_along(why)), rep("x", length(why)))
-    cier_inform("cier_message_cutoff", c("Not evaluated per {scores$by}:", bullets),
+    cier_inform("cier_message_cutoff", c("Not evaluated per {scores$by}:", why_bullets(why)),
                 data = list(cutoffs = without))
   }
   used <- unique(cutoffs$score)
-  units <- scores$scores[setdiff(names(scores$scores), colnames(scores$reasons))]
+  # Columns the user added stay, unless cier_flag() would take them for the values computed here.
+  units <- scores$scores[setdiff(names(scores$scores), colnames(value))]
   rownames(n_indices) <- unit_keys(units, scores$by)
   structure(list(cutoffs = cutoffs, values = cbind(units, value[, used, drop = FALSE]),
                  n_indices = n_indices[, used, drop = FALSE],
@@ -135,6 +131,8 @@ unit_keys <- function(units, by) {
   person <- if (is.double(person)) sprintf("%.17g", person) else as.character(person)
   if (by == "person") person else paste(person, units[[by]])
 }
+
+unit_text <- function(by) if (by == "person") "persons" else paste0("person x ", by, " blocks")
 
 # The indices of the two composites. Time is in neither: it says how fast, not how.
 composites <- list(invariability = c("longstring", "irv", "lazr"),

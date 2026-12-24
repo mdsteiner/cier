@@ -47,7 +47,7 @@
 cier_null <- function(x, index = NULL, by = c("person", "scale", "third"), n_sim = 10000,
                       cor = NULL, seed = NULL) {
   call <- rlang::current_env()
-  check_data(x, call)
+  check_class(x, "cier_data", "cier_prepare", call)
   by <- unique(rlang::arg_match(by, multiple = TRUE))
   if (!rlang::is_integerish(n_sim, n = 1L, finite = TRUE) || n_sim < 2) {
     cier_abort("cier_error_input", "{.arg n_sim} must be a whole number of at least 2.",
@@ -87,13 +87,13 @@ null_levels <- function(x, index, by, call) {
       paste0(names(r), " per ", level, ": ", r, recycle0 = TRUE)
     }
   }))
-  bullets <- rlang::set_names(sprintf("{why[%d]}", seq_along(why)), rep("x", length(why)))
   if (all(empty)) {
-    cier_abort("cier_error_no_index", c("No index can be computed.", bullets),
+    cier_abort("cier_error_no_index", c("No index can be computed.", why_bullets(why)),
                data = list(reasons = why), call = call)
   }
   if (length(why) > 0L) {
-    cier_inform("cier_message_null", c("Not simulated:", bullets), data = list(reasons = why))
+    cier_inform("cier_message_null", c("Not simulated:", why_bullets(why)),
+                data = list(reasons = why))
   }
   levels[!empty]
 }
@@ -139,8 +139,9 @@ score_null <- function(samples, levels, own) {
     out <- array(NA_real_, c(n * length(samples), n_blocks, length(index)),
                  dimnames = list(NULL, NULL, index))
     for (k in seq_along(samples)) {
-      scores <- compute_scores(samples[[k]], index, by, seed = NULL, own = own)$scores[index]
-      out[(k - 1) * n + seq_len(n), , ] <- as.matrix(scores)
+      x <- samples[[k]]
+      scores <- compute_indices(x, item_blocks(x, by), index, by, seed = NULL, own = own)
+      out[(k - 1) * n + seq_len(n), , ] <- unlist(lapply(scores, `[[`, "value"), use.names = FALSE)
     }
     out
   })

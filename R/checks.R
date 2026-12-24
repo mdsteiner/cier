@@ -138,6 +138,11 @@ check_reverse <- function(reverse, items, call) {
     return(rep(FALSE, length(items)))
   }
   if (is.character(reverse)) {
+    if (length(reverse) == 0L) { # e.g. from grep() with a pattern that matches nothing
+      cier_abort("cier_error_input", "{.arg reverse} names no items. Use \\
+                 {.code reverse = FALSE} if there are none.", data = list(arg = "reverse"),
+                 call = call)
+    }
     unknown <- setdiff(reverse, items)
     if (length(unknown) > 0L) {
       cier_abort("cier_error_input", c(

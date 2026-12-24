@@ -22,10 +22,7 @@
 #' @export
 #' @inherit cier_find_cutoff examples
 cier_flag <- function(cutoffs) {
-  if (!inherits(cutoffs, "cier_cutoffs")) {
-    cier_abort("cier_error_input", "{.arg cutoffs} must come from {.fn cier_find_cutoff}.",
-               data = list(arg = "cutoffs"), call = rlang::current_env())
-  }
+  check_class(cutoffs, "cier_cutoffs", "cier_find_cutoff", rlang::current_env())
   rules <- unique(cutoffs$cutoffs$rule)
   # Users may have sorted or filtered the values.
   cutoffs$values <- without_empty_rows(cutoffs$values)
@@ -81,8 +78,7 @@ cier_flag <- function(cutoffs) {
 
 #' @export
 print.cier_flags <- function(x, ...) {
-  units <- if (x$by == "person") "persons" else paste0("person x ", x$by, " blocks")
-  cat("<cier_flags> ", nrow(x$flags), " ", units, "\n", sep = "")
+  cat("<cier_flags> ", nrow(x$flags), " ", unit_text(x$by), "\n", sep = "")
   shown <- x$rates
   shown$nominal <- if (any(!is.na(shown$nominal))) format_percent(shown$nominal)
   shown$alpha <- if (any(!is.na(shown$alpha))) format_percent(shown$alpha, 2L)
