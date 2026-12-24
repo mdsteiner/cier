@@ -29,7 +29,9 @@
 #' give `cor`.
 #'
 #' If persons saw the items in different orders or left out answers, every simulated person takes
-#' over the order and the gaps of a person drawn at random from your data.
+#' over the order and the gaps of a person drawn at random from your data. The cut-off is the same
+#' for everybody, so persons with many gaps are flagged too often: when 30% of simulated careful
+#' persons skipped 2 to 20 of 24 items, `alpha = .05` flagged 3% of all, but 17% with 12 or more.
 #'
 #' @return An object of class `cier_null`, a list with
 #'   * `scores`: for each level in `by`, a simulated person x block x index array.

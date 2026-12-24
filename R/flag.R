@@ -1,7 +1,7 @@
 #' Flag persons, scales or thirds
 #'
 #' Applies the cut-offs. A flag says that a response pattern is unusual, not that somebody was
-#' careless: look at the flagged cases before you act on them.
+#' careless: look at the answers of the flagged persons before you act (see Examples).
 #'
 #' @param cutoffs Object from [cier_find_cutoff()].
 #'
@@ -18,7 +18,7 @@
 #'     least one. `alpha` is the share of careful persons that [cut_bootstrap()] accepts to flag;
 #'     for scales and thirds, it refers to persons with any flagged block, not to blocks.
 #'   * `by`, `x`: as in [cier_score()].
-#' @seealso [cier_act()] to remove what was flagged.
+#' @seealso [cier_act()] to remove what was flagged, by a rule or by your own attention check.
 #' @export
 #' @inherit cier_find_cutoff examples
 cier_flag <- function(cutoffs) {

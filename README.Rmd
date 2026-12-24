@@ -32,6 +32,9 @@ what changes when the flagged answers are removed. The package is in development
 pak::pak("mdsteiner/cier")
 ```
 
+This needs R 4.6 or later and a compiler: [Rtools](https://cran.r-project.org/bin/windows/Rtools/)
+on Windows, the Xcode command line tools on macOS.
+
 ## Example
 
 ```{r example}
@@ -40,14 +43,20 @@ bfi <- bfi_careless[, 1:44]
 # v_BFI_OP9_R is not reverse-keyed, despite its name (see ?bfi_careless)
 reversed <- setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")
 x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
+x
 s <- cier_score(x, seed = 1)
 k <- cier_find_cutoff(s, list(share = cut_share(), convention = cut_convention()))
 f <- cier_flag(k)
 f
+# After a look at the answers of the flagged persons, see ?cier_flag
 d <- cier_act(f, rule = "share")
 d
 cier_sensitivity(d, statistic = c("mean", "alpha"), seed = 1)
 ```
+
+The conventional cut-offs flag 31% of the persons here, but they also flag careful persons: in simulated
+samples, 30% of them with 24 items, 17% with 42 and 7% with 72. `?cut_rules` compares the rules and
+helps to choose one.
 
 ## Licence
 

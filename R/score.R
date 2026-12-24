@@ -35,11 +35,12 @@
 #'
 #' Be careful with `lazr` for few items: it is 1 whenever no answer is followed by two
 #' different ones, so on a scale of 4 items the varied answers 2, 5, 1, 4 score as high as
-#' 3, 3, 3, 3. \bibcitet{biemann2025} suggest 20 or more items.
+#' 3, 3, 3, 3. \bibcitet{biemann2025} suggest 20 or more items. For `irv`, \bibcitet{dunn2018}
+#' recommend 25 to 150 items: with fewer, persons hardly differ, and more can hide a careless part.
 #'
-#' `rpr` and `person_total` need items with the same answer format. With mixed formats, e.g. 0 to
-#' 3 and 1 to 7, even random answers score high, because everybody gives higher numbers on the
-#' longer scale. In that case, prepare and score the items of each format separately.
+#' Prepare, score and flag items with different answer formats separately, e.g. 0 to 3 and 1 to 7,
+#' and join the flags with `|`. Mixed, always choosing the highest answer can look ordinary in `irv`
+#' and `longstring`, `person_total` is high even for random answers, and `rpr` far too high or low.
 #'
 #' A score is `NA` if there is too little to compute it from, or if a page time is missing. `rpr`
 #' and `person_total` are also `NA` for somebody whose reverse-scored answers are all the same:

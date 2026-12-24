@@ -23,7 +23,9 @@ subscales. By default, scales are read from the item names (\code{ext_1}, \code{
 ...) and reported.}
 
 \item{reverse}{Reverse-keyed items: their names, or one \code{TRUE}/\code{FALSE} per item. \code{FALSE} if
-there are none.}
+there are none. cier cannot tell if this is right. If all are wrong, e.g. because answers were
+already reverse-scored, \code{\link[=cut_convention]{cut_convention()}} flags very many persons (77\%, not 31\%, in
+\link{bfi_careless}), but \code{\link[=cut_share]{cut_share()}} no more than usual. A few wrong items hardly show.}
 
 \item{range}{Lowest and highest possible answer, e.g. \code{c(1, 5)}, or a matrix with one row
 per item and two columns if items differ. Needed if there are reverse-keyed items. State it

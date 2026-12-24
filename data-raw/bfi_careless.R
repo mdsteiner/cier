@@ -2,19 +2,17 @@
 #
 # Source: Bruhlmann, Petralito, Aeschbach & Opwis (2020), "The quality of data
 # collected online", Methods in Psychology 2, 100022; data on OSF project 9vjur
-# (CC BY 4.0). This reads a vetted intermediate copy of that data (semicolon-free,
-# UTF-8, PII-removed) under archive/, which is git-ignored and NOT distributed --
-# if it is absent, recreate it from the MD5-verified OSF download documented in
-# data-raw/bruhlmann-2020-data-quality-SOURCE.md (drop the two free-text / PII
-# columns and re-save as a UTF-8, comma-separated file), then re-run. The script
-# trims that copy to the 44 BFI-44 items plus the two independent attention-check
-# indicators.
+# (CC BY 4.0). The script trims the original file, data_anon.csv, to the 44 BFI-44
+# items plus the two independent attention-check indicators. The file is not part
+# of the repository; data-raw/bruhlmann-2020-data-quality-SOURCE.md says where to
+# download it.
 #
 # Re-run from the package root with:
-#   Rscript data-raw/bfi_careless.R
+#   Rscript data-raw/bfi_careless.R <path to data_anon.csv>
 
-src <- "archive/inst/extdata/bruhlmann-2020-data-quality.csv"
-raw <- utils::read.csv(src, stringsAsFactors = FALSE)
+src <- commandArgs(trailingOnly = TRUE)[1L]
+stopifnot(tools::md5sum(src) == "2a60f58261344a2559c7894366b0773f")
+raw <- utils::read.csv(src, sep = ";", stringsAsFactors = FALSE)
 
 bfi_items <- grep("^v_BFI_", names(raw), value = TRUE)   # 44 BFI-44 items
 stopifnot(length(bfi_items) == 44L,

@@ -6,13 +6,12 @@
 #' @param share Share of the scores to flag, between 0 and 1. By default .025 for each of the two
 #'   composites, .05 for a single index.
 #' @param index What to cut:
-#'   * `"composites"`: the two composites (see Details). Flagged is who is beyond the cut-off on
-#'     either of them.
+#'   * `"composites"`: the two composites (see Details). Persons beyond either cut-off are flagged.
 #'   * The name of one index, e.g. `"longstring"`.
 #'   * `"each"`: every index is a rule of its own.
 #'
 #'   For `cut_convention()` and `cut_bootstrap()`, the default combines all indices that have a
-#'   conventional cut-off or simulated scores: flagged is who is beyond at least one of them.
+#'   conventional cut-off or simulated scores: persons beyond at least one cut-off are flagged.
 #'   `cut_bootstrap()` also takes several names.
 #' @param k Number of standard deviations above the mean.
 #' @param ... One threshold per index, named by the index, e.g. `longstring = 10, time = 1`. Your
@@ -25,48 +24,67 @@
 #' * `cut_share()` flags a fixed share of the most suspicious scores. Everybody with the same
 #'   score as the last one flagged is flagged too, so the share can become larger. If that would
 #'   be everybody, the rule is not evaluated.
-#' * `cut_elbow()` sorts the scores and cuts where the curve is farthest from the straight line
-#'   between its ends \bibcitep{biemann2025}, who call this the kneedle algorithm.
+#' * `cut_elbow()` sorts the scores and cuts where the curve is farthest below the straight line
+#'   between its ends, as in the web application of \bibcitet{biemann2025}, who call it kneedle.
 #' * `cut_kneedle()` smooths the sorted scores and cuts at the first bend, seen from the
 #'   suspicious end \bibcitep{satopaa2011}. Without a clear bend, nobody is flagged.
 #'
 #' `cut_elbow()` and `cut_kneedle()` flag only scores beyond the cut-off. If many persons share the
 #' most suspicious score, e.g. because they gave the same answer throughout, the bend can lie
 #' among them, and then none of them is flagged. `cut_share()` flags somebody whenever it is
-#' evaluated, and `cut_elbow()` nearly always, also in samples without careless responding. None
-#' of the three controls how many careful persons are flagged. It can be a large part, above all
-#' on short scales, where many careful persons have extreme scores.
+#' evaluated, and `cut_elbow()` nearly always, also in samples without careless responding.
 #'
 #' Relative to simulated careful persons, for persons, scales and thirds:
 #' * `cut_bootstrap()` flags scores that at most the share `alpha` of the simulated persons
-#'   exceeds \bibcitep{hong2020}. How well this holds for your careful persons depends on the model
-#'   in [cier_null()]. For persons with several scored indices, `alpha` is divided by their number.
-#'   For scales and thirds, `alpha` is the share of careful persons with *any* flagged block: each
-#'   index is standardised per block, and the largest z value of a person decides. On short scales
-#'   many persons share this value. Those exactly at the cut-off are flagged at random, just
-#'   often enough to reach `alpha`; the output says so. With 3 or 4 items per scale, the
-#'   rule hardly tells careless from careful persons. With only 3 scales, `rpr` often takes its
-#'   lowest value of -1 in careful persons as well and then flags nobody.
+#'   exceeds \bibcitep{hong2020}. This holds for your careful persons as far as the model in
+#'   [cier_null()] fits them. For persons with several scored indices, `alpha` is divided by their
+#'   number. For scales and thirds, `alpha` is the share of careful persons with *any* flagged
+#'   block: each index is standardised per block, and the largest z value of a person decides. On
+#'   short scales many persons share this value. Those exactly at the cut-off are flagged at random,
+#'   just often enough to reach `alpha`; the output says so. With 3 or 4 items per scale, the rule
+#'   hardly tells careless from careful persons. With only 3 scales, `rpr` often takes its lowest
+#'   value of -1 in careful persons as well and then flags nobody.
 #'
 #' For whole persons only, because the sources set them for whole questionnaires:
 #' * `cut_convention()`: `longstring` of at least half the number of items
 #'   \bibcitep{curran2016}, `person_total` below 0 \bibcitep{curran2016}, `rpr` below .30
 #'   (Jackson's value for a single split into halves, reported by \bibcitet{johnson2005}), and
 #'   `time` below 2 seconds per item (the rate that \bibcitet{huang2012} used per page). `irv`
-#'   and `lazr` have none.
+#'   and `lazr` have none. \bibcitet{goldammer2024} advise against relying on .30 for `rpr`: in
+#'   their simulations, the cut-off that flags 5% of careful persons lay between -.87 and .67,
+#'   depending on the number and quality of the scales. `person_total` is below 0 for many careful
+#'   persons if all items have similar means after reverse-scoring: in simulations (answers 1 to 5),
+#'   for half of them with about equal means, for 3% (45 items) or 7% (25 items) with an SD of .3.
 #' * `cut_mean_sd()`: `longstring` above the mean plus .4 standard deviations of the sample
 #'   \bibcitep{yentes2020}.
 #'
 #' With your own thresholds, for persons, scales and thirds:
-#' * `cut_fixed()` flags who reaches at least one of the thresholds. Scores exactly at a threshold
-#'   are flagged too: `longstring = 10` flags 10 and more, `time = 1` flags 1 second per item and
-#'   less. The number of careful persons flagged is not controlled. For scales and thirds,
-#'   `longstring` is not evaluated, because it is cut there as a share of the items in the block.
+#' * `cut_fixed()` flags who reaches at least one of the thresholds: `longstring = 10` flags 10 and
+#'   more, `time = 1` flags 1 second per item and less. For `longstring` in scales and thirds, use
+#'   `cut_share()` instead.
 #'
 #' The composites are means of z-standardised indices, turned so that high values are
 #' suspicious: *invariability* (`longstring`, `irv`, `lazr`) and *inconsistency* (`rpr`,
 #' `person_total`). They are kept apart because random answers are inconspicuous on the first
 #' and identical answers often cannot be scored on the second.
+#'
+#' @section Choosing a rule:
+#' `cut_bootstrap()` limits how many careful persons are flagged, `cut_share()` flags a fixed share
+#' of all, and the other rules can flag many careful persons. Percentage of 250 simulated careful
+#' persons flagged (by person, 6 scales, answers 1 to 5, loadings .65, SD of the item means .4):
+#'
+#' | Rule | `cut_convention()` | `cut_mean_sd()` | `cut_elbow()` | `cut_kneedle()` | `cut_share()` |
+#' |---|---|---|---|---|---|
+#' | 24 items | 30 | 29 | 23 | 13 | 5 |
+#' | 72 items | 7 | 24 | 21 | 13 | 5 |
+#'
+#' Per scale, more persons are affected: with 24 items, `cut_share()` flagged 7% of the scales, but
+#' at least one scale of 36% of the persons. With `cut_elbow()`, it was 43% and 96%. Most rules
+#' flag persons with many missing answers too often.
+#'
+#' Choose the rule before you look at your research results: `cut_bootstrap()` to lose few careful
+#' persons, `cut_fixed()` if you can justify a threshold, e.g. by reading time, `cut_share()` for a
+#' closer look at the most unusual persons. If nobody is flagged, some may still be careless.
 #'
 #' @return An object of class `cier_cut`.
 #' @references \bibshow{*}

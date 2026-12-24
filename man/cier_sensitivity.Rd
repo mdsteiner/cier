@@ -40,8 +40,8 @@ are there. Correlations and the covariances behind alpha use everybody who has b
 \code{"cor"} needs two scales, \code{"alpha"} and \code{"item_rest"} a scale with two items.
 
 A function of your own gets raw answers if \code{reverse} was not stated in \code{\link[=cier_prepare]{cier_prepare()}}. The row
-names of its matrix are the rows in the original data, so it can use other variables as well
-(see Examples).
+names of its matrix are the row numbers in the data given to \code{\link[=cier_prepare]{cier_prepare()}}, so it can use
+other variables as well (see Examples).
 
 \code{rank} is the place of the difference among those of the random removals, ignoring the sign,
 from 1 (none of them changed the result as much) to \code{draws + 1}. Divided by \code{draws + 1}, it is

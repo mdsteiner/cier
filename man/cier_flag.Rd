@@ -28,7 +28,7 @@ for scales and thirds, it refers to persons with any flagged block, not to block
 }
 \description{
 Applies the cut-offs. A flag says that a response pattern is unusual, not that somebody was
-careless: look at the flagged cases before you act on them.
+careless: look at the answers of the flagged persons before you act (see Examples).
 }
 \examples{
 bfi <- bfi_careless[, 1:44]
@@ -41,8 +41,10 @@ cier_find_cutoff(s, cut_share())
 k <- cier_find_cutoff(s, list(share = cut_share(.025), convention = cut_convention(),
                               long = cut_share(.05, index = "longstring")))
 k
-cier_flag(k)
+(f <- cier_flag(k))
+# The answers of persons flagged by one rule
+head(apply(bfi[which(f$flags$share), ], 1, paste, collapse = " "))
 }
 \seealso{
-\code{\link[=cier_act]{cier_act()}} to remove what was flagged.
+\code{\link[=cier_act]{cier_act()}} to remove what was flagged, by a rule or by your own attention check.
 }

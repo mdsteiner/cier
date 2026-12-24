@@ -19,8 +19,8 @@
 #' `"cor"` needs two scales, `"alpha"` and `"item_rest"` a scale with two items.
 #'
 #' A function of your own gets raw answers if `reverse` was not stated in [cier_prepare()]. The row
-#' names of its matrix are the rows in the original data, so it can use other variables as well
-#' (see Examples).
+#' names of its matrix are the row numbers in the data given to [cier_prepare()], so it can use
+#' other variables as well (see Examples).
 #'
 #' `rank` is the place of the difference among those of the random removals, ignoring the sign,
 #' from 1 (none of them changed the result as much) to `draws + 1`. Divided by `draws + 1`, it is

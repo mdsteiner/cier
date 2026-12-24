@@ -44,7 +44,9 @@
 #' k <- cier_find_cutoff(s, list(share = cut_share(.025), convention = cut_convention(),
 #'                               long = cut_share(.05, index = "longstring")))
 #' k
-#' cier_flag(k)
+#' (f <- cier_flag(k))
+#' # The answers of persons flagged by one rule
+#' head(apply(bfi[which(f$flags$share), ], 1, paste, collapse = " "))
 cier_find_cutoff <- function(scores, rules, seed = NULL) {
   call <- rlang::current_env()
   check_class(scores, "cier_score", "cier_score", call)

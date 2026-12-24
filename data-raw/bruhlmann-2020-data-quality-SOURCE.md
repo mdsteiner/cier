@@ -30,12 +30,9 @@ attribution.
 This bundled object is **not** byte-identical to the original. Starting from the
 original `data_anon.csv`, we:
 
-1. removed two free-text / near-identifying columns (`v_lang_blob`,
-   `v_Gender_other`) and re-saved as a UTF-8, comma-separated file (this is the
-   `archive/inst/extdata/bruhlmann-2020-data-quality.csv` copy this script reads);
-2. retained only the 44 `v_BFI_*` items and the two careless indicators
+1. retained only the 44 `v_BFI_*` items and the two careless indicators
    `v_Bogus_Item` and `v_IRI`, dropping all other columns;
-3. saved the result as a lazy-loaded R data object (`data/bfi_careless.rda`).
+2. saved the result as a lazy-loaded R data object (`data/bfi_careless.rda`).
 
 No response value, validity-indicator value, or timing value was altered. The
 build is reproducible with `data-raw/bfi_careless.R`.
@@ -53,6 +50,8 @@ df2$v_BFI_OP9_R <- 8 - df2$v_BFI_OP9_R # wrong item
 evidently correcting an item their survey had keyed differently than its name
 suggests. Replicating that line reproduces the paper's odd-even consistency
 results exactly (63 flagged, M = .61, SD = .43; without it, 89 / .51 / .50).
-Per the no-alteration rule above, the bundled object keeps the distributed
-values: name-based reverse-keying (`reverse = grepl("_R$", ...)`)
-follows the item names, not the authors' corrected analysis.
+Per the no-alteration rule above, the bundled object keeps the distributed name
+and values. The authors' line turns the reversed answer back to the raw direction
+(8 - (6 - x) = x + 2; the added 2 matters for their numbers, not for the direction).
+So leave this item out of the reverse-keyed ones, as `?bfi_careless` says:
+`reverse = setdiff(grep("_R$", names(bfi), value = TRUE), "v_BFI_OP9_R")`.

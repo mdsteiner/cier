@@ -20,18 +20,18 @@ the answers in flagged blocks to \code{NA} and needs flags per scale or third.}
 
 \item{x}{Object from \code{cier_act()}.}
 
-\item{seed}{Whole number that makes the draw reproducible. With the same seed and data, a rule
-that removes fewer persons removes a part of those that a stricter rule removes. By default,
-R's current random numbers are used.}
+\item{seed}{Whole number that makes the draw reproducible. With the same seed and data, smaller
+removals are part of larger ones. By default, R's current random numbers are used.}
 }
 \value{
 An object of class \code{cier_action}, a list with
 \itemize{
-\item \code{data}: data frame with the remaining raw answers. The row names are the rows in the
-original data.
+\item \code{data}: data frame with the remaining raw answers. The row names are the row numbers in the
+data given to \code{\link[=cier_prepare]{cier_prepare()}}.
 \item \code{mask}: person x item matrix, \code{TRUE} for all items of a removed person or block.
-\item \code{kept}: for each person in the original data, whether the row is still in \code{data}. Use it
-to select the same persons in your complete data set. All are kept with \code{"partial"}.
+\item \code{kept}: for each of these rows, whether it is still in \code{data} (always with \code{"partial"}).
+Use \code{kept} and \code{mask} only on data with the same rows in the same order: after \code{\link[=na.omit]{na.omit()}} or
+sorting, on that version, not on the original file. R mostly gives no error if it is wrong.
 \item \code{removed}: the same as the flags, but \code{FALSE} where they are \code{NA}.
 \item \code{action}, \code{rule}, \code{by}, \code{not_evaluated} (number of flags that are \code{NA}), and \code{x}, the
 object from \code{\link[=cier_prepare]{cier_prepare()}}.
@@ -39,8 +39,8 @@ object from \code{\link[=cier_prepare]{cier_prepare()}}.
 }
 \description{
 \code{cier_act()} excludes the flagged persons, or sets the flagged scales or thirds to \code{NA}.
-\code{cier_random()} removes as many persons or blocks at random, as a comparison: what changes
-then as well is due to the smaller sample, not to the choice of persons.
+\code{cier_random()} removes as many persons or blocks at random, as a comparison: changes that also
+occur then come from the smaller sample, not from the choice of persons.
 }
 \details{
 Nothing is removed where the flag is \code{NA}; printing the object shows how often this was so.
@@ -58,10 +58,15 @@ d
 # The same persons in the complete data set
 cleaned <- bfi_careless[d$kept, ]
 cier_random(d, seed = 1)
+# Your own flags, here from an attention check
+f$flags$bogus <- bfi_careless$v_Bogus_Item >= 3
+cier_act(f, rule = "bogus")
 
-# Only the flagged scales of a person
+# Only the flagged scales of a person, also in the complete data set
 f <- cier_flag(cier_find_cutoff(cier_score(x, by = "scale"), cut_share()))
-cier_act(f, "partial")
+(d <- cier_act(f, "partial"))
+cleaned <- bfi_careless
+cleaned[names(d$data)][d$mask] <- NA
 }
 \seealso{
 \code{\link[=cier_sensitivity]{cier_sensitivity()}} shows what the action changes.

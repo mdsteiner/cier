@@ -87,8 +87,8 @@ test_that("one message names what is easily stated wrong, and only that", {
 
   mixed <- cbind(rep(0:1, 3), rep(c(5, 7), 3))
   expect_match(told(range = mixed), "different answer formats (0 to 5 and 1 to 7)", fixed = TRUE)
-  # Without the keying, the indices that suffer from it are not computed.
-  expect_no_match(told(range = mixed, reverse = NULL), "formats")
+  # irv and longstring suffer from it as well, and need no keying.
+  expect_match(told(range = mixed, reverse = NULL), "different answer formats", fixed = TRUE)
 
   with_gender <- cbind(responses, gender = 1L)
   expect_match(told(responses = with_gender, scales = NULL), "\"gender\": no number at the end")

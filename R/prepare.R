@@ -10,7 +10,9 @@
 #'   subscales. By default, scales are read from the item names (`ext_1`, `ext_2`, `agr_1`,
 #'   ...) and reported.
 #' @param reverse Reverse-keyed items: their names, or one `TRUE`/`FALSE` per item. `FALSE` if
-#'   there are none.
+#'   there are none. cier cannot tell if this is right. If all are wrong, e.g. because answers were
+#'   already reverse-scored, [cut_convention()] flags very many persons (77%, not 31%, in
+#'   [bfi_careless]), but [cut_share()] no more than usual. A few wrong items hardly show.
 #' @param range Lowest and highest possible answer, e.g. `c(1, 5)`, or a matrix with one row
 #'   per item and two columns if items differ. Needed if there are reverse-keyed items. State it
 #'   in any case: answers outside reveal columns that are not items and codes for missing answers.
@@ -107,9 +109,10 @@ inform_prepared <- function(x, detected) {
       c("!" = "{.arg range} not stated, {describe_answers(x$responses)}. State it to find codes \\
                for missing answers and columns that are not items.")
     },
-    if (!is.null(x$reverse) && length(formats) > 1L) {
-      c("!" = "Items have different answer formats ({formats}), which distorts {.val rpr} and \\
-               {.val person_total}. Prepare and score the items of each format separately.")
+    if (length(formats) > 1L) {
+      c("!" = "Items have different answer formats ({formats}), which distorts {.val irv}, \\
+               {.val longstring}, {.val rpr} and {.val person_total}. Prepare and score the items \\
+               of each format separately.")
     },
     if (x$order$status == "not stated") {
       c("!" = "{.arg order} not stated: no {.val longstring}, no {.val lazr} and no scores per \\

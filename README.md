@@ -24,6 +24,10 @@ when the flagged answers are removed. The package is in development.
 pak::pak("mdsteiner/cier")
 ```
 
+This needs R 4.6 or later and a compiler:
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, the
+Xcode command line tools on macOS.
+
 ## Example
 
 ``` r
@@ -36,6 +40,24 @@ x <- cier_prepare(bfi, reverse = reversed, range = c(1, 5), order = "columns")
 #>   v_BFI_NEU (8), v_BFI_OP (10). Set `scales` if this is wrong.
 #> ℹ 15 items will be reverse-scored. `responses` must be the raw answers, not yet
 #>   reverse-scored.
+x
+#> <cier_data> 394 persons, 44 items, 0 missing answers
+#> Scales:   v_BFI_EX (8), v_BFI_AG (9), v_BFI_CON (9), v_BFI_NEU (8), v_BFI_OP (10)
+#> Reverse:  15 items
+#> Range:    1 to 5, answers from 1 to 5
+#> Order:    as in the columns. Person 1 saw v_BFI_EX1, v_BFI_AG1_R, v_BFI_CON1,
+#>           v_BFI_NEU1, v_BFI_OP1, ...
+#> Seconds:  not stated
+#> 
+#> Indices that can be computed
+#>   person: longstring, irv, lazr, rpr, person_total
+#>   scale:  longstring, irv, lazr, person_total
+#>   third:  longstring, irv, lazr, rpr, person_total
+#>           (rpr only in thirds with 2 items of each of 3 scales)
+#> 
+#> Not computed
+#>   time: times not stated (`seconds`)
+#>   rpr per scale: not defined within one scale
 s <- cier_score(x, seed = 1)
 k <- cier_find_cutoff(s, list(share = cut_share(), convention = cut_convention()))
 f <- cier_flag(k)
@@ -51,6 +73,7 @@ f
 #>  convention           any       394     121            30.7%
 #> 
 #> Flags are in $flags; NA means not evaluated, not inconspicuous.
+# After a look at the answers of the flagged persons, see ?cier_flag
 d <- cier_act(f, rule = "share")
 d
 #> <cier_action> exclude, rule: share
@@ -76,6 +99,11 @@ cier_sensitivity(d, statistic = c("mean", "alpha"), seed = 1)
 #> rank: place of the difference among 999 random removals of as many persons (1 = largest
 #> of 1000). A small rank says that the result changed more than by chance, not that it improved.
 ```
+
+The conventional cut-offs flag 31% of the persons here, but they also
+flag careful persons: in simulated samples, 30% of them with 24 items,
+17% with 42 and 7% with 72. `?cut_rules` compares the rules and helps to
+choose one.
 
 ## Licence
 
